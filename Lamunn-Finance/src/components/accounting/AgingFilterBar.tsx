@@ -10,11 +10,13 @@ export default function AgingFilterBar({
   to,
   name,
   amount,
+  tab,
 }: {
   from: string;
   to: string;
   name: string;
   amount: string;
+  tab: "ar" | "ap";
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -26,6 +28,7 @@ export default function AgingFilterBar({
   function submit(event: FormEvent) {
     event.preventDefault();
     const qs = new URLSearchParams();
+    qs.set("tab", tab);
     if (fromValue) qs.set("from", fromValue);
     if (toValue) qs.set("to", toValue);
     if (nameValue.trim()) qs.set("name", nameValue.trim());
@@ -38,7 +41,7 @@ export default function AgingFilterBar({
     setToValue("");
     setNameValue("");
     setAmountValue("");
-    startTransition(() => router.push("/accounting/ap-ar-aging"));
+    startTransition(() => router.push(`/accounting/ap-ar-aging?tab=${tab}`));
   }
 
   const hasFilter = Boolean(fromValue || toValue || nameValue || amountValue);

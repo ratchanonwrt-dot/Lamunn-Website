@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { prisma } from "@lamunn/db-finance";
 import { requireSectionPage } from "@/lib/permissions";
 import AgingFilterBar from "@/components/accounting/AgingFilterBar";
@@ -8,7 +9,7 @@ import { fmtSatang, signedInputToSatang, toSatang } from "@/lib/accounting/money
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = { from?: string; to?: string; name?: string; amount?: string };
+type SearchParams = { tab?: string; from?: string; to?: string; name?: string; amount?: string };
 type ReportKind = "AR" | "AP";
 
 function parseDate(value: string | undefined, endOfDay = false): Date | null {
@@ -85,23 +86,52 @@ export default async function ApArAgingPage({ searchParams }: { searchParams: Se
   const name = searchParams.name?.trim() ?? "";
   const rawAmount = searchParams.amount?.trim() ?? "";
   const parsedAmount = rawAmount ? signedInputToSatang(rawAmount) : null;
+  const activeTab: "ar" | "ap" = searchParams.tab === "ap" ? "ap" : "ar";
 
-  const [allArRows, allApRows] = await Promise.all([loadRows("AR", to), loadRows("AP", to)]);
+  const allRows = await loadRows(activeTab === "ar" ? "AR" : "AP", to);
   const filters = { from, to, name, amountSatang: parsedAmount };
-  const arRows = filterRows(allArRows, filters);
-  const apRows = filterRows(allApRows, filters);
+  const rows = filterRows(allRows, filters);
+
+  function tabHref(tab: "ar" | "ap") {
+    const qs = new URLSearchParams();
+    qs.set("tab", tab);
+    if (searchParams.from) qs.set("from", searchParams.from);
+    if (searchParams.to) qs.set("to", searchParams.to);
+    if (name) qs.set("name", name);
+    if (rawAmount) qs.set("amount", rawAmount);
+    return `/accounting/ap-ar-aging?${qs}`;
+  }
 
   return (
     <div>
       <h1 className="mb-1 text-xl font-bold text-gray-900">AP / AR Aging</h1>
       <p className="mb-4 text-sm text-gray-500">รายงานลูกหนี้และเจ้าหนี้จากรายการบัญชีที่ผ่านรายการแล้ว พร้อมวันที่รับชำระหรือจ่ายชำระและยอดคงเหลือ</p>
 
-      <AgingFilterBar from={searchParams.from ?? ""} to={searchParams.to ?? ""} name={name} amount={rawAmount} />
-
-      <div className="space-y-6">
-        <AgingTable title="ลูกหนี้ (AR)" partyLabel="ชื่อลูกหนี้" settlementLabel="วันที่รับชำระ" rows={arRows} tone="blue" />
-        <AgingTable title="เจ้าหนี้ (AP)" partyLabel="ชื่อเจ้าหนี้" settlementLabel="วันที่จ่ายชำระ" rows={apRows} tone="amber" />
+      <div className="mb-4 flex gap-2 border-b border-gray-200">
+        <Link
+          href={tabHref("ar")}
+          className={`border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${activeTab === "ar" ? "border-blue-600 text-blue-700" : "border-transparent text-gray-500 hover:text-gray-800"}`}
+        >
+          ลูกหนี้ (AR)
+        </Link>
+        <Link
+          href={tabHref("ap")}
+          className={`border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${activeTab === "ap" ? "border-amber-500 text-amber-700" : "border-transparent text-gray-500 hover:text-gray-800"}`}
+        >
+          เจ้าหนี้ (AP)
+        </Link>
       </div>
+
+      <AgingFilterBar from={searchParams.from ?? ""} to={searchParams.to ?? ""} name={name} amount={rawAmount} tab={activeTab} />
+
+      <AgingTable
+        title={activeTab === "ar" ? "ลูกหนี้ (AR)" : "เจ้าหนี้ (AP)"}
+        partyLabel={activeTab === "ar" ? "ชื่อลูกหนี้" : "ชื่อเจ้าหนี้"}
+        settlementLabel={activeTab === "ar" ? "วันที่รับชำระ" : "วันที่จ่ายชำระ"}
+        rows={rows}
+        tone={activeTab === "ar" ? "blue" : "amber"}
+        kind={activeTab}
+      />
     </div>
   );
 }
@@ -112,12 +142,14 @@ function AgingTable({
   settlementLabel,
   rows,
   tone,
+  kind,
 }: {
   title: string;
   partyLabel: string;
   settlementLabel: string;
   rows: AgingRow[];
   tone: "blue" | "amber";
+  kind: "ar" | "ap";
 }) {
   const total = rows.reduce((sum, row) => sum + row.balanceSatang, 0);
   const headerClass = tone === "blue" ? "bg-blue-50 text-blue-900" : "bg-amber-50 text-amber-900";
@@ -146,7 +178,11 @@ function AgingTable({
             ) : (
               rows.map((row) => (
                 <tr key={row.id} className="border-b border-gray-100 hover:bg-gray-50/60">
-                  <td className="px-4 py-2.5 font-medium text-gray-800">{row.partnerName}</td>
+                  <td className="px-4 py-2.5 font-medium">
+                    <Link href={`/accounting/ap-ar-aging/${kind}/${row.partnerId}`} className="text-brand-700 hover:underline">
+                      {row.partnerName}
+                    </Link>
+                  </td>
                   <td className="px-3 py-2.5 text-gray-600">{formatAccountingDate(row.transactionDate)}</td>
                   <td className="px-3 py-2.5 text-gray-600">{row.settlementDate ? formatAccountingDate(row.settlementDate) : "—"}</td>
                   <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-gray-900">{fmtSatang(row.balanceSatang, { zeroDash: false })}</td>
