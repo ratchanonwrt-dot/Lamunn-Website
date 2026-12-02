@@ -43,6 +43,7 @@ import {
   Calculator,
   PackageSearch,
   Boxes,
+  Hourglass,
 } from "lucide-react";
 import type { PermissionMap, PermissionSection } from "@/lib/permissions";
 
@@ -163,6 +164,7 @@ const accountingReportItems: NavMenuItem[] = [
   { href: "/accounting/purchase-items", label: "วัตถุดิบ / บรรจุภัณฑ์ / อื่น ๆ", icon: Boxes, color: "bg-lime-100 text-lime-600", section: "ACCOUNTING" },
   { href: "/accounting/fixed-assets", label: "ทะเบียนทรัพย์สิน", icon: PackageSearch, color: "bg-emerald-100 text-emerald-500", section: "ACCOUNTING" },
   { href: "/accounting/ledger", label: "บัญชีแยกประเภท", icon: BookOpen, color: "bg-purple-100 text-purple-500", section: "ACCOUNTING" },
+  { href: "/accounting/ap-ar-aging", label: "AP / AR Aging", icon: Hourglass, color: "bg-sky-100 text-sky-600", section: "ACCOUNTING" },
   { href: "/accounting/bank-reconciliation", label: "กระทบยอดเงินฝากธนาคาร", icon: Landmark, color: "bg-cyan-100 text-cyan-600", section: "ACCOUNTING" },
   { href: "/accounting/daily-posting", label: "ลงบัญชียอดขายรายวัน", icon: CalendarDays, color: "bg-blue-100 text-blue-500", section: "ACCOUNTING" },
   { href: "/accounting/tax-invoices", label: "ใบกำกับภาษีเต็มรูป", icon: ReceiptText, color: "bg-rose-100 text-rose-500", section: "ACCOUNTING" },
