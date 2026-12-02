@@ -28,7 +28,7 @@ const STATUS_LABEL: Record<string, string> = {
   VOID: "ยกเลิกแล้ว",
 };
 
-export default async function JournalPrintPage({ params }: { params: { id: string } }) {
+export default async function JournalPrintPage({ params, searchParams }: { params: { id: string }; searchParams: { returnTo?: string } }) {
   await requireSectionPage("ACCOUNTING");
 
   const [settings, entry] = await Promise.all([
@@ -55,13 +55,15 @@ export default async function JournalPrintPage({ params }: { params: { id: strin
   const totalCredit = entry.lines.reduce((s, l) => s + toSatang(l.credit), 0);
   // คู่ค้ารายแรกที่ระบุในใบสำคัญ = ผู้รับเงิน/ผู้จ่ายเงินของเอกสารใบนี้
   const partner = entry.lines.find((l) => l.partner)?.partner ?? null;
+  const backHref = searchParams.returnTo?.startsWith("/accounting/ap-ar-aging/") ? searchParams.returnTo : "/accounting/journal";
+  const backLabel = backHref.startsWith("/accounting/ap-ar-aging/") ? "กลับไปรายละเอียดคู่ค้า" : "กลับไปสมุดรายวัน";
 
   return (
     <div>
       {/* แถบเครื่องมือ — ไม่ติดไปกับกระดาษที่พิมพ์ */}
       <div className="mx-auto mb-4 flex max-w-[210mm] flex-wrap items-center justify-between gap-3 print:hidden">
-        <Link href="/accounting/journal" className="text-sm text-gray-500 hover:text-brand-700 hover:underline">
-          ← กลับไปสมุดรายวัน
+        <Link href={backHref} className="text-sm text-gray-500 hover:text-brand-700 hover:underline">
+          ← {backLabel}
         </Link>
         <PrintButton />
       </div>

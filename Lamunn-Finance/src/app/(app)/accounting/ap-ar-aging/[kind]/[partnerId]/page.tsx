@@ -91,6 +91,7 @@ export default async function AgingPartnerDetailPage({ params }: { params: { kin
     return { ...row, running };
   });
   const partnerName = formatPartnerDisplayName(partner.name, partner.branchTag);
+  const returnTo = `/accounting/ap-ar-aging/${params.kind}/${params.partnerId}`;
 
   return (
     <div>
@@ -126,7 +127,7 @@ export default async function AgingPartnerDetailPage({ params }: { params: { kin
               <tr key={row.id} className="border-b border-gray-100 align-top hover:bg-gray-50/60">
                 <td className="whitespace-nowrap px-4 py-2.5 text-gray-600">{formatAccountingDate(row.date)}</td>
                 <td className="px-3 py-2.5">
-                  <Link href={`/accounting/journal/${row.entryId}/edit`} className="font-mono text-xs font-semibold text-brand-700 hover:underline">{row.entryNo}</Link>
+                  <Link href={`/print/journal/${row.entryId}?returnTo=${encodeURIComponent(returnTo)}`} className="font-mono text-xs font-semibold text-brand-700 hover:underline">{row.entryNo}</Link>
                   <div className="mt-0.5 text-xs text-gray-400">{JOURNAL_LABELS[row.journalType] ?? row.journalType}</div>
                 </td>
                 <td className="px-3 py-2.5 text-gray-700">

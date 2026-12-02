@@ -1,111 +1,48 @@
 import Link from "next/link";
-import { prisma } from "@lamunn/db-finance";
+import { FileSpreadsheet, Printer } from "lucide-react";
 import { requireSectionPage } from "@/lib/permissions";
 import AgingFilterBar from "@/components/accounting/AgingFilterBar";
-import { buildAgingRows, type AgingRow, type AgingTransaction } from "@/lib/accounting/apArAging";
+import type { AgingRow } from "@/lib/accounting/apArAging";
+import { agingReportFilters, agingReportQuery, loadAgingReport, type AgingSearchParams } from "@/lib/accounting/apArAgingReport";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
-import { formatPartnerDisplayName } from "@/lib/accounting/partnerDisplay";
-import { fmtSatang, signedInputToSatang, toSatang } from "@/lib/accounting/money";
+import { fmtSatang } from "@/lib/accounting/money";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = { tab?: string; from?: string; to?: string; name?: string; amount?: string };
-type ReportKind = "AR" | "AP";
-
-function parseDate(value: string | undefined, endOfDay = false): Date | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const date = new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z`);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function filterRows(rows: AgingRow[], filters: { from: Date | null; to: Date | null; name: string; amountSatang: number | null }) {
-  const name = filters.name.trim().toLocaleLowerCase("th");
-  return rows.filter((row) => {
-    if (filters.from && row.transactionDate < filters.from) return false;
-    if (filters.to && row.transactionDate > filters.to) return false;
-    if (name && !row.partnerName.toLocaleLowerCase("th").includes(name)) return false;
-    if (filters.amountSatang !== null && row.balanceSatang !== filters.amountSatang) return false;
-    return true;
-  });
-}
-
-async function loadRows(kind: ReportKind, to: Date | null): Promise<AgingRow[]> {
-  const code = kind === "AR" ? "11310" : "2110";
-  const account = await prisma.accAccount.findUnique({ where: { code }, select: { id: true } });
-  if (!account) return [];
-
-  const lines = await prisma.accJournalLine.findMany({
-    where: {
-      accountId: account.id,
-      status: "POSTED",
-      partnerId: { not: null },
-      ...(to ? { date: { lte: to } } : {}),
-    },
-    orderBy: [{ date: "asc" }, { entryId: "asc" }, { sortOrder: "asc" }],
-    select: {
-      id: true,
-      entryId: true,
-      date: true,
-      debit: true,
-      credit: true,
-      partnerId: true,
-      partner: { select: { name: true, branchTag: true } },
-    },
-  });
-
-  // ใบสำคัญหนึ่งใบอาจมีบรรทัดบัญชีเดียวกันหลายบรรทัด จึงรวมต่อคู่ค้า/ใบสำคัญก่อนทำ FIFO
-  const grouped = new Map<string, AgingTransaction>();
-  for (const line of lines) {
-    if (!line.partnerId || !line.partner) continue;
-    const key = `${line.entryId}:${line.partnerId}`;
-    const debit = toSatang(line.debit);
-    const credit = toSatang(line.credit);
-    const amountSatang = kind === "AR" ? debit - credit : credit - debit;
-    const current = grouped.get(key);
-    if (current) {
-      current.amountSatang += amountSatang;
-    } else {
-      grouped.set(key, {
-        id: key,
-        partnerId: line.partnerId,
-        partnerName: formatPartnerDisplayName(line.partner.name, line.partner.branchTag),
-        date: line.date,
-        amountSatang,
-      });
-    }
-  }
-
-  return buildAgingRows([...grouped.values()]);
-}
-
-export default async function ApArAgingPage({ searchParams }: { searchParams: SearchParams }) {
+export default async function ApArAgingPage({ searchParams }: { searchParams: AgingSearchParams }) {
   await requireSectionPage("ACCOUNTING");
 
-  const from = parseDate(searchParams.from);
-  const to = parseDate(searchParams.to, true);
-  const name = searchParams.name?.trim() ?? "";
-  const rawAmount = searchParams.amount?.trim() ?? "";
-  const parsedAmount = rawAmount ? signedInputToSatang(rawAmount) : null;
-  const activeTab: "ar" | "ap" = searchParams.tab === "ap" ? "ap" : "ar";
-
-  const allRows = await loadRows(activeTab === "ar" ? "AR" : "AP", to);
-  const filters = { from, to, name, amountSatang: parsedAmount };
-  const rows = filterRows(allRows, filters);
+  const filters = agingReportFilters(searchParams);
+  const rows = await loadAgingReport(filters);
+  const activeTab = filters.kind;
+  const query = agingReportQuery(filters);
 
   function tabHref(tab: "ar" | "ap") {
     const qs = new URLSearchParams();
     qs.set("tab", tab);
     if (searchParams.from) qs.set("from", searchParams.from);
     if (searchParams.to) qs.set("to", searchParams.to);
-    if (name) qs.set("name", name);
-    if (rawAmount) qs.set("amount", rawAmount);
+    if (filters.name) qs.set("name", filters.name);
+    if (filters.amount) qs.set("amount", filters.amount);
     return `/accounting/ap-ar-aging?${qs}`;
   }
 
   return (
     <div>
-      <h1 className="mb-1 text-xl font-bold text-gray-900">AP / AR Aging</h1>
-      <p className="mb-4 text-sm text-gray-500">รายงานลูกหนี้และเจ้าหนี้จากรายการบัญชีที่ผ่านรายการแล้ว พร้อมวันที่รับชำระหรือจ่ายชำระและยอดคงเหลือ</p>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="mb-1 text-xl font-bold text-gray-900">AP / AR Aging</h1>
+          <p className="text-sm text-gray-500">รายงานลูกหนี้และเจ้าหนี้จากรายการบัญชีที่ผ่านรายการแล้ว พร้อมวันที่รับชำระหรือจ่ายชำระและยอดคงเหลือ</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a href={`/print/ap-ar-aging?${query}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
+            <Printer size={16} /> พิมพ์ / PDF
+          </a>
+          <a href={`/api/accounting/ap-ar-aging/export?${query}`} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50">
+            <FileSpreadsheet size={16} /> Export Excel
+          </a>
+        </div>
+      </div>
 
       <div className="mb-4 flex gap-2 border-b border-gray-200">
         <Link
@@ -122,7 +59,7 @@ export default async function ApArAgingPage({ searchParams }: { searchParams: Se
         </Link>
       </div>
 
-      <AgingFilterBar from={searchParams.from ?? ""} to={searchParams.to ?? ""} name={name} amount={rawAmount} tab={activeTab} />
+      <AgingFilterBar from={filters.fromText} to={filters.toText} name={filters.name} amount={filters.amount} tab={activeTab} />
 
       <AgingTable
         title={activeTab === "ar" ? "ลูกหนี้ (AR)" : "เจ้าหนี้ (AP)"}
