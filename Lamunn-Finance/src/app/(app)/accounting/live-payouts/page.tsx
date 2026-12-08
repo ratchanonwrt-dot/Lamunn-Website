@@ -33,6 +33,7 @@ export default async function LivePayoutsPage({ searchParams }: { searchParams: 
         canManagePayment={staff.canQueueTransfer}
         canQueueTransfer={staff.canQueueTransfer}
         canEditNote={staff.role === "SUPER_ADMIN"}
+        canEditManual={staff.role === "SUPER_ADMIN"}
       />
     </div>
   );

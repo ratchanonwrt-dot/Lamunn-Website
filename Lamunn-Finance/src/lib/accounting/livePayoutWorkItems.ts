@@ -59,6 +59,22 @@ export async function createManualLivePayout(input: ValidManualLivePayoutInput, 
   return mapWorkItem(row);
 }
 
+/** แก้เฉพาะรายการที่บัญชีเพิ่มเอง (sourceId = null) เพื่อไม่ให้เขียนทับข้อมูลจากเว็บ Live */
+export async function updateManualLivePayout(id: string, input: ValidManualLivePayoutInput) {
+  const result = await prisma.accLivePayoutWorkItem.updateMany({
+    where: { id, sourceId: null },
+    data: {
+      liveDate: new Date(`${input.liveDate}T00:00:00.000Z`),
+      payeeName: input.payeeName,
+      hours: input.hours,
+      amount: toBaht(input.amountSatang),
+      note: input.note,
+      transferQueued: input.transferQueued,
+    },
+  });
+  return result.count === 1;
+}
+
 export async function setManualLivePayoutTransferQueued(id: string, transferQueued: boolean) {
   const result = await prisma.accLivePayoutWorkItem.updateMany({
     where: { id, sourceId: null },

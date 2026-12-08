@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
-import { Download, Plus, Search, X } from "lucide-react";
+import { Download, Pencil, Plus, Search, X } from "lucide-react";
 import type { DisplayLivePayout } from "@/lib/accounting/livePayoutWorkItems";
 import { formatBaht } from "@/lib/format";
 import AccountingDateInput from "./AccountingDateInput";
@@ -37,6 +37,7 @@ export default function LivePayoutsPanel({
   canManagePayment,
   canQueueTransfer,
   canEditNote,
+  canEditManual,
 }: {
   rows: DisplayLivePayout[];
   error: string | null;
@@ -47,6 +48,7 @@ export default function LivePayoutsPanel({
   canManagePayment: boolean;
   canQueueTransfer: boolean;
   canEditNote: boolean;
+  canEditManual: boolean;
 }) {
   const { router, refresh, refreshing } = useServerRefresh();
   const pathname = usePathname();
@@ -58,6 +60,7 @@ export default function LivePayoutsPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  const [editing, setEditing] = useState<DisplayLivePayout | null>(null);
   const [manual, setManual] = useState({ liveDate: to, payeeName: "", hours: "", amount: "", transferQueued: false });
   const [queuedById, setQueuedById] = useState<Record<string, boolean>>(() => Object.fromEntries(rows.map((row) => [row.id, row.transferQueued])));
   const [noteById, setNoteById] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((row) => [row.id, row.note ?? ""])));
@@ -86,22 +89,47 @@ export default function LivePayoutsPanel({
     refresh();
   }
 
-  async function addManual(event: FormEvent) {
+  function openAdd() {
+    setEditing(null);
+    setManual({ liveDate: to, payeeName: "", hours: "", amount: "", transferQueued: false });
+    setShowAdd(true);
+  }
+
+  function openEdit(row: DisplayLivePayout) {
+    if (!canEditManual || row.source !== "MANUAL" || !row.workItemId) return;
+    setEditing(row);
+    setManual({
+      liveDate: row.date,
+      payeeName: row.payeeName,
+      hours: String(row.hours),
+      amount: row.amount.toFixed(2),
+      transferQueued: queuedById[row.id] ?? row.transferQueued,
+    });
+    setShowAdd(true);
+  }
+
+  function closeManualModal() {
+    setShowAdd(false);
+    setEditing(null);
+  }
+
+  async function saveManual(event: FormEvent) {
     event.preventDefault();
-    setBusy("add");
+    setBusy(editing ? `edit:${editing.id}` : "add");
     setErr(null);
-    const res = await fetch("/api/accounting/live-payouts/manual", {
-      method: "POST",
+    const url = editing?.workItemId ? `/api/accounting/live-payouts/manual/${editing.workItemId}` : "/api/accounting/live-payouts/manual";
+    const res = await fetch(url, {
+      method: editing ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(manual),
+      body: JSON.stringify({ ...manual, note: editing?.note ?? null }),
     });
     setBusy(null);
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      setErr(body.error ?? "เพิ่มรายการไม่สำเร็จ");
+      setErr(body.error ?? (editing ? "แก้ไขรายการไม่สำเร็จ" : "เพิ่มรายการไม่สำเร็จ"));
       return;
     }
-    setShowAdd(false);
+    closeManualModal();
     setManual({ liveDate: to, payeeName: "", hours: "", amount: "", transferQueued: false });
     refresh();
   }
@@ -250,7 +278,7 @@ export default function LivePayoutsPanel({
           <Download size={14} /> CSV รายการยังไม่ขึ้นระบบโอน
         </button>
         {canAdd && (
-          <button onClick={() => setShowAdd(true)} className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+          <button onClick={openAdd} className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
             <Plus size={16} /> เพิ่มรายการ
           </button>
         )}
@@ -289,13 +317,13 @@ export default function LivePayoutsPanel({
 
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="add-live-payout-title">
-          <form onSubmit={addManual} className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl">
+          <form onSubmit={saveManual} className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
-                <h2 id="add-live-payout-title" className="text-lg font-bold text-gray-900">เพิ่มรายการทำจ่ายคนไลฟ์</h2>
+                <h2 id="add-live-payout-title" className="text-lg font-bold text-gray-900">{editing ? "แก้ไขรายการทำจ่ายคนไลฟ์" : "เพิ่มรายการทำจ่ายคนไลฟ์"}</h2>
                 <p className="text-sm text-gray-500">รายการนี้เก็บในระบบบัญชี และไม่แก้ข้อมูลต้นทางของเว็บ Live</p>
               </div>
-              <button type="button" onClick={() => setShowAdd(false)} aria-label="ปิด" className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
+              <button type="button" onClick={closeManualModal} aria-label="ปิด" className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
                 <X size={18} />
               </button>
             </div>
@@ -318,8 +346,8 @@ export default function LivePayoutsPanel({
               </label>
             </div>
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setShowAdd(false)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">ยกเลิก</button>
-              <button type="submit" disabled={busy !== null || refreshing} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">บันทึกรายการ</button>
+              <button type="button" onClick={closeManualModal} className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">ยกเลิก</button>
+              <button type="submit" disabled={busy !== null || refreshing} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">{editing ? "บันทึกการแก้ไข" : "บันทึกรายการ"}</button>
             </div>
           </form>
         </div>
@@ -493,6 +521,16 @@ export default function LivePayoutsPanel({
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-right">
+                        {canEditManual && r.source === "MANUAL" && (
+                          <button
+                            type="button"
+                            disabled={busy !== null || refreshing}
+                            onClick={() => openEdit(r)}
+                            className="mb-1 inline-flex items-center gap-1 rounded-lg border border-brand-200 px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-40"
+                          >
+                            <Pencil size={13} /> แก้ไข
+                          </button>
+                        )}
                         {canManagePayment && r.source === "LIVE" && r.status === "APPROVED" && (
                           <button disabled={busy !== null || r.stale} title={r.stale ? "รอแอดมิน Live อนุมัติยอดใหม่ก่อน" : ""} onClick={() => setPaid(r, true)} className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-40">
                             ทำจ่ายแล้ว
