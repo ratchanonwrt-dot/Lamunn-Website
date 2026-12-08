@@ -203,7 +203,7 @@ export async function updateEntry(entryId: string, draft: Omit<DraftEntry, "sour
         journalType,
         description: draft.description,
         // เอกสาร AI คงแหล่งที่มาเดิม ส่วนใบสำคัญที่คนคีย์เองเลือกได้ว่าจะส่งข้อมูลภาษีเข้ารายงานหรือไม่
-        sourceType: ["AI_AUTOKEY", "PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(existing.sourceType ?? "")
+        sourceType: ["AI_AUTOKEY", "PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"].includes(existing.sourceType ?? "")
           ? existing.sourceType
           : draft.includeTaxReport ? "MANUAL_TAX" : null,
         taxMetadata: draft.taxMetadata === null ? Prisma.DbNull : draft.taxMetadata ? draft.taxMetadata as unknown as Prisma.InputJsonValue : undefined,

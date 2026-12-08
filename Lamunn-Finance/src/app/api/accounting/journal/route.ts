@@ -8,6 +8,7 @@ import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journ
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
+import { buildSalesReceiptLines } from "@/lib/accounting/salesReceipt";
 
 interface LineInput {
   accountId: string;
@@ -81,17 +82,21 @@ export async function POST(req: NextRequest) {
       incomeType: normalizedTaxReview.incomeType,
       ratePercent: normalizedTaxReview.whtRatePercent,
     } : null;
-    const createLinkedPayment = Boolean(createPaymentFromCurrent && journalType === "PURCHASE" && !autokeySource);
+    const createLinkedPayment = Boolean(createPaymentFromCurrent && (journalType === "PURCHASE" || journalType === "SALES") && !autokeySource);
+    const createLinkedReceipt = createLinkedPayment && journalType === "SALES";
     const whtValidation = await validateJournalWhtDraft(createLinkedPayment ? null : whtTaxReview ?? fallbackWhtReview, normalizedLines);
     const claimPeriod = includeTaxReport && taxClaimPeriod
       ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), parseDateOnly(date)).toISOString().slice(0, 7)
       : null;
+    const receivedWhtMetadata = journalType === "RECEIPT" && whtTaxReview ? { receivedWht: whtTaxReview } : {};
     if (settlesEntryId) {
       if (journalType !== "PAYMENT") return NextResponse.json({ error: "รายการจ่ายชำระ PV ต้องใช้สมุดรายวันจ่าย" }, { status: 400 });
       await validatePvSettlement(String(settlesEntryId), normalizedLines);
     }
     const generatedPayment = createLinkedPayment
-      ? await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
+      ? createLinkedReceipt
+        ? await buildSalesReceiptLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
+        : await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
       : null;
     const paymentDateValue = parseDateOnly(paymentDate || date);
     let entry = await createEntry({
@@ -102,23 +107,23 @@ export async function POST(req: NextRequest) {
       status: autokeySource || createLinkedPayment ? "DRAFT" : postNow ? "POSTED" : "DRAFT",
       sourceType: settlesEntryId ? "PV_SETTLEMENT" : autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
       sourceKey: settlesEntryId ? String(settlesEntryId) : autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
-      taxMetadata: { ...whtValidation.metadata, ...(claimPeriod ? { claimPeriod } : {}) },
+      taxMetadata: { ...whtValidation.metadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}) },
       userId: staff.staffId,
       lines: normalizedLines,
     });
     let paymentEntry = generatedPayment ? await createEntry({
       date: paymentDateValue,
-      journalType: "PAYMENT",
-      description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
+      journalType: createLinkedReceipt ? "RECEIPT" : "PAYMENT",
+      description: `${createLinkedReceipt ? "รับชำระ" : "จ่ายชำระ"} ${entry.entryNo} · ${String(description).trim()}`,
       status: "DRAFT",
-      sourceType: "PURCHASE_PAYMENT_TAB",
+      sourceType: createLinkedReceipt ? "SALES_RECEIPT_TAB" : "PURCHASE_PAYMENT_TAB",
       sourceKey: entry.id,
       taxMetadata: generatedPayment.metadata,
       userId: staff.staffId,
       lines: generatedPayment.lines,
     }) : null;
     if (postNow && paymentEntry) {
-      // PV และ PY เป็นเอกสารชุดเดียวกัน จึงผ่านรายการพร้อมกันหลังสร้างร่างทั้งคู่สำเร็จ
+      // SV/RV หรือ PV/PY เป็นเอกสารชุดเดียวกัน จึงผ่านรายการพร้อมกันหลังสร้างร่างทั้งคู่สำเร็จ
       entry = await postEntry(entry.id, staff.staffId);
       paymentEntry = await postEntry(paymentEntry.id, staff.staffId);
     }

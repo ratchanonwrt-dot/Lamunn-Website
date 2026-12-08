@@ -171,6 +171,7 @@ export default function JournalEntryForm({
   const [navigating, startTransition] = useTransition();
   const busy = submitting || navigating || refreshing;
   const [error, setError] = useState<string | null>(null);
+  const isSalesWorkflow = journalType === "SALES" || journalType === "RECEIPT";
 
   const totals = useMemo(() => {
     let debit = 0;
@@ -216,6 +217,19 @@ export default function JournalEntryForm({
     }
     return null;
   }, [accountById, initial?.sourceType, isAutokey, journalType, lines, partners]);
+  const currentSalesReceivable = useMemo(() => {
+    if (journalType !== "SALES" || isAutokey) return null;
+    for (const [index, line] of lines.entries()) {
+      const account = accountById.get(line.accountId);
+      const amountSatang = satang(line.debit) - satang(line.credit);
+      if (account?.code === "11310" && line.partnerId && amountSatang > 0) {
+        const partner = partners.find((item) => item.id === line.partnerId);
+        return { index, line, account, amountSatang, partnerName: partner?.name ?? "ลูกค้า" };
+      }
+    }
+    return null;
+  }, [accountById, isAutokey, journalType, lines, partners]);
+  const currentSettlementTarget = currentPurchasePayable ?? currentSalesReceivable;
   const currentPurchaseBase = useMemo(() => lines.reduce((sum, line) => {
     const account = accountById.get(line.accountId);
     const debitSide = satang(line.debit) - satang(line.credit);
@@ -224,27 +238,28 @@ export default function JournalEntryForm({
   const missingTaxDocNo = includeTaxReport && taxLines.some(({ line, account }) => (account?.vatRole === "INPUT" || account?.vatRole === "OUTPUT") && !line.docNo.trim());
   const primaryWhtPayableAmount = useMemo(() => taxLines.reduce((sum, { line, account }) => account?.vatRole === "WHT" && account.type === "LIABILITY" ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [taxLines]);
   const paymentWhtPayableAmount = useMemo(() => paymentTaxLines.reduce((sum, { line, account }) => account?.vatRole === "WHT" && account.type === "LIABILITY" ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [paymentTaxLines]);
-  const whtPayableAmount = paymentWhtPayableAmount > 0 ? paymentWhtPayableAmount : primaryWhtPayableAmount;
+  const paymentWhtReceivableAmount = useMemo(() => paymentTaxLines.reduce((sum, { line, account }) => account?.code === "1160" && account.type === "ASSET" ? sum + satang(line.debit) - satang(line.credit) : sum, 0), [paymentTaxLines]);
+  const whtPayableAmount = isSalesWorkflow ? paymentWhtReceivableAmount : paymentWhtPayableAmount > 0 ? paymentWhtPayableAmount : primaryWhtPayableAmount;
   const derivedWhtBaseAmount = useMemo(() => lines.reduce((sum, line) => {
     const account = accountById.get(line.accountId);
-    const debitSide = satang(line.debit) - satang(line.credit);
-    return account && !account.vatRole && debitSide > 0 ? sum + debitSide : sum;
-  }, 0), [accountById, lines]);
+    const amount = isSalesWorkflow ? satang(line.credit) - satang(line.debit) : satang(line.debit) - satang(line.credit);
+    return account && !account.vatRole && account.code !== "11310" && account.code !== "2110" && amount > 0 ? sum + amount : sum;
+  }, 0), [accountById, isSalesWorkflow, lines]);
   const whtBaseAmount = whtBaseText.trim() ? Math.abs(satang(whtBaseText)) : derivedWhtBaseAmount;
   const expectedWhtAmount = withholdingFromPercent(whtBaseAmount, whtRatePercent).amount;
   const hasWhtPayable = whtPayableAmount > 0;
-  const requiredWhtAccountCode = whtFormType === "PND53" ? "27124" : "2130";
-  const createsCurrentWht = Boolean(currentPurchasePayable && whtFormType && expectedWhtAmount > 0);
+  const requiredWhtAccountCode = isSalesWorkflow ? "1160" : whtFormType === "PND53" ? "27124" : "2130";
+  const createsCurrentWht = Boolean(currentSettlementTarget && whtFormType && expectedWhtAmount > 0);
   const effectiveWhtPayableAmount = hasWhtPayable ? whtPayableAmount : createsCurrentWht ? expectedWhtAmount : 0;
   const whtAccountMatches = !whtFormType
-    || [...taxLines, ...paymentTaxLines].some(({ line, account }) => account?.code === requiredWhtAccountCode && satang(line.credit) - satang(line.debit) > 0)
-    || Boolean(currentPurchasePayable && accounts.some((account) => account.code === requiredWhtAccountCode));
+    || [...taxLines, ...paymentTaxLines].some(({ line, account }) => account?.code === requiredWhtAccountCode && (isSalesWorkflow ? satang(line.debit) - satang(line.credit) : satang(line.credit) - satang(line.debit)) > 0)
+    || Boolean(currentSettlementTarget && accounts.some((account) => account.code === requiredWhtAccountCode));
   const whtReviewReady = !whtFormType
     ? !hasWhtPayable
     : Boolean(whtPayDate && whtIncomeType.trim()) && Number(whtRatePercent) > 0 && effectiveWhtPayableAmount > 0 && expectedWhtAmount === effectiveWhtPayableAmount && whtAccountMatches;
   const taxReviewReady = !autokeyTaxReview?.whtFormType || ((autokeyTaxReview.whtRatePercent ?? 0) > 0 && Boolean(autokeyTaxReview.incomeType?.trim()));
-  const requiresPurchasePair = journalType === "PURCHASE" && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
-  const purchasePairReady = !requiresPurchasePair || Boolean(currentPurchasePayable && settlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) || satang(line.credit))).length >= 2);
+  const requiresPurchasePair = (journalType === "PURCHASE" || journalType === "SALES") && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
+  const purchasePairReady = !requiresPurchasePair || Boolean(currentSettlementTarget && settlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) || satang(line.credit))).length >= 2);
   const filledPaymentDraftLines = paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) !== 0 || satang(line.credit) !== 0));
   const standalonePaymentDescription = description.trim() || filledPaymentDraftLines.find((line) => line.memo.trim())?.memo.trim() || "";
   // แท็บ 3 ใช้คีย์ PY โดยตรงได้เมื่อแท็บ 1 ยังว่าง เช่น ค่าใช้จ่ายที่จ่ายทันทีโดยไม่ตั้งเจ้าหนี้
@@ -302,16 +317,20 @@ export default function JournalEntryForm({
   }, [accounts, outstandingPurchases, settlesEntryId, settlementPaymentAccountId, whtBaseText, whtFormType, whtIncomeType, whtRatePercent]);
 
   useEffect(() => {
-    if (!currentPurchasePayable || !settlementPaymentAccountId) return;
+    if (!currentSettlementTarget || !settlementPaymentAccountId) return;
     const readyForWht = Boolean(whtFormType && whtIncomeType.trim() && Number(whtRatePercent) > 0);
     const whtAmount = readyForWht ? expectedWhtAmount : 0;
     const whtAccount = readyForWht ? accounts.find((account) => account.code === requiredWhtAccountCode) : null;
-    setPaymentDraftLines([
-      { ...emptyLine(), accountId: currentPurchasePayable.line.accountId, debit: inputMoney(currentPurchasePayable.amountSatang), partnerId: currentPurchasePayable.line.partnerId, memo: "กลับรายการตั้งหนี้จากแท็บ 1", docNo: currentPurchasePayable.line.docNo },
-      { ...emptyLine(), accountId: settlementPaymentAccountId, credit: inputMoney(currentPurchasePayable.amountSatang - (whtAccount ? whtAmount : 0)), partnerId: currentPurchasePayable.line.partnerId, memo: whtAccount ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้", docNo: currentPurchasePayable.line.docNo },
-      ...(whtAccount ? [{ ...emptyLine(), accountId: whtAccount.id, credit: inputMoney(whtAmount), partnerId: currentPurchasePayable.line.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${whtFormType}`, docNo: currentPurchasePayable.line.docNo }] : []),
+    setPaymentDraftLines(isSalesWorkflow ? [
+      { ...emptyLine(), accountId: settlementPaymentAccountId, debit: inputMoney(currentSettlementTarget.amountSatang - (whtAccount ? whtAmount : 0)), partnerId: currentSettlementTarget.line.partnerId, memo: whtAccount ? "รับเงินสุทธิหลังถูกหักภาษี ณ ที่จ่าย" : "รับชำระลูกหนี้", docNo: currentSettlementTarget.line.docNo },
+      ...(whtAccount ? [{ ...emptyLine(), accountId: whtAccount.id, debit: inputMoney(whtAmount), partnerId: currentSettlementTarget.line.partnerId, memo: "ภาษีถูกหัก ณ ที่จ่าย", docNo: currentSettlementTarget.line.docNo }] : []),
+      { ...emptyLine(), accountId: currentSettlementTarget.line.accountId, credit: inputMoney(currentSettlementTarget.amountSatang), partnerId: currentSettlementTarget.line.partnerId, memo: "ตัดลูกหนี้จากแท็บ 1", docNo: currentSettlementTarget.line.docNo },
+    ] : [
+      { ...emptyLine(), accountId: currentSettlementTarget.line.accountId, debit: inputMoney(currentSettlementTarget.amountSatang), partnerId: currentSettlementTarget.line.partnerId, memo: "กลับรายการตั้งหนี้จากแท็บ 1", docNo: currentSettlementTarget.line.docNo },
+      { ...emptyLine(), accountId: settlementPaymentAccountId, credit: inputMoney(currentSettlementTarget.amountSatang - (whtAccount ? whtAmount : 0)), partnerId: currentSettlementTarget.line.partnerId, memo: whtAccount ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้", docNo: currentSettlementTarget.line.docNo },
+      ...(whtAccount ? [{ ...emptyLine(), accountId: whtAccount.id, credit: inputMoney(whtAmount), partnerId: currentSettlementTarget.line.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${whtFormType}`, docNo: currentSettlementTarget.line.docNo }] : []),
     ]);
-  }, [accounts, currentPurchasePayable, expectedWhtAmount, requiredWhtAccountCode, settlementPaymentAccountId, whtFormType, whtIncomeType, whtRatePercent]);
+  }, [accounts, currentSettlementTarget, expectedWhtAmount, isSalesWorkflow, requiredWhtAccountCode, settlementPaymentAccountId, whtFormType, whtIncomeType, whtRatePercent]);
 
   function update(i: number, patch: Partial<Line>) {
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -336,7 +355,7 @@ export default function JournalEntryForm({
   function selectWhtForm(formType: "PND3" | "PND53" | "") {
     setWhtFormType(formType);
     setShowWhtTab(true);
-    if (formType && !whtBaseText.trim()) setWhtBaseText(inputMoney(selectedPurchase?.baseAmountSatang ?? currentPurchaseBase));
+    if (formType && !whtBaseText.trim()) setWhtBaseText(inputMoney(selectedPurchase?.baseAmountSatang ?? (isSalesWorkflow ? derivedWhtBaseAmount : currentPurchaseBase)));
   }
 
   function updatePartner(i: number, partnerId: string) {
@@ -367,14 +386,14 @@ export default function JournalEntryForm({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         date: saveStandalonePayment ? paymentDate : date,
-        journalType: saveStandalonePayment ? "PAYMENT" : journalType,
+        journalType: saveStandalonePayment ? (isSalesWorkflow ? "RECEIPT" : "PAYMENT") : journalType,
         description: saveStandalonePayment ? standalonePaymentDescription : description,
         postNow,
         lines: saveStandalonePayment ? filledPaymentDraftLines : filledLines,
         includeTaxReport: saveStandalonePayment ? false : includeTaxReport,
         taxClaimPeriod: claimPeriod,
         settlesEntryId: saveStandalonePayment ? null : settlesEntryId || null,
-        createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(currentPurchasePayable && settlementPaymentAccountId && purchasePairReady),
+        createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(currentSettlementTarget && settlementPaymentAccountId && purchasePairReady),
         paymentAccountId: saveStandalonePayment ? null : settlementPaymentAccountId || null,
         paymentDate,
         paymentLines: saveStandalonePayment ? [] : filledPaymentDraftLines,
@@ -453,12 +472,12 @@ export default function JournalEntryForm({
     }
     if (!purchasePairReady) {
       setActiveSheet("PAYMENT");
-      setError("กรุณาตรวจรายการตัดเจ้าหนี้และบัญชีจ่ายในแท็บ 3 ให้เดบิตเท่ากับเครดิตก่อนผ่านรายการ");
+      setError(isSalesWorkflow ? "กรุณาตรวจรายการตัดลูกหนี้และบัญชีรับเงินในแท็บ 3 ให้เดบิตเท่ากับเครดิตก่อนผ่านรายการ" : "กรุณาตรวจรายการตัดเจ้าหนี้และบัญชีจ่ายในแท็บ 3 ให้เดบิตเท่ากับเครดิตก่อนผ่านรายการ");
       return;
     }
     if (!whtReviewReady) {
       setActiveSheet("WHT");
-      setError("กรุณากรอกรายละเอียดภาษีหัก ณ ที่จ่ายในแท็บ 4 ให้ครบ");
+      setError(`กรุณากรอกรายละเอียด${isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่าย" : "ภาษีหัก ณ ที่จ่าย"}ในแท็บ 4 ให้ครบ`);
       return;
     }
     setError("กรุณาตรวจข้อมูลที่จำเป็นให้ครบก่อนบันทึก");
@@ -468,10 +487,10 @@ export default function JournalEntryForm({
     <div className="rounded-xl border border-gray-200 bg-white p-5">
       <div className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200" role="tablist" aria-label="ส่วนงานใบสำคัญ">
         {([
-          { value: "ACCOUNTING" as const, label: "1  บันทึกซื้อ/ค่าใช้จ่าย", icon: BookOpen },
-          { value: "TAX" as const, label: "2  ข้อมูลภาษี", icon: ReceiptText },
-          { value: "PAYMENT" as const, label: "3  การชำระ", icon: BadgeDollarSign },
-          { value: "WHT" as const, label: "4  ภาษีหัก ณ ที่จ่าย", icon: ReceiptText },
+          { value: "ACCOUNTING" as const, label: isSalesWorkflow ? "1  บันทึกขาย/ตั้งลูกหนี้" : "1  บันทึกซื้อ/ค่าใช้จ่าย", icon: BookOpen },
+          { value: "TAX" as const, label: isSalesWorkflow ? "2  ข้อมูลภาษีขาย" : "2  ข้อมูลภาษีซื้อ", icon: ReceiptText },
+          { value: "PAYMENT" as const, label: isSalesWorkflow ? "3  การรับชำระ" : "3  การชำระ", icon: BadgeDollarSign },
+          { value: "WHT" as const, label: isSalesWorkflow ? "4  ภาษีถูกหัก ณ ที่จ่าย" : "4  ภาษีหัก ณ ที่จ่าย", icon: ReceiptText },
         ]).map(({ value, label, icon: Icon }) => (
           <button
             key={value}
@@ -489,7 +508,7 @@ export default function JournalEntryForm({
       <fieldset disabled={readOnly} className="min-w-0 border-0 p-0 disabled:opacity-100">
       {activeSheet === "PAYMENT" ? (
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
-          <label className="text-xs text-gray-500">วันที่จ่ายชำระ (PY)
+          <label className="text-xs text-gray-500">{isSalesWorkflow ? "วันที่รับชำระ (RV)" : "วันที่จ่ายชำระ (PY)"}
             <AccountingDateInput
               value={paymentDate}
               onChange={(nextDate) => {
@@ -501,16 +520,16 @@ export default function JournalEntryForm({
             />
           </label>
           <label className="text-xs text-gray-500">ประเภทสมุดรายวัน
-            <input value="สมุดรายวันจ่ายเงิน" readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
+            <input value={isSalesWorkflow ? "สมุดรายวันรับเงิน" : "สมุดรายวันจ่ายเงิน"} readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
           </label>
-          <label className="text-xs text-gray-500">เลขที่ใบสำคัญจ่าย
-            <input value={initial?.linkedPayment?.entryNo ?? "ระบบจะรันเลข PY เมื่อบันทึก"} readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
+          <label className="text-xs text-gray-500">{isSalesWorkflow ? "เลขที่ใบสำคัญรับ" : "เลขที่ใบสำคัญจ่าย"}
+            <input value={initial?.linkedPayment?.entryNo ?? `ระบบจะรันเลข ${isSalesWorkflow ? "RV" : "PY"} เมื่อบันทึก`} readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
           </label>
         </div>
       ) : (
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
           <label className="text-xs text-gray-500">
-            {journalType === "PURCHASE" ? "วันที่ตั้งหนี้ (PV)" : "วันที่"}
+            {journalType === "PURCHASE" ? "วันที่ตั้งหนี้ (PV)" : journalType === "SALES" ? "วันที่ตั้งลูกหนี้ (SV)" : "วันที่"}
             <AccountingDateInput
               value={date}
               onChange={(nextDate) => {
@@ -553,16 +572,16 @@ export default function JournalEntryForm({
       {activeSheet === "ACCOUNTING" && <div role="tabpanel">
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-semibold text-gray-900">รายการลงบัญชี</h2>
+            <h2 className="font-semibold text-gray-900">{isSalesWorkflow ? "รายการขายและตั้งลูกหนี้" : "รายการลงบัญชี"}</h2>
             <p className="text-xs text-gray-500">บันทึกบัญชีเดบิตและเครดิต ส่วนข้อมูลใบกำกับให้กรอกที่แท็บข้อมูลภาษี</p>
           </div>
           {entryId ? (
             <a href={`/print/journal/${entryId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-              <Printer size={15} /> พิมพ์ PV
+              <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "SV" : "PV"}
             </a>
           ) : (
             <button type="button" disabled className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-400 opacity-60">
-              <Printer size={15} /> พิมพ์ PV หลังบันทึก
+              <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "SV" : "PV"} หลังบันทึก
             </button>
           )}
         </div>
@@ -677,7 +696,7 @@ export default function JournalEntryForm({
         <div role="tabpanel" className="space-y-4">
           <div className="flex flex-col gap-3 rounded-xl border border-sky-200 bg-sky-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="font-semibold text-gray-900">ข้อมูลภาษีของใบสำคัญ</h2>
+              <h2 className="font-semibold text-gray-900">{isSalesWorkflow ? "ข้อมูลภาษีขายของใบสำคัญ" : "ข้อมูลภาษีซื้อของใบสำคัญ"}</h2>
               <p className="mt-1 text-xs text-gray-500">ระบบดึงบรรทัดบัญชีภาษีจากแท็บลงบัญชี และใช้เลขที่ใบกำกับกับคู่ค้าชุดนี้ในรายงานภาษี</p>
             </div>
             <label className={`flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm ${isAutokey || taxReportLocked ? "cursor-not-allowed text-gray-500" : "cursor-pointer text-gray-700"}`}>
@@ -763,8 +782,8 @@ export default function JournalEntryForm({
                 <label className="text-xs text-gray-600">แบบที่ยื่น
                   <select value={whtFormType} onChange={(event) => setWhtFormType(event.target.value as "PND3" | "PND53" | "")} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900">
                     <option value="">— เลือกแบบ —</option>
-                    <option value="PND3">{WHT_FORM_LABELS.PND3}</option>
-                    <option value="PND53">{WHT_FORM_LABELS.PND53}</option>
+                    <option value="PND3">{isSalesWorkflow ? "หนังสือรับรอง ภ.ง.ด.3" : WHT_FORM_LABELS.PND3}</option>
+                    <option value="PND53">{isSalesWorkflow ? "หนังสือรับรอง ภ.ง.ด.53" : WHT_FORM_LABELS.PND53}</option>
                   </select>
                 </label>
                 <label className="text-xs text-gray-600">วันที่จ่าย
@@ -805,11 +824,11 @@ export default function JournalEntryForm({
           <div className="flex justify-end">
             {initial?.linkedPayment?.id ? (
               <a href={`/print/journal/${initial.linkedPayment.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-                <Printer size={15} /> พิมพ์ PY
+                <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "RV" : "PY"}
               </a>
             ) : (
               <button type="button" disabled className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-400 opacity-60">
-                <Printer size={15} /> พิมพ์ PY หลังบันทึก
+                <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "RV" : "PY"} หลังบันทึก
               </button>
             )}
           </div>
@@ -871,31 +890,31 @@ export default function JournalEntryForm({
             </div>
           )}
           <button type="button" onClick={() => setPaymentDraftLines((prev) => [...prev, emptyLine()])} className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50"><Plus size={15} /> เพิ่มบรรทัด</button>
-          {currentPurchasePayable && !showWhtTab && !whtFormType && <button type="button" onClick={() => { setShowWhtTab(true); setActiveSheet("WHT"); }} className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50"><Plus size={15} /> เพิ่มภาษีหัก ณ ที่จ่าย</button>}
-          {(showWhtTab || whtFormType) && <button type="button" onClick={() => setActiveSheet("WHT")} className="text-sm font-medium text-brand-700 underline">กรอกรายละเอียดภาษีหัก ณ ที่จ่ายที่แท็บ 4</button>}
+          {currentSettlementTarget && !showWhtTab && !whtFormType && <button type="button" onClick={() => { setShowWhtTab(true); setActiveSheet("WHT"); }} className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50"><Plus size={15} /> {isSalesWorkflow ? "เพิ่มภาษีถูกหัก ณ ที่จ่าย" : "เพิ่มภาษีหัก ณ ที่จ่าย"}</button>}
+          {(showWhtTab || whtFormType) && <button type="button" onClick={() => setActiveSheet("WHT")} className="text-sm font-medium text-brand-700 underline">กรอกรายละเอียด{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่าย" : "ภาษีหัก ณ ที่จ่าย"}ที่แท็บ 4</button>}
         </div>
       )}
 
       {activeSheet === "WHT" && (
         <div role="tabpanel" className="space-y-4">
           <div>
-            <h2 className="font-semibold text-gray-900">ภาษีหัก ณ ที่จ่ายของการชำระ</h2>
-            <p className="mt-1 text-xs text-gray-500">ข้อมูลชุดนี้เชื่อมกับรายการชำระในแท็บ 3 และใช้ชุดเดียวกับรายงาน ภ.ง.ด. เมื่อผ่านรายการ</p>
+            <h2 className="font-semibold text-gray-900">{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่ายของการรับชำระ" : "ภาษีหัก ณ ที่จ่ายของการชำระ"}</h2>
+            <p className="mt-1 text-xs text-gray-500">{isSalesWorkflow ? "ข้อมูลชุดนี้เชื่อมกับรายการรับชำระในแท็บ 3 และลงบัญชีภาษีถูกหัก ณ ที่จ่าย 1160" : "ข้อมูลชุดนี้เชื่อมกับรายการชำระในแท็บ 3 และใช้ชุดเดียวกับรายงาน ภ.ง.ด. เมื่อผ่านรายการ"}</p>
           </div>
-          {!currentPurchasePayable && !selectedPurchase && !hasWhtPayable ? (
+          {!currentSettlementTarget && !selectedPurchase && !hasWhtPayable ? (
             <div className="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center">
               <ReceiptText className="mx-auto text-gray-300" size={32} />
-              <p className="mt-2 text-sm font-medium text-gray-700">กรุณาเลือก PV ก่อน</p>
-              <button type="button" onClick={() => setActiveSheet("PAYMENT")} className="mt-3 text-sm font-medium text-brand-700 underline">ไปแท็บ 3 จ่ายชำระ</button>
+              <p className="mt-2 text-sm font-medium text-gray-700">{isSalesWorkflow ? "กรุณาตั้งลูกหนี้ในแท็บ 1 ก่อน" : "กรุณาเลือก PV ก่อน"}</p>
+              <button type="button" onClick={() => setActiveSheet("PAYMENT")} className="mt-3 text-sm font-medium text-brand-700 underline">ไปแท็บ 3 {isSalesWorkflow ? "รับชำระ" : "จ่ายชำระ"}</button>
             </div>
           ) : (
             <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-4">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                <label className="text-xs text-gray-600">การหักภาษี
+                <label className="text-xs text-gray-600">{isSalesWorkflow ? "หนังสือรับรองที่ได้รับ" : "การหักภาษี"}
                   <select value={whtFormType} onChange={(event) => selectWhtForm(event.target.value as "PND3" | "PND53" | "")} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900">
-                    <option value="">ไม่หักภาษี ณ ที่จ่าย</option>
-                    <option value="PND3">{WHT_FORM_LABELS.PND3}</option>
-                    <option value="PND53">{WHT_FORM_LABELS.PND53}</option>
+                    <option value="">{isSalesWorkflow ? "ไม่มีภาษีถูกหัก ณ ที่จ่าย" : "ไม่หักภาษี ณ ที่จ่าย"}</option>
+                    <option value="PND3">{isSalesWorkflow ? "หนังสือรับรอง ภ.ง.ด.3" : WHT_FORM_LABELS.PND3}</option>
+                    <option value="PND53">{isSalesWorkflow ? "หนังสือรับรอง ภ.ง.ด.53" : WHT_FORM_LABELS.PND53}</option>
                   </select>
                 </label>
                 <label className="text-xs text-gray-600">วันที่จ่าย
@@ -922,16 +941,16 @@ export default function JournalEntryForm({
               {whtFormType ? (
                 <div className="mt-4 grid gap-3 rounded-lg bg-white p-3 text-sm sm:grid-cols-3">
                   <div>ฐานภาษี <strong className="block text-gray-900">{fmt(whtBaseAmount)} บาท</strong></div>
-                  <div>ภาษีหัก ณ ที่จ่าย <strong className="block text-violet-700">{fmt(expectedWhtAmount)} บาท</strong></div>
-                  <div>จ่ายสุทธิ <strong className="block text-emerald-700">{fmt(Math.max(0, (selectedPurchase?.amountSatang ?? currentPurchasePayable?.amountSatang ?? totals.debit) - expectedWhtAmount))} บาท</strong></div>
+                  <div>{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่าย" : "ภาษีหัก ณ ที่จ่าย"} <strong className="block text-violet-700">{fmt(expectedWhtAmount)} บาท</strong></div>
+                  <div>{isSalesWorkflow ? "รับสุทธิ" : "จ่ายสุทธิ"} <strong className="block text-emerald-700">{fmt(Math.max(0, (selectedPurchase?.amountSatang ?? currentSettlementTarget?.amountSatang ?? totals.debit) - expectedWhtAmount))} บาท</strong></div>
                 </div>
-              ) : <p className="mt-3 text-sm text-gray-600">รายการนี้จะจ่ายเต็มจำนวนโดยไม่มีภาษีหัก ณ ที่จ่าย</p>}
+              ) : <p className="mt-3 text-sm text-gray-600">รายการนี้จะ{isSalesWorkflow ? "รับ" : "จ่าย"}เต็มจำนวนโดยไม่มีภาษี{isSalesWorkflow ? "ถูก" : ""}หัก ณ ที่จ่าย</p>}
               {!whtReviewReady && (
                 <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
                   {!whtFormType || !whtIncomeType || !whtRatePercent
                     ? "กรอกรายละเอียดหัก ณ ที่จ่ายให้ครบ"
                     : !whtAccountMatches
-                      ? `${whtFormType === "PND53" ? "ภ.ง.ด.53" : "ภ.ง.ด.3"} ต้องลงบัญชีภาษีหัก ณ ที่จ่ายรหัส ${requiredWhtAccountCode}`
+                      ? `${isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่าย" : whtFormType === "PND53" ? "ภ.ง.ด.53" : "ภ.ง.ด.3"} ต้องลงบัญชีรหัส ${requiredWhtAccountCode}`
                       : `ยอดหักตามฐานและอัตราควรเป็น ${fmt(expectedWhtAmount)} บาท แต่บรรทัดบัญชีเป็น ${fmt(whtPayableAmount)} บาท`}
                 </p>
               )}
@@ -959,7 +978,7 @@ export default function JournalEntryForm({
           onClick={() => attemptSubmit(false)}
           className={`rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-40 ${isAutokey ? "bg-violet-600 text-white hover:bg-violet-700" : "border border-gray-200 text-gray-700 hover:bg-gray-50"}`}
         >
-          {busy ? "กำลังบันทึก..." : mode === "edit" ? "บันทึกการแก้ไข (ยังเป็นร่าง)" : currentPurchasePayable ? "บันทึก PV และ PY เป็นร่าง" : isAutokey ? "ยืนยันและบันทึกเป็นร่าง" : "บันทึกเป็นร่าง"}
+          {busy ? "กำลังบันทึก..." : mode === "edit" ? "บันทึกการแก้ไข (ยังเป็นร่าง)" : currentSalesReceivable ? "บันทึก SV และ RV เป็นร่าง" : currentPurchasePayable ? "บันทึก PV และ PY เป็นร่าง" : isAutokey ? "ยืนยันและบันทึกเป็นร่าง" : "บันทึกเป็นร่าง"}
         </button>
         {mode === "edit" && (
           <button

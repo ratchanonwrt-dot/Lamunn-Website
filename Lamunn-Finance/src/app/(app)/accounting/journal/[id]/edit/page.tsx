@@ -32,8 +32,8 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
     );
   }
 
-  const linkedPayment = entry.journalType === "PURCHASE" ? await prisma.accJournalEntry.findFirst({
-    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] }, sourceKey: entry.id, status: { not: "VOID" } },
+  const linkedPayment = entry.journalType === "PURCHASE" || entry.journalType === "SALES" ? await prisma.accJournalEntry.findFirst({
+    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] }, sourceKey: entry.id, status: { not: "VOID" } },
     include: { lines: { orderBy: { sortOrder: "asc" } } },
   }) : null;
 
@@ -54,7 +54,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
             <h1 className="mb-1 text-xl font-bold text-gray-900">{entry.status === "DRAFT" ? "แก้ไขใบสำคัญร่าง" : "ดูรายละเอียดใบสำคัญ"} {entry.entryNo}</h1>
             {entry.status !== "DRAFT" && <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${entry.status === "POSTED" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>{entry.status === "POSTED" ? "ผ่านรายการแล้ว" : "ยกเลิกแล้ว"}</span>}
           </div>
-          <p className="text-sm text-gray-500">{entry.status === "DRAFT" ? "แก้แล้วยังเป็นร่างเหมือนเดิม จนกว่าจะกดผ่านรายการ — เดบิตต้องเท่ากับเครดิตจึงจะบันทึกได้" : "ดูข้อมูล PV, ภาษี, การชำระ PY และภาษีหัก ณ ที่จ่ายได้ครบทุกแท็บ โดยไม่เปลี่ยนแปลงรายการ"}</p>
+          <p className="text-sm text-gray-500">{entry.status === "DRAFT" ? "แก้แล้วยังเป็นร่างเหมือนเดิม จนกว่าจะกดผ่านรายการ — เดบิตต้องเท่ากับเครดิตจึงจะบันทึกได้" : entry.journalType === "SALES" ? "ดูข้อมูล SV, ภาษีขาย, การรับชำระ RV และภาษีถูกหัก ณ ที่จ่ายได้ครบทุกแท็บ โดยไม่เปลี่ยนแปลงรายการ" : "ดูข้อมูล PV, ภาษี, การชำระ PY และภาษีหัก ณ ที่จ่ายได้ครบทุกแท็บ โดยไม่เปลี่ยนแปลงรายการ"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
@@ -62,7 +62,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
             target="_blank"
             className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
-            พิมพ์ {entry.journalType === "PAYMENT" ? "PY" : "PV"}
+            พิมพ์ {entry.journalType === "PAYMENT" ? "PY" : entry.journalType === "RECEIPT" ? "RV" : entry.journalType === "SALES" ? "SV" : "PV"}
           </Link>
           {linkedPayment && (
             <Link
@@ -70,7 +70,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
               target="_blank"
               className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
             >
-              พิมพ์ PY
+              พิมพ์ {linkedPayment.journalType === "RECEIPT" ? "RV" : "PY"}
             </Link>
           )}
         </div>
@@ -99,7 +99,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
             entryNo: linkedPayment.entryNo,
             date: linkedPayment.date.toISOString().slice(0, 10),
             status: linkedPayment.status,
-            whtTaxReview: linkedPaymentTaxMetadata.wht ?? null,
+            whtTaxReview: linkedPaymentTaxMetadata.wht ?? linkedPaymentTaxMetadata.receivedWht ?? null,
             lines: linkedPayment.lines.map((line) => ({
               accountId: line.accountId,
               debit: Number(line.debit) ? String(Number(line.debit)) : "",

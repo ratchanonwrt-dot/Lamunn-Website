@@ -8,6 +8,7 @@ import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journ
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
+import { buildSalesReceiptLines } from "@/lib/accounting/salesReceipt";
 import { toBaht } from "@/lib/accounting/money";
 
 interface LineInput {
@@ -43,12 +44,14 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       accountId: l.accountId, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0,
       branchId: l.branchId || null, partnerId: l.partnerId || null, memo: l.memo || null, docNo: l.docNo || null,
     })) : [];
-    const syncLinkedPayment = Boolean(createPaymentFromCurrent && journalType === "PURCHASE");
+    const syncLinkedPayment = Boolean(createPaymentFromCurrent && (journalType === "PURCHASE" || journalType === "SALES"));
+    const syncLinkedReceipt = syncLinkedPayment && journalType === "SALES";
     const paymentDateValue = parseDateOnly(paymentDate || date);
     const whtValidation = await validateJournalWhtDraft(syncLinkedPayment ? null : whtTaxReview, normalizedLines);
     const claimPeriod = includeTaxReport && taxClaimPeriod
       ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), parseDateOnly(date)).toISOString().slice(0, 7)
       : null;
+    const receivedWhtMetadata = journalType === "RECEIPT" && whtTaxReview ? { receivedWht: whtTaxReview } : {};
     const current = await prisma.accJournalEntry.findUnique({ where: { id: params.id }, select: { sourceType: true, sourceKey: true } });
     const linkedPurchaseInvoice = await prisma.accPurchaseTaxInvoice.findFirst({
       where: { entryId: params.id, voided: false },
@@ -63,7 +66,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       journalType: journalType || "GENERAL",
       description: String(description).trim(),
       includeTaxReport: Boolean(includeTaxReport),
-      taxMetadata: { ...whtValidation.metadata, ...(claimPeriod ? { claimPeriod } : {}) },
+      taxMetadata: { ...whtValidation.metadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}) },
       lines: normalizedLines,
     });
     if (linkedPurchaseInvoice) {
@@ -96,17 +99,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
     let paymentEntry = null;
     if (syncLinkedPayment) {
-      const generated = await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines);
+      const generated = syncLinkedReceipt
+        ? await buildSalesReceiptLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
+        : await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines);
       const existingPayment = await prisma.accJournalEntry.findFirst({
-        where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] }, sourceKey: params.id, status: { not: "VOID" } },
+        where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] }, sourceKey: params.id, status: { not: "VOID" } },
       });
       if (existingPayment?.status === "POSTED") throw new AccountingError(`รายการตัดหนี้ ${existingPayment.entryNo} ผ่านรายการแล้ว จึงแก้จาก PV ไม่ได้`);
       paymentEntry = existingPayment ? await updateEntry(existingPayment.id, {
-        date: paymentDateValue, journalType: "PAYMENT", description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
+        date: paymentDateValue, journalType: syncLinkedReceipt ? "RECEIPT" : "PAYMENT", description: `${syncLinkedReceipt ? "รับชำระ" : "จ่ายชำระ"} ${entry.entryNo} · ${String(description).trim()}`,
         includeTaxReport: false, taxMetadata: generated.metadata, lines: generated.lines,
       }) : await createEntry({
-        date: paymentDateValue, journalType: "PAYMENT", description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
-        status: "DRAFT", sourceType: "PURCHASE_PAYMENT_TAB", sourceKey: entry.id, taxMetadata: generated.metadata, userId: staff.staffId, lines: generated.lines,
+        date: paymentDateValue, journalType: syncLinkedReceipt ? "RECEIPT" : "PAYMENT", description: `${syncLinkedReceipt ? "รับชำระ" : "จ่ายชำระ"} ${entry.entryNo} · ${String(description).trim()}`,
+        status: "DRAFT", sourceType: syncLinkedReceipt ? "SALES_RECEIPT_TAB" : "PURCHASE_PAYMENT_TAB", sourceKey: entry.id, taxMetadata: generated.metadata, userId: staff.staffId, lines: generated.lines,
       });
     }
     revalidateAccountingRef(ACC_JOURNAL_TAG);
@@ -125,7 +130,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   try {
     const linkedPayment = await prisma.accJournalEntry.findFirst({
       where: {
-        sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] },
+        sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] },
         sourceKey: params.id,
       },
       select: { id: true },
@@ -173,7 +178,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     return NextResponse.json({ error: "ใบสำคัญที่ผ่านรายการแล้วลบไม่ได้ — ใช้ปุ่มยกเลิกแทน" }, { status: 400 });
   }
   const linkedPayments = await prisma.accJournalEntry.findMany({
-    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] }, sourceKey: params.id },
+    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] }, sourceKey: params.id },
     select: { id: true, status: true },
   });
   if (linkedPayments.some((payment) => payment.status !== "DRAFT")) {

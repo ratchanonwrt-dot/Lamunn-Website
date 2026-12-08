@@ -28,6 +28,8 @@ export interface JournalWhtTaxReview {
 
 export interface JournalTaxMetadata {
   wht?: JournalWhtTaxReview | null;
+  /** ภาษีที่ลูกค้าหักจากเราในวันรับชำระ ใช้กระทบยอดบัญชี 1160 และหลักฐานที่ได้รับ */
+  receivedWht?: JournalWhtTaxReview | null;
   /** งวดที่นำภาษีซื้อไปเคลม รูปแบบ yyyy-mm */
   claimPeriod?: string | null;
 }

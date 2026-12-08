@@ -58,6 +58,7 @@ export default async function JournalPage({
       OR: [
         // เอกสารรูปแบบใหม่: รายการชำระเป็นข้อมูลภายในแท็บ 3 เสมอ
         { sourceType: "PURCHASE_PAYMENT_TAB", sourceKey: { not: null } },
+        { sourceType: "SALES_RECEIPT_TAB", sourceKey: { not: null } },
         // เอกสารรูปแบบเดิม: ซ่อนเฉพาะร่างที่ยังไม่ผ่านรายการ ส่วนประวัติที่ผ่านแล้วคงเดิม
         {
           status: "DRAFT",
@@ -206,7 +207,7 @@ export default async function JournalPage({
                 canEdit={canEdit}
                 entry={{
                   id: e.id,
-                  detailId: e.journalType === "PAYMENT" && e.sourceKey && ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(e.sourceType ?? "") ? e.sourceKey : e.id,
+                  detailId: (e.journalType === "PAYMENT" || e.journalType === "RECEIPT") && e.sourceKey && ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"].includes(e.sourceType ?? "") ? e.sourceKey : e.id,
                   entryNo: e.entryNo,
                   status: e.status,
                   typeLabel: JOURNAL_TYPE_LABELS[e.journalType],
