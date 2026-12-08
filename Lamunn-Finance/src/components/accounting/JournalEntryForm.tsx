@@ -392,6 +392,26 @@ export default function JournalEntryForm({
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-5">
+      <div className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200" role="tablist" aria-label="ส่วนงานใบสำคัญ">
+        {([
+          { value: "ACCOUNTING" as const, label: "1  บันทึกซื้อ/ค่าใช้จ่าย", icon: BookOpen },
+          { value: "TAX" as const, label: "2  ข้อมูลภาษี", icon: ReceiptText },
+          { value: "PAYMENT" as const, label: "3  การชำระ", icon: BadgeDollarSign },
+          { value: "WHT" as const, label: "4  ภาษีหัก ณ ที่จ่าย", icon: ReceiptText },
+        ]).map(({ value, label, icon: Icon }) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={activeSheet === value}
+            onClick={() => setActiveSheet(value)}
+            className={`flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${activeSheet === value ? "border-brand-600 bg-brand-50/60 text-brand-700" : "border-transparent text-gray-500 hover:bg-gray-50 hover:text-gray-800"}`}
+          >
+            <Icon size={17} /> {label}
+          </button>
+        ))}
+      </div>
+
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <label className="text-xs text-gray-500">
           {journalType === "PURCHASE" ? "วันที่ตั้งหนี้ (PV)" : "วันที่"}
@@ -431,26 +451,6 @@ export default function JournalEntryForm({
             className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
           />
         </label>
-      </div>
-
-      <div className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200" role="tablist" aria-label="ส่วนงานใบสำคัญ">
-        {([
-          { value: "ACCOUNTING" as const, label: "1  บันทึกซื้อ/ค่าใช้จ่าย", icon: BookOpen },
-          { value: "TAX" as const, label: "2  ข้อมูลภาษี", icon: ReceiptText },
-          { value: "PAYMENT" as const, label: "3  การชำระ", icon: BadgeDollarSign },
-          ...(showWhtTab || whtFormType || hasWhtPayable ? [{ value: "WHT" as const, label: "4  ภาษีหัก ณ ที่จ่าย", icon: ReceiptText }] : []),
-        ]).map(({ value, label, icon: Icon }) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={activeSheet === value}
-            onClick={() => setActiveSheet(value)}
-            className={`flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${activeSheet === value ? "border-brand-600 bg-brand-50/60 text-brand-700" : "border-transparent text-gray-500 hover:bg-gray-50 hover:text-gray-800"}`}
-          >
-            <Icon size={17} /> {label}
-          </button>
-        ))}
       </div>
 
       {activeSheet === "ACCOUNTING" && <div role="tabpanel">
