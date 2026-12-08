@@ -145,6 +145,7 @@ export default function JournalEntryForm({
     ratePercent: autokeyTaxReview.whtRatePercent ?? 0,
   } : null);
   const [whtFormType, setWhtFormType] = useState<"PND3" | "PND53" | "">(initialWht?.formType ?? "");
+  const [showWhtTab, setShowWhtTab] = useState(Boolean(initialWht?.formType));
   const [whtPayDate, setWhtPayDate] = useState(initialWht?.payDate ?? initial?.date ?? defaultDate);
   const [whtIncomeType, setWhtIncomeType] = useState(initialWht?.incomeType ?? "");
   const [whtRatePercent, setWhtRatePercent] = useState(initialWht?.ratePercent ? String(initialWht.ratePercent) : "");
@@ -275,6 +276,7 @@ export default function JournalEntryForm({
 
   function selectWhtForm(formType: "PND3" | "PND53" | "") {
     setWhtFormType(formType);
+    setShowWhtTab(true);
     if (formType && !whtBaseText.trim()) setWhtBaseText(inputMoney(selectedPurchase?.baseAmountSatang ?? currentPurchaseBase));
   }
 
@@ -390,8 +392,8 @@ export default function JournalEntryForm({
         {([
           { value: "ACCOUNTING" as const, label: "1  ลงบัญชี เดบิต–เครดิต", icon: BookOpen },
           { value: "TAX" as const, label: "2  ข้อมูลภาษี", icon: ReceiptText },
-          { value: "PAYMENT" as const, label: "3  จ่ายชำระ", icon: BadgeDollarSign },
-          ...(whtFormType || hasWhtPayable ? [{ value: "WHT" as const, label: "4  ภาษีหัก ณ ที่จ่าย", icon: ReceiptText }] : []),
+          { value: "PAYMENT" as const, label: "3  บันทึกบัญชีกลับรายการ", icon: BadgeDollarSign },
+          ...(showWhtTab || whtFormType || hasWhtPayable ? [{ value: "WHT" as const, label: "4  ภาษีหัก ณ ที่จ่าย", icon: ReceiptText }] : []),
         ]).map(({ value, label, icon: Icon }) => (
           <button
             key={value}
@@ -648,16 +650,11 @@ export default function JournalEntryForm({
       {activeSheet === "PAYMENT" && (
         <div role="tabpanel" className="space-y-4">
           <div>
-            <h2 className="font-semibold text-gray-900">จ่ายชำระเจ้าหนี้จากใบสำคัญซื้อ (PV)</h2>
-            <p className="mt-1 text-xs text-gray-500">เลือก PV ที่ค้างชำระ ระบบจะเดบิตเจ้าหนี้ 2110 เต็มจำนวนและสร้าง PY โดยเครดิตเงินสด/ธนาคารสุทธิให้อัตโนมัติ</p>
+            <h2 className="font-semibold text-gray-900">บันทึกบัญชีกลับรายการ (PY)</h2>
+            <p className="mt-1 text-xs text-gray-500">ระบบนำรายการตั้งหนี้จากแท็บ 1 มากลับรายการเป็นเดบิตเจ้าหนี้และเครดิตบัญชีจ่ายในสมุดรายวันจ่าย</p>
           </div>
-          <div className="grid gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4 lg:grid-cols-2">
-            {currentPurchasePayable ? (
-              <div className="rounded-lg bg-white px-3 py-2 text-sm text-gray-700">
-                <span className="block text-xs text-gray-500">{initial?.linkedPayment ? `${initial.linkedPayment.entryNo} · รายการตัดหนี้ที่ผูกกับ PV ใบนี้` : "นำมาจากแท็บ 1 และจะสร้าง PY อัตโนมัติ"}</span>
-                เจ้าหนี้ 2110 · {currentPurchasePayable.partnerName} · <strong>{fmt(currentPurchasePayable.amountSatang)} บาท</strong>
-              </div>
-            ) : journalType === "PURCHASE" ? (
+          {!currentPurchasePayable && <div className="grid gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4 lg:grid-cols-2">
+            {journalType === "PURCHASE" ? (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                 กลับไปแท็บ 1 แล้วเพิ่มบรรทัดเครดิตบัญชี 2110 พร้อมเลือกคู่ค้า ระบบจึงจะสร้าง PY ได้
               </div>
@@ -674,9 +671,9 @@ export default function JournalEntryForm({
                 </select>
               </label>
             )}
-            <label className="text-xs text-gray-600">บัญชีที่ใช้จ่าย
+            {!currentPurchasePayable && <label className="text-xs text-gray-600">บัญชีที่ใช้จ่าย
               <AccountCombobox accounts={paymentAccounts} value={settlementPaymentAccountId} onChange={setSettlementPaymentAccountId} />
-            </label>
+            </label>}
             {(currentPurchasePayable || selectedPurchase) && <label className="text-xs text-gray-600">ภาษีหัก ณ ที่จ่าย
               <select value={whtFormType} onChange={(event) => selectWhtForm(event.target.value as "PND3" | "PND53" | "")} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900">
                 <option value="">ไม่หักภาษี ณ ที่จ่าย</option>
@@ -689,16 +686,17 @@ export default function JournalEntryForm({
                 <strong>{selectedPurchase.entryNo}</strong> · {selectedPurchase.partnerName} · เจ้าหนี้ค้างชำระ <strong>{fmt(selectedPurchase.amountSatang)} บาท</strong>
               </div>
             )}
-          </div>
+          </div>}
           {currentPurchasePayable ? (
             <div className="overflow-x-auto rounded-xl border border-gray-200">
-              <table className="w-full min-w-[42rem] text-sm">
-                <thead className="bg-gray-50 text-xs text-gray-500"><tr><th className="px-3 py-2 text-left">รายการ PY ที่ระบบจะสร้าง</th><th className="px-3 py-2 text-right">เดบิต</th><th className="px-3 py-2 text-right">เครดิต</th></tr></thead>
+              <table className="w-full min-w-[54rem] text-sm">
+                <thead className="bg-gray-50 text-xs text-gray-500"><tr><th className="px-3 py-2 text-left">บัญชี</th><th className="px-3 py-2 text-right">เดบิต</th><th className="px-3 py-2 text-right">เครดิต</th><th className="px-3 py-2 text-left">คำอธิบายรายการ</th></tr></thead>
                 <tbody>
-                  <tr className="border-t border-gray-100"><td className="px-3 py-3">2110 เจ้าหนี้การค้า · กลับรายการจากแท็บ 1</td><td className="px-3 py-3 text-right font-semibold">{fmt(currentPurchasePayable.amountSatang)}</td><td className="px-3 py-3 text-right">—</td></tr>
-                  <tr className="border-t border-gray-100"><td className="px-3 py-3">{accountById.get(settlementPaymentAccountId)?.code} {accountById.get(settlementPaymentAccountId)?.nameTh ?? "บัญชีจ่าย"}</td><td className="px-3 py-3 text-right">—</td><td className="px-3 py-3 text-right font-semibold">{fmt(Math.max(0, currentPurchasePayable.amountSatang - (whtFormType ? expectedWhtAmount : 0)))}</td></tr>
-                  {whtFormType && <tr className="border-t border-gray-100"><td className="px-3 py-3">{requiredWhtAccountCode} ภาษีหัก ณ ที่จ่าย</td><td className="px-3 py-3 text-right">—</td><td className="px-3 py-3 text-right font-semibold">{fmt(expectedWhtAmount)}</td></tr>}
+                  <tr className="border-t border-gray-100"><td className="px-3 py-3 font-medium text-gray-900">2110 เจ้าหนี้การค้า</td><td className="px-3 py-3 text-right font-semibold tabular-nums">{fmt(currentPurchasePayable.amountSatang)}</td><td className="px-3 py-3 text-right">—</td><td className="px-3 py-3 text-gray-600">กลับรายการตั้งหนี้จากแท็บ 1</td></tr>
+                  <tr className="border-t border-gray-100"><td className="px-3 py-2"><AccountCombobox accounts={paymentAccounts} value={settlementPaymentAccountId} onChange={setSettlementPaymentAccountId} /></td><td className="px-3 py-3 text-right">—</td><td className="px-3 py-3 text-right font-semibold tabular-nums">{fmt(Math.max(0, currentPurchasePayable.amountSatang - (whtFormType ? expectedWhtAmount : 0)))}</td><td className="px-3 py-3 text-gray-600">จ่ายชำระเจ้าหนี้</td></tr>
+                  {whtFormType && <tr className="border-t border-gray-100"><td className="px-3 py-3 font-medium text-gray-900">{requiredWhtAccountCode} ภาษีหัก ณ ที่จ่าย</td><td className="px-3 py-3 text-right">—</td><td className="px-3 py-3 text-right font-semibold tabular-nums">{fmt(expectedWhtAmount)}</td><td className="px-3 py-3 text-gray-600">ภาษีหัก ณ ที่จ่าย {whtFormType}</td></tr>}
                 </tbody>
+                <tfoot className="border-t-2 border-gray-800 font-semibold"><tr><td className="px-3 py-3 text-right">รวม</td><td className="px-3 py-3 text-right tabular-nums">{fmt(currentPurchasePayable.amountSatang)}</td><td className="px-3 py-3 text-right tabular-nums">{fmt(currentPurchasePayable.amountSatang)}</td><td className="px-3 py-3 text-emerald-700">✓ เดบิตเท่ากับเครดิต</td></tr></tfoot>
               </table>
             </div>
           ) : paymentLines.length === 0 ? (
@@ -741,7 +739,8 @@ export default function JournalEntryForm({
               </table>
             </div>
           )}
-          {whtFormType && <button type="button" onClick={() => setActiveSheet("WHT")} className="text-sm font-medium text-brand-700 underline">กรอกรายละเอียดภาษีหัก ณ ที่จ่ายที่แท็บ 4</button>}
+          {currentPurchasePayable && !showWhtTab && !whtFormType && <button type="button" onClick={() => { setShowWhtTab(true); setActiveSheet("WHT"); }} className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50"><Plus size={15} /> เพิ่มภาษีหัก ณ ที่จ่าย</button>}
+          {(showWhtTab || whtFormType) && <button type="button" onClick={() => setActiveSheet("WHT")} className="text-sm font-medium text-brand-700 underline">กรอกรายละเอียดภาษีหัก ณ ที่จ่ายที่แท็บ 4</button>}
         </div>
       )}
 
