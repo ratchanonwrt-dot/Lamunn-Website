@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, postNow, includeTaxReport, taxClaimPeriod, settlesEntryId, createPaymentFromCurrent, paymentAccountId, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
+  const { date, journalType, description, lines, paymentLines, postNow, includeTaxReport, taxClaimPeriod, settlesEntryId, createPaymentFromCurrent, paymentAccountId, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -71,6 +71,10 @@ export async function POST(req: NextRequest) {
       memo: l.memo || null,
       docNo: l.docNo || null,
     }));
+    const normalizedPaymentLines = Array.isArray(paymentLines) ? (paymentLines as LineInput[]).map((l) => ({
+      accountId: l.accountId, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0,
+      branchId: l.branchId || null, partnerId: l.partnerId || null, memo: l.memo || null, docNo: l.docNo || null,
+    })) : [];
     const fallbackWhtReview = normalizedTaxReview?.whtFormType ? {
       formType: normalizedTaxReview.whtFormType,
       payDate: date,
@@ -87,7 +91,7 @@ export async function POST(req: NextRequest) {
       await validatePvSettlement(String(settlesEntryId), normalizedLines);
     }
     const generatedPayment = createLinkedPayment
-      ? await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview)
+      ? await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
       : null;
     const entry = await createEntry({
       date: parseDateOnly(date),

@@ -24,7 +24,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, includeTaxReport, taxClaimPeriod, createPaymentFromCurrent, paymentAccountId, whtTaxReview } = await req.json();
+  const { date, journalType, description, lines, paymentLines, includeTaxReport, taxClaimPeriod, createPaymentFromCurrent, paymentAccountId, whtTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -38,6 +38,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       memo: l.memo || null,
       docNo: l.docNo || null,
     }));
+    const normalizedPaymentLines = Array.isArray(paymentLines) ? (paymentLines as LineInput[]).map((l) => ({
+      accountId: l.accountId, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0,
+      branchId: l.branchId || null, partnerId: l.partnerId || null, memo: l.memo || null, docNo: l.docNo || null,
+    })) : [];
     const syncLinkedPayment = Boolean(createPaymentFromCurrent && journalType === "PURCHASE");
     const whtValidation = await validateJournalWhtDraft(syncLinkedPayment ? null : whtTaxReview, normalizedLines);
     const claimPeriod = includeTaxReport && taxClaimPeriod
@@ -58,7 +62,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     });
     let paymentEntry = null;
     if (syncLinkedPayment) {
-      const generated = await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview);
+      const generated = await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines);
       const existingPayment = await prisma.accJournalEntry.findFirst({
         where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] }, sourceKey: params.id, status: { not: "VOID" } },
       });

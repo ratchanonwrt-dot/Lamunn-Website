@@ -6,8 +6,8 @@ import { withholdingFromPercent } from "./withholdingMath";
 import type { JournalWhtTaxReview } from "./whtTypes";
 
 /** สร้างบรรทัด PY จากบรรทัดตั้งหนี้ใน PV โดยไม่บันทึกฐานข้อมูล */
-export async function buildPurchaseSettlementLines(purchaseLines: DraftLine[], paymentAccountId: string, whtTaxReview: JournalWhtTaxReview | null | undefined) {
-  const accountIds = [...new Set([...purchaseLines.map((line) => line.accountId), paymentAccountId].filter(Boolean))];
+export async function buildPurchaseSettlementLines(purchaseLines: DraftLine[], paymentAccountId: string, whtTaxReview: JournalWhtTaxReview | null | undefined, requestedLines?: DraftLine[]) {
+  const accountIds = [...new Set([...purchaseLines.map((line) => line.accountId), paymentAccountId, ...(requestedLines ?? []).map((line) => line.accountId)].filter(Boolean))];
   const accounts = await prisma.accAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, code: true, vatRole: true } });
   const accountById = new Map(accounts.map((account) => [account.id, account]));
   const payableLine = purchaseLines.find((line) => accountById.get(line.accountId)?.code === "2110" && toSatang(line.credit) - toSatang(line.debit) > 0 && line.partnerId);
@@ -19,6 +19,17 @@ export async function buildPurchaseSettlementLines(purchaseLines: DraftLine[], p
   }
 
   const payableSatang = toSatang(payableLine.credit) - toSatang(payableLine.debit);
+  if (requestedLines?.length) {
+    const settlement = requestedLines.reduce((sum, line) => line.accountId === payableLine.accountId && line.partnerId === payableLine.partnerId ? sum + toSatang(line.debit) - toSatang(line.credit) : sum, 0);
+    if (settlement !== payableSatang) throw new AccountingError(`ยอดเดบิตเจ้าหนี้ 2110 ต้องเท่ากับยอดตั้งหนี้ ${(payableSatang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท`);
+    const hasPaymentCredit = requestedLines.some((line) => {
+      const account = accountById.get(line.accountId);
+      return Boolean(account && (account.code.startsWith("111") || account.code.startsWith("112")) && toSatang(line.credit) > 0);
+    });
+    if (!hasPaymentCredit) throw new AccountingError("รายการชำระต้องมีเครดิตบัญชีเงินสดหรือธนาคาร");
+    const validation = await validateJournalWhtDraft(whtTaxReview, requestedLines);
+    return { lines: requestedLines, metadata: validation.metadata, payableSatang };
+  }
   const formType = whtTaxReview?.formType === "PND3" || whtTaxReview?.formType === "PND53" ? whtTaxReview.formType : null;
   const baseSatang = Number(whtTaxReview?.baseAmountSatang) || purchaseLines.reduce((sum, line) => {
     const account = accountById.get(line.accountId);
