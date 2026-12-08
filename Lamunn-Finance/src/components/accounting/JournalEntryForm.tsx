@@ -413,6 +413,16 @@ export default function JournalEntryForm({
         return;
       }
     }
+    if (postNow) {
+      const savedEntryId = mode === "edit" ? entryId : data.entry?.id;
+      if (savedEntryId) {
+        startTransition(() => {
+          router.replace(`/accounting/journal/${savedEntryId}/edit?posted=1`);
+          router.refresh();
+        });
+        return;
+      }
+    }
     startTransition(() => {
       router.push("/accounting/journal");
       router.refresh();
