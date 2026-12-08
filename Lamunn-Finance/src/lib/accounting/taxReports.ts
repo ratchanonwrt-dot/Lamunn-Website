@@ -145,6 +145,8 @@ export interface InputVatRow {
   /** แยกต้นทางให้ชัด เพราะใบสำคัญที่คนคีย์เองต้องไม่เป็นแหล่งของรายงานภาษีซื้อ */
   kind: "DOC" | "AI_AUTOKEY";
   date: Date;
+  /** งวดที่นำรายการเข้าแบบ ภ.พ.30 — อาจต่างจากเดือนบนใบกำกับ */
+  claimPeriod?: Date | null;
   /** เลขที่ใบกำกับตามใบของผู้ขาย — แถว AI จะไม่เข้ารายงานจนกว่าจะกรอกที่บรรทัด (ไม่ใช้เลขที่ใบสำคัญแทน) */
   invoiceNo: string;
   /** เลขที่รายการต้นทางของ AI — ใช้ย้อนกลับไปตรวจ ไม่ใช่เลขที่ใบกำกับ */
@@ -191,6 +193,7 @@ export async function buildInputVatReport(start: Date, end: Date): Promise<Input
     id: i.id,
     kind: "DOC" as const,
     date: i.invoiceDate,
+    claimPeriod: i.claimPeriod,
     invoiceNo: i.invoiceNo,
     entryNo: null,
     vendorName: i.vendorName,
@@ -208,6 +211,7 @@ export async function buildInputVatReport(start: Date, end: Date): Promise<Input
       id: j.lineId,
       kind: "AI_AUTOKEY",
       date: j.date,
+      claimPeriod: null,
       invoiceNo: j.docNo ?? "",
       entryNo: j.entryNo,
       vendorName: j.partnerName ?? j.description,

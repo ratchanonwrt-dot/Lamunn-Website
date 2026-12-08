@@ -12,7 +12,7 @@ import VoidDocButton from "@/components/accounting/VoidDocButton";
 import EditPurchaseInvoiceButton from "@/components/accounting/EditPurchaseInvoiceButton";
 import { FileSpreadsheet, Printer } from "lucide-react";
 import { buildInputVatReport } from "@/lib/accounting/taxReports";
-import { fmtSatang } from "@/lib/accounting/money";
+import { fmtSatang, toSatang } from "@/lib/accounting/money";
 import { formatPartnerDisplayName } from "@/lib/accounting/partnerDisplay";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import InputVatVendorSearch from "@/components/accounting/InputVatVendorSearch";
@@ -30,7 +30,7 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
   const vendorQuery = String(searchParams.q ?? "").trim().slice(0, 100);
   const { start, end } = monthRange(year, month - 1);
 
-  const [settings, report, partners, expenseAccounts, paymentAccounts] = await Promise.all([
+  const [settings, report, partners, expenseAccounts, paymentAccounts, searchableInvoices] = await Promise.all([
     getAllSettings(),
     buildInputVatReport(start, end),
     prisma.accPartner.findMany({
@@ -69,8 +69,42 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
       orderBy: { code: "asc" },
       select: { id: true, code: true, nameTh: true },
     }),
+    vendorQuery
+      ? prisma.accPurchaseTaxInvoice.findMany({
+          where: { voided: false },
+          orderBy: [{ invoiceDate: "desc" }, { invoiceNo: "asc" }],
+        })
+      : Promise.resolve([]),
   ]);
-  const visibleReport = filterInputVatReportByVendor(report, vendorQuery);
+  const currentPeriodReport = filterInputVatReportByVendor(report, vendorQuery);
+  const allPeriodReport = filterInputVatReportByVendor({
+    rows: searchableInvoices.map((invoice) => ({
+      id: invoice.id,
+      kind: "DOC" as const,
+      date: invoice.invoiceDate,
+      claimPeriod: invoice.claimPeriod,
+      invoiceNo: invoice.invoiceNo,
+      entryNo: null,
+      vendorName: invoice.vendorName,
+      taxId: invoice.vendorTaxId,
+      branchTag: invoice.vendorBranchTag,
+      description: invoice.description,
+      base: toSatang(invoice.baseAmount),
+      vat: toSatang(invoice.vatAmount),
+      total: toSatang(invoice.totalAmount),
+      isClaimable: invoice.isClaimable,
+    })),
+    totalBase: 0,
+    totalVat: 0,
+    claimableVat: 0,
+    nonClaimableVat: 0,
+    docCount: 0,
+    aiAutokeyCount: 0,
+  }, vendorQuery);
+  // ถ้าไม่พบในงวดที่เปิดอยู่ ให้แสดงผลจากทะเบียนทุกงวดแทน เพื่อไม่ให้เอกสารที่ระบบกันซ้ำหาไม่เจอ
+  const showingCrossPeriod = Boolean(vendorQuery && currentPeriodReport.rows.length === 0 && allPeriodReport.rows.length > 0);
+  const visibleReport = showingCrossPeriod ? allPeriodReport : currentPeriodReport;
+  const searchTotalCount = showingCrossPeriod ? searchableInvoices.length : report.rows.length;
 
   return (
     <div>
@@ -113,7 +147,13 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
 
       <TaxReportTabs />
       <MonthFilterBar basePath="/accounting/tax-reports/input-vat" year={year} month={month} />
-      <InputVatVendorSearch initialQuery={vendorQuery} resultCount={visibleReport.rows.length} totalCount={report.rows.length} />
+      <InputVatVendorSearch initialQuery={vendorQuery} resultCount={visibleReport.rows.length} totalCount={searchTotalCount} />
+
+      {showingCrossPeriod && (
+        <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          ไม่พบในงวด {thaiMonthLabel(year, month - 1)} แต่พบในทะเบียนใบกำกับภาษีซื้อจากงวดอื่น — แสดงรายการให้เปิดดูและแก้ไขได้ด้านล่าง
+        </div>
+      )}
 
       {visibleReport.nonClaimableVat !== 0 && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -135,13 +175,16 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
         <StatementShell
           companyName={settings.companyName}
           title="รายงานภาษีซื้อ"
-          subtitle={`สำหรับเดือนภาษี ${thaiMonthLabel(year, month - 1)}${vendorQuery ? ` · ค้นหา ${vendorQuery}` : ""}`}
+          subtitle={showingCrossPeriod
+            ? `ผลค้นหาทะเบียนทุกงวด · ${vendorQuery}`
+            : `สำหรับเดือนภาษี ${thaiMonthLabel(year, month - 1)}${vendorQuery ? ` · ค้นหา ${vendorQuery}` : ""}`}
         >
           <table className="w-full min-w-[60rem] text-sm">
             <thead>
               <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-400">
                 <th className="w-12 py-2 pr-2 text-right font-medium">ลำดับ</th>
                 <th className="py-2 px-2 text-left font-medium">วันที่</th>
+                {showingCrossPeriod && <th className="py-2 px-2 text-left font-medium">งวดเคลม</th>}
                 <th className="py-2 px-2 text-left font-medium">เลขที่ใบกำกับ</th>
                 <th className="py-2 px-2 text-left font-medium">ชื่อผู้ขาย</th>
                 <th className="py-2 px-2 text-left font-medium">เลขผู้เสียภาษี</th>
@@ -155,6 +198,11 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
                 <tr key={r.id} className="border-b border-gray-50">
                   <td className="py-1.5 pr-2 text-right text-xs text-gray-400">{i + 1}</td>
                   <td className="py-1.5 px-2 font-mono text-xs text-gray-500">{formatAccountingDate(r.date)}</td>
+                  {showingCrossPeriod && (
+                    <td className="whitespace-nowrap py-1.5 px-2 text-xs font-medium text-blue-700">
+                      {thaiMonthLabel((r.claimPeriod ?? r.date).getUTCFullYear(), (r.claimPeriod ?? r.date).getUTCMonth())}
+                    </td>
+                  )}
                   <td className="py-1.5 px-2 font-mono text-xs text-gray-700">
                     {/* แถว AI โชว์เลขใบกำกับที่ตรวจแล้วเท่านั้น เพื่อไม่ให้คนเข้าใจว่าใบสำคัญคีย์เองถูกนำเข้ารายงาน */}
                     {r.invoiceNo ? (
@@ -201,7 +249,7 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-gray-800 font-bold tabular-nums">
-                <td colSpan={5} className="py-2 pr-2">
+                <td colSpan={showingCrossPeriod ? 6 : 5} className="py-2 pr-2">
                   รวม {visibleReport.rows.length} รายการ
                   {visibleReport.aiAutokeyCount > 0 ? ` (${visibleReport.docCount} บันทึกเอง + ${visibleReport.aiAutokeyCount} จาก AI Autokey)` : ""}
                 </td>
