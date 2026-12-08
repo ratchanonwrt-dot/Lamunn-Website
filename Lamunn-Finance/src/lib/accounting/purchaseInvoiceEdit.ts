@@ -54,6 +54,10 @@ export const entryDescriptionFor = (vendorName: string, invoiceNo: string, isCre
 
 const str = (v: unknown) => String(v ?? "").trim();
 
+const pnd53TaxMetadata = (enabled: boolean, payDate: Date, incomeType: string, ratePercent: number) => enabled ? {
+  wht: { formType: "PND53" as const, payDate: payDate.toISOString().slice(0, 10), incomeType, ratePercent },
+} : null;
+
 /** opts.vatRate — ส่งมาได้จากสคริปต์ทดสอบ (getAllSettings ใช้แคชของ Next ซึ่งไม่มีนอกเซิร์ฟเวอร์) */
 export async function updatePurchaseInvoice(
   id: string,
@@ -197,6 +201,7 @@ export async function updatePurchaseInvoice(
     const allowedIncomeType = WHT_INCOME_TYPES.some((item) => item.label === whtIncomeType && item.common !== "PND3");
     const editedWhtBase = str(patch.whtBaseAmount) ? toSatang(patch.whtBaseAmount) : base;
     const editedWht = withholdingFromPercent(editedWhtBase, patch.whtRatePercent ?? 0);
+      const paymentTaxMetadata = pnd53TaxMetadata(whtEnabled, paymentDate, whtIncomeType, editedWht.percent);
 
     if (allocations.length > 0 && (!paymentAccountId || !patch.paymentDate)) {
       throw new AccountingError("กรุณาเลือกวันที่จ่ายและบัญชีที่ใช้จ่ายให้ครบ");
@@ -251,8 +256,8 @@ export async function updatePurchaseInvoice(
           : await createEntry({ date: invoiceDate, journalType: "PURCHASE", description: entryDescriptionFor(vendorName, invoiceNo, false, note), userId: opts.userId, lines: drafts.purchaseLines });
         savedPurchaseEntryId = savedPurchase.id;
         const savedPayment = paymentEntry && paymentEntry.status !== "VOID"
-          ? await updateEntry(paymentEntry.id, { date: paymentDate, journalType: "PAYMENT", description: purchasePaymentEntryDescriptionFor(vendorName, invoiceNo, note), lines: drafts.paymentLines })
-          : await createEntry({ date: paymentDate, journalType: "PAYMENT", description: purchasePaymentEntryDescriptionFor(vendorName, invoiceNo, note), sourceType: "PURCHASE_TAX_PAYMENT", sourceKey: savedPurchase.id, userId: opts.userId, lines: drafts.paymentLines });
+          ? await updateEntry(paymentEntry.id, { date: paymentDate, journalType: "PAYMENT", description: purchasePaymentEntryDescriptionFor(vendorName, invoiceNo, note), taxMetadata: paymentTaxMetadata, lines: drafts.paymentLines })
+          : await createEntry({ date: paymentDate, journalType: "PAYMENT", description: purchasePaymentEntryDescriptionFor(vendorName, invoiceNo, note), sourceType: "PURCHASE_TAX_PAYMENT", sourceKey: savedPurchase.id, taxMetadata: paymentTaxMetadata, userId: opts.userId, lines: drafts.paymentLines });
         savedPaymentEntryId = savedPayment.id;
       }
       finalEntryId = savedPurchaseEntryId;

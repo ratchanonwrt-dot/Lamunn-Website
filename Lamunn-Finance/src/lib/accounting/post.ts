@@ -1,5 +1,5 @@
 import { prisma } from "@lamunn/db-finance";
-import type { AccEntryStatus, AccJournalType, Prisma } from "@lamunn/db-finance";
+import { Prisma, type AccEntryStatus, type AccJournalType } from "@lamunn/db-finance";
 import { toBaht, toSatang } from "./money";
 import { recordAutokeyLearning } from "./autokey";
 import { syncFixedAssetsFromPostedEntry } from "./fixedAssetSync";
@@ -147,7 +147,7 @@ export async function createEntry(draft: DraftEntry) {
         description: draft.description,
         sourceType: draft.sourceType ?? null,
         sourceKey: draft.sourceKey ?? null,
-        taxMetadata: draft.taxMetadata ? draft.taxMetadata as unknown as Prisma.InputJsonValue : undefined,
+        taxMetadata: draft.taxMetadata === null ? Prisma.DbNull : draft.taxMetadata ? draft.taxMetadata as unknown as Prisma.InputJsonValue : undefined,
         createdBy: draft.userId ?? null,
         postedAt: status === "POSTED" ? new Date() : null,
         postedBy: status === "POSTED" ? draft.userId ?? null : null,
@@ -204,7 +204,7 @@ export async function updateEntry(entryId: string, draft: Omit<DraftEntry, "sour
         description: draft.description,
         // เอกสาร AI คงแหล่งที่มาเดิม ส่วนใบสำคัญที่คนคีย์เองเลือกได้ว่าจะส่งข้อมูลภาษีเข้ารายงานหรือไม่
         sourceType: existing.sourceType === "AI_AUTOKEY" ? existing.sourceType : draft.includeTaxReport ? "MANUAL_TAX" : null,
-        taxMetadata: draft.taxMetadata ? draft.taxMetadata as unknown as Prisma.InputJsonValue : undefined,
+        taxMetadata: draft.taxMetadata === null ? Prisma.DbNull : draft.taxMetadata ? draft.taxMetadata as unknown as Prisma.InputJsonValue : undefined,
         lines: {
           create: lines.map((l, i) => ({
             accountId: l.accountId,

@@ -38,6 +38,15 @@ export function parseJournalTaxMetadata(raw: unknown): JournalTaxMetadata {
   return { wht: readWht(source.wht) };
 }
 
+function reviewFromCertificate(certificate: { formType: "PND3" | "PND53"; payDate: Date; incomeType: string; whtRate: number } | null) {
+  return certificate ? {
+    formType: certificate.formType,
+    payDate: certificate.payDate.toISOString().slice(0, 10),
+    incomeType: certificate.incomeType,
+    ratePercent: certificate.whtRate * 100,
+  } satisfies JournalWhtTaxReview : null;
+}
+
 interface ValidationLine extends DraftLineLike {
   account?: { code: string; type: string; vatRole: string | null };
 }
@@ -85,14 +94,18 @@ export async function validateJournalWhtDraft(raw: unknown, lines: DraftLineLike
 }
 
 export async function assertJournalWhtEntryReady(entryId: string) {
-  const entry = await prisma.accJournalEntry.findUnique({
-    where: { id: entryId },
-    include: { lines: { include: { account: { select: { code: true, type: true, vatRole: true } }, partner: { select: { address: true, branchTag: true } } } } },
-  });
+  const [entry, certificate] = await Promise.all([
+    prisma.accJournalEntry.findUnique({
+      where: { id: entryId },
+      include: { lines: { include: { account: { select: { code: true, type: true, vatRole: true } }, partner: { select: { address: true, branchTag: true } } } } },
+    }),
+    prisma.accWhtCertificate.findFirst({ where: { entryId, voided: false } }),
+  ]);
   if (!entry) throw new JournalWhtError("ไม่พบใบสำคัญนี้");
   const metadata = parseJournalTaxMetadata(entry.taxMetadata);
-  const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), metadata.wht ?? null);
-  if (result.withheld > 0) validatePartner(metadata.wht, entry.lines.find((line) => line.partner)?.partner ?? null);
+  const wht = metadata.wht ?? reviewFromCertificate(certificate);
+  const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), wht);
+  if (result.withheld > 0) validatePartner(wht, entry.lines.find((line) => line.partner)?.partner ?? null);
   return result;
 }
 
@@ -108,8 +121,8 @@ export async function syncJournalWhtCertificate(entryId: string, userId?: string
     return;
   }
   const metadata = parseJournalTaxMetadata(entry.taxMetadata);
-  const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), metadata.wht ?? null);
-  const wht = metadata.wht;
+  const wht = metadata.wht ?? reviewFromCertificate(existing);
+  const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), wht);
   if (!wht || result.withheld <= 0) {
     if (existing && !existing.voided) await prisma.accWhtCertificate.update({ where: { id: existing.id }, data: { voided: true } });
     return;
