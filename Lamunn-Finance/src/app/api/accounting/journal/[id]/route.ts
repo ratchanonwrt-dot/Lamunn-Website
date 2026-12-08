@@ -8,6 +8,7 @@ import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journ
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
+import { toBaht } from "@/lib/accounting/money";
 
 interface LineInput {
   accountId: string;
@@ -48,6 +49,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), parseDateOnly(date)).toISOString().slice(0, 7)
       : null;
     const current = await prisma.accJournalEntry.findUnique({ where: { id: params.id }, select: { sourceType: true, sourceKey: true } });
+    const linkedPurchaseInvoice = await prisma.accPurchaseTaxInvoice.findFirst({
+      where: { entryId: params.id, voided: false },
+      select: { id: true },
+    });
     if (current?.sourceType === "PV_SETTLEMENT" && current.sourceKey) {
       if (journalType !== "PAYMENT") return NextResponse.json({ error: "รายการจ่ายชำระ PV ต้องใช้สมุดรายวันจ่าย" }, { status: 400 });
       await validatePvSettlement(current.sourceKey, normalizedLines, params.id);
@@ -60,6 +65,34 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       taxMetadata: { ...whtValidation.metadata, ...(claimPeriod ? { claimPeriod } : {}) },
       lines: normalizedLines,
     });
+    if (linkedPurchaseInvoice) {
+      // ใบกำกับภาษีซื้อเป็นต้นทางของรายงานภาษี จึงซิงก์ข้อมูลจากแท็บ 1/2 กลับรายการเดิม
+      // เพื่อไม่ให้ยอดในร่างบัญชีและรายงานภาษีแยกเป็นคนละชุดข้อมูล
+      const lineAccounts = await prisma.accAccount.findMany({
+        where: { id: { in: normalizedLines.map((line) => line.accountId) } },
+        select: { id: true, code: true, vatRole: true },
+      });
+      const accountById = new Map(lineAccounts.map((account) => [account.id, account]));
+      const inputVatLine = normalizedLines.find((line) => accountById.get(line.accountId)?.vatRole === "INPUT");
+      const payableLine = normalizedLines.find((line) => accountById.get(line.accountId)?.code === "2110");
+      const totalSatang = payableLine ? Math.round((payableLine.credit - payableLine.debit) * 100) : 0;
+      const vatSatang = inputVatLine ? Math.round((inputVatLine.debit - inputVatLine.credit) * 100) : 0;
+      const baseSatang = totalSatang - vatSatang;
+      if (!inputVatLine?.docNo?.trim() || totalSatang <= 0 || vatSatang < 0 || baseSatang <= 0) {
+        throw new AccountingError("รายการที่ผูกจากใบกำกับภาษีซื้อต้องมีเลขที่ใบกำกับ ภาษีซื้อ และเจ้าหนี้ 2110 ที่ถูกต้อง");
+      }
+      await prisma.accPurchaseTaxInvoice.update({
+        where: { id: linkedPurchaseInvoice.id },
+        data: {
+          invoiceNo: inputVatLine.docNo.trim(),
+          invoiceDate: parseDateOnly(date),
+          claimPeriod: claimPeriod ? parseDateOnly(`${claimPeriod}-01`) : parseDateOnly(date),
+          baseAmount: toBaht(baseSatang),
+          vatAmount: toBaht(vatSatang),
+          totalAmount: toBaht(totalSatang),
+        },
+      });
+    }
     let paymentEntry = null;
     if (syncLinkedPayment) {
       const generated = await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines);

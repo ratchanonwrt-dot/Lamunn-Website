@@ -49,6 +49,10 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
   const descSuggestions = suggestions.descriptions;
   const memoSuggestions = suggestions.memos;
   const taxMetadata = parseJournalTaxMetadata(entry.taxMetadata);
+  const linkedPurchaseInvoice = entry.journalType === "PURCHASE" ? await prisma.accPurchaseTaxInvoice.findFirst({
+    where: { entryId: entry.id, voided: false },
+    select: { id: true, claimPeriod: true },
+  }) : null;
   const linkedPayment = entry.journalType === "PURCHASE" ? await prisma.accJournalEntry.findFirst({
     where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] }, sourceKey: entry.id, status: { not: "VOID" } },
     include: { lines: { orderBy: { sortOrder: "asc" } } },
@@ -73,9 +77,10 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           journalType: entry.journalType,
           sourceType: entry.sourceType,
           description: entry.description,
-          includeTaxReport: entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
+          includeTaxReport: Boolean(linkedPurchaseInvoice) || entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
+          taxReportLocked: Boolean(linkedPurchaseInvoice),
           whtTaxReview: taxMetadata.wht ?? null,
-          claimPeriod: taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
+          claimPeriod: linkedPurchaseInvoice?.claimPeriod?.toISOString().slice(0, 7) ?? taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
           settlesEntryId: entry.sourceType === "PV_SETTLEMENT" || entry.sourceType === "PURCHASE_TAX_PAYMENT" ? entry.sourceKey : null,
           linkedPayment: linkedPayment ? {
             id: linkedPayment.id,

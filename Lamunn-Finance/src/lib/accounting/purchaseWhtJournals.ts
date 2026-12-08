@@ -56,7 +56,13 @@ export function buildPurchasePaymentJournalLines(input: {
         // แสดงหมายเหตุครั้งเดียวในใบซื้อ แม้ผู้ใช้แบ่งค่าใช้จ่ายหลายบัญชี
         memo: index === 0 ? purchaseJournalMemo(input.description, input.note) : input.description || undefined,
       })),
-      { accountId: input.inputVatAccountId, debit: toBaht(input.vatSatang), memo: "ภาษีซื้อ", docNo: input.invoiceNo },
+      {
+        accountId: input.inputVatAccountId,
+        debit: toBaht(input.vatSatang),
+        partnerId: input.partnerId ?? null,
+        memo: "ภาษีซื้อ",
+        docNo: input.invoiceNo,
+      },
       {
         accountId: input.tradePayableAccountId,
         credit: toBaht(totalSatang),

@@ -52,6 +52,7 @@ export interface JournalEntryInitial {
   description: string;
   lines: Line[];
   includeTaxReport?: boolean;
+  taxReportLocked?: boolean;
   whtTaxReview?: JournalWhtTaxReview | null;
   settlesEntryId?: string | null;
   claimPeriod?: string | null;
@@ -138,6 +139,7 @@ export default function JournalEntryForm({
   const [paymentDraftLines, setPaymentDraftLines] = useState<Line[]>(initial?.linkedPayment?.lines && initial.linkedPayment.lines.length >= 2 ? initial.linkedPayment.lines : [emptyLine(), emptyLine()]);
   const [activeSheet, setActiveSheet] = useState<Sheet>("ACCOUNTING");
   const [includeTaxReport, setIncludeTaxReport] = useState(initial?.includeTaxReport ?? Boolean(autokeyDocumentId || autokeyDraftId));
+  const taxReportLocked = Boolean(initial?.taxReportLocked);
   const [claimPeriod, setClaimPeriod] = useState(initial?.claimPeriod ?? (initial?.date ?? defaultDate).slice(0, 7));
   const initialWht = initial?.linkedPayment?.whtTaxReview ?? initial?.whtTaxReview ?? (autokeyTaxReview?.whtFormType ? {
     formType: autokeyTaxReview.whtFormType,
@@ -547,11 +549,11 @@ export default function JournalEntryForm({
               <h2 className="font-semibold text-gray-900">ข้อมูลภาษีของใบสำคัญ</h2>
               <p className="mt-1 text-xs text-gray-500">ระบบดึงบรรทัดบัญชีภาษีจากแท็บลงบัญชี และใช้เลขที่ใบกำกับกับคู่ค้าชุดนี้ในรายงานภาษี</p>
             </div>
-            <label className={`flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm ${isAutokey ? "cursor-not-allowed text-gray-500" : "cursor-pointer text-gray-700"}`}>
+            <label className={`flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm ${isAutokey || taxReportLocked ? "cursor-not-allowed text-gray-500" : "cursor-pointer text-gray-700"}`}>
               <input
                 type="checkbox"
                 checked={includeTaxReport}
-                disabled={isAutokey}
+                disabled={isAutokey || taxReportLocked}
                 onChange={(event) => setIncludeTaxReport(event.target.checked)}
                 className="h-4 w-4 rounded border-gray-300 text-brand-600"
               />

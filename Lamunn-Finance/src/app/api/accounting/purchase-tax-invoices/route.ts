@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
     throw error;
   }
   if (accountAllocations.length > 0 && (!paymentAccountId || !paymentDate)) {
-    return NextResponse.json({ error: "ถ้าต้องการลงบัญชีอัตโนมัติ กรุณาเลือกวันที่จ่ายและบัญชีที่ใช้จ่ายให้ครบ" }, { status: 400 });
+    return NextResponse.json({ error: "ถ้าต้องการผูกบัญชี กรุณาเลือกวันที่จ่ายและบัญชีที่ใช้จ่ายให้ครบ" }, { status: 400 });
   }
   if (whtEnabled) {
     if (isCreditNote) return NextResponse.json({ error: "ใบลดหนี้ไม่สร้างภาษีหัก ณ ที่จ่าย กรุณาเลือก 'ไม่หักภาษี ณ ที่จ่าย'" }, { status: 400 });

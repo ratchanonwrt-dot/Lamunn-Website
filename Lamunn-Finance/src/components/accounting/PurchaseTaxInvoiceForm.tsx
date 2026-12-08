@@ -679,10 +679,10 @@ export default function PurchaseTaxInvoiceForm({
 
 
       <div className="mt-4 rounded-lg border border-brand-200 bg-brand-50/50 p-3">
-        <p className="mb-2 text-sm font-medium text-gray-800">ลงบัญชีให้เลย (ไม่บังคับ)</p>
+        <p className="mb-2 text-sm font-medium text-gray-800">ผูกบัญชีและการชำระ (ไม่บังคับ)</p>
         <p className="mb-3 text-xs text-gray-500">
-          แบ่งฐานก่อน VAT ไปยังบัญชีค่าใช้จ่าย/สินทรัพย์ได้หลายบรรทัด แล้วเลือกบัญชีที่ใช้จ่าย ระบบจะสร้างใบสำคัญเป็นร่างให้เอง —
-          ไม่ต้องไปคีย์ในสมุดรายวันซ้ำ และรายงานภาษีจะไม่นับยอดสองรอบ
+          เมื่อเลือกบัญชี ระบบจะสร้างบันทึกร่างที่เชื่อมไปหน้าบันทึกบัญชี ให้ตรวจแท็บลงบัญชี ข้อมูลภาษี และการชำระก่อนผ่านรายการ
+          โดยไม่ต้องคีย์ในสมุดรายวันซ้ำ และรายงานภาษีจะไม่นับยอดสองรอบ
           <br />
           ถ้ามีบัญชีเดบิตเพียงบรรทัดเดียว สามารถเว้นยอดไว้เพื่อใช้ฐานก่อน VAT ทั้งจำนวนได้
           หากไม่เลือกบัญชีค่าใช้จ่าย/สินทรัพย์ ระบบจะบันทึกเฉพาะเอกสารโดยไม่ลงบัญชี
@@ -768,7 +768,7 @@ export default function PurchaseTaxInvoiceForm({
               />
             </label>
             <div className={label}>
-              {isCreditNote ? "บัญชีรับเงินคืน" : "บัญชีที่ใช้จ่าย (สมุดรายวันจ่าย)"}
+              {isCreditNote ? "บัญชีรับเงินคืน" : "บัญชีที่ใช้จ่าย (แท็บการชำระ)"}
               <div className="mt-1">
                 <AccountCombobox
                   accounts={paymentAccounts}
