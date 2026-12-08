@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, paymentLines, postNow, includeTaxReport, taxClaimPeriod, settlesEntryId, createPaymentFromCurrent, paymentAccountId, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
+  const { date, journalType, description, lines, paymentLines, paymentDate, postNow, includeTaxReport, taxClaimPeriod, settlesEntryId, createPaymentFromCurrent, paymentAccountId, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -93,6 +93,7 @@ export async function POST(req: NextRequest) {
     const generatedPayment = createLinkedPayment
       ? await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
       : null;
+    const paymentDateValue = parseDateOnly(paymentDate || date);
     const entry = await createEntry({
       date: parseDateOnly(date),
       journalType: journalType || "GENERAL",
@@ -106,7 +107,7 @@ export async function POST(req: NextRequest) {
       lines: normalizedLines,
     });
     const paymentEntry = generatedPayment ? await createEntry({
-      date: parseDateOnly(date),
+      date: paymentDateValue,
       journalType: "PAYMENT",
       description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
       status: "DRAFT",

@@ -107,6 +107,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           linkedPayment: linkedPayment ? {
             id: linkedPayment.id,
             entryNo: linkedPayment.entryNo,
+            date: linkedPayment.date.toISOString().slice(0, 10),
             status: linkedPayment.status,
             whtTaxReview: linkedPaymentTaxMetadata.wht ?? null,
             lines: linkedPayment.lines.map((line) => ({

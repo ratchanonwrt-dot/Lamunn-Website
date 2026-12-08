@@ -59,6 +59,7 @@ export interface JournalEntryInitial {
   linkedPayment?: {
     id: string;
     entryNo: string;
+    date: string;
     status: string;
     whtTaxReview?: JournalWhtTaxReview | null;
     lines: Line[];
@@ -137,6 +138,8 @@ export default function JournalEntryForm({
   const [description, setDescription] = useState(initial?.description ?? "");
   const [lines, setLines] = useState<Line[]>(initial?.lines && initial.lines.length >= 2 ? initial.lines : [emptyLine(), emptyLine()]);
   const [paymentDraftLines, setPaymentDraftLines] = useState<Line[]>(initial?.linkedPayment?.lines && initial.linkedPayment.lines.length >= 2 ? initial.linkedPayment.lines : [emptyLine(), emptyLine()]);
+  const [paymentDate, setPaymentDate] = useState(initial?.linkedPayment?.date ?? initial?.date ?? defaultDate);
+  const [paymentDateTouched, setPaymentDateTouched] = useState(Boolean(initial?.linkedPayment?.date));
   const [activeSheet, setActiveSheet] = useState<Sheet>("ACCOUNTING");
   const [includeTaxReport, setIncludeTaxReport] = useState(initial?.includeTaxReport ?? Boolean(autokeyDocumentId || autokeyDraftId));
   const taxReportLocked = Boolean(initial?.taxReportLocked);
@@ -149,7 +152,7 @@ export default function JournalEntryForm({
   } : null);
   const [whtFormType, setWhtFormType] = useState<"PND3" | "PND53" | "">(initialWht?.formType ?? "");
   const [showWhtTab, setShowWhtTab] = useState(Boolean(initialWht?.formType));
-  const [whtPayDate, setWhtPayDate] = useState(initialWht?.payDate ?? initial?.date ?? defaultDate);
+  const [whtPayDate, setWhtPayDate] = useState(initialWht?.payDate ?? initial?.linkedPayment?.date ?? initial?.date ?? defaultDate);
   const [whtIncomeType, setWhtIncomeType] = useState(initialWht?.incomeType ?? "");
   const [whtRatePercent, setWhtRatePercent] = useState(initialWht?.ratePercent ? String(initialWht.ratePercent) : "");
   const [whtBaseText, setWhtBaseText] = useState(initialWht?.baseAmountSatang ? inputMoney(initialWht.baseAmountSatang) : "");
@@ -342,7 +345,7 @@ export default function JournalEntryForm({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         date, journalType, description, postNow, lines: filledLines, includeTaxReport, taxClaimPeriod: claimPeriod, settlesEntryId: settlesEntryId || null,
-        createPaymentFromCurrent: Boolean(currentPurchasePayable && settlementPaymentAccountId), paymentAccountId: settlementPaymentAccountId || null,
+        createPaymentFromCurrent: Boolean(currentPurchasePayable && settlementPaymentAccountId), paymentAccountId: settlementPaymentAccountId || null, paymentDate,
         paymentLines: paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) !== 0 || satang(line.credit) !== 0)),
         autokeyDocumentId, autokeyDraftId, autokeyTaxReview,
         whtTaxReview: hasWhtPayable || createsCurrentWht ? { formType: whtFormType, payDate: whtPayDate, incomeType: whtIncomeType.trim(), ratePercent: Number(whtRatePercent), baseAmountSatang: whtBaseAmount } : null,
@@ -391,10 +394,16 @@ export default function JournalEntryForm({
     <div className="rounded-xl border border-gray-200 bg-white p-5">
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <label className="text-xs text-gray-500">
-          วันที่
+          {journalType === "PURCHASE" ? "วันที่ตั้งหนี้ (PV)" : "วันที่"}
           <AccountingDateInput
             value={date}
-            onChange={setDate}
+            onChange={(nextDate) => {
+              setDate(nextDate);
+              if (!paymentDateTouched) {
+                setPaymentDate(nextDate);
+                setWhtPayDate(nextDate);
+              }
+            }}
             className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
           />
         </label>
@@ -687,7 +696,26 @@ export default function JournalEntryForm({
         <div role="tabpanel" className="space-y-4">
           <div>
             <h2 className="font-semibold text-gray-900">การชำระ</h2>
-            <p className="mt-1 text-xs text-gray-500">ลงบัญชีเดบิตและเครดิตสำหรับตัดหนี้และจ่ายชำระ</p>
+            <p className="mt-1 text-xs text-gray-500">กำหนดวันที่จ่ายและลงบัญชีสมุดรายวันจ่ายเงินสำหรับตัดหนี้ โดยระบบรันเลข PY ต่อจากรายการที่มี</p>
+          </div>
+          <div className="grid gap-3 rounded-xl border border-gray-200 bg-gray-50/60 p-4 sm:grid-cols-3">
+            <label className="text-xs text-gray-600">วันที่จ่ายชำระ (PY)
+              <AccountingDateInput
+                value={paymentDate}
+                onChange={(nextDate) => {
+                  setPaymentDate(nextDate);
+                  setPaymentDateTouched(true);
+                  setWhtPayDate(nextDate);
+                }}
+                className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900"
+              />
+            </label>
+            <label className="text-xs text-gray-600">ประเภทสมุดรายวัน
+              <input value="สมุดรายวันจ่ายเงิน" readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
+            </label>
+            <label className="text-xs text-gray-600">เลขที่ใบสำคัญจ่าย
+              <input value={initial?.linkedPayment?.entryNo ?? "ระบบจะรันเลข PY เมื่อบันทึก"} readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
+            </label>
           </div>
           {paymentDraftLines.length >= 0 ? (
             <div className="overflow-x-auto rounded-xl border border-gray-200">

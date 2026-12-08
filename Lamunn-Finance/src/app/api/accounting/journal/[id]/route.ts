@@ -25,7 +25,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, paymentLines, includeTaxReport, taxClaimPeriod, createPaymentFromCurrent, paymentAccountId, whtTaxReview } = await req.json();
+  const { date, journalType, description, lines, paymentLines, paymentDate, includeTaxReport, taxClaimPeriod, createPaymentFromCurrent, paymentAccountId, whtTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -44,6 +44,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       branchId: l.branchId || null, partnerId: l.partnerId || null, memo: l.memo || null, docNo: l.docNo || null,
     })) : [];
     const syncLinkedPayment = Boolean(createPaymentFromCurrent && journalType === "PURCHASE");
+    const paymentDateValue = parseDateOnly(paymentDate || date);
     const whtValidation = await validateJournalWhtDraft(syncLinkedPayment ? null : whtTaxReview, normalizedLines);
     const claimPeriod = includeTaxReport && taxClaimPeriod
       ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), parseDateOnly(date)).toISOString().slice(0, 7)
@@ -101,10 +102,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       });
       if (existingPayment?.status === "POSTED") throw new AccountingError(`รายการตัดหนี้ ${existingPayment.entryNo} ผ่านรายการแล้ว จึงแก้จาก PV ไม่ได้`);
       paymentEntry = existingPayment ? await updateEntry(existingPayment.id, {
-        date: parseDateOnly(date), journalType: "PAYMENT", description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
+        date: paymentDateValue, journalType: "PAYMENT", description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
         includeTaxReport: false, taxMetadata: generated.metadata, lines: generated.lines,
       }) : await createEntry({
-        date: parseDateOnly(date), journalType: "PAYMENT", description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
+        date: paymentDateValue, journalType: "PAYMENT", description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
         status: "DRAFT", sourceType: "PURCHASE_PAYMENT_TAB", sourceKey: entry.id, taxMetadata: generated.metadata, userId: staff.staffId, lines: generated.lines,
       });
     }
