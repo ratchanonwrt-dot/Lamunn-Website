@@ -35,8 +35,9 @@ function readWht(raw: unknown): JournalWhtTaxReview | null {
 
 export function parseJournalTaxMetadata(raw: unknown): JournalTaxMetadata {
   if (!raw || typeof raw !== "object") return {};
-  const source = raw as { wht?: unknown };
-  return { wht: readWht(source.wht) };
+  const source = raw as { wht?: unknown; claimPeriod?: unknown };
+  const claimPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(source.claimPeriod ?? "")) ? String(source.claimPeriod) : null;
+  return { wht: readWht(source.wht), ...(claimPeriod ? { claimPeriod } : {}) };
 }
 
 function reviewFromCertificate(certificate: { formType: "PND3" | "PND53"; payDate: Date; incomeType: string; whtRate: number; baseAmount: Prisma.Decimal } | null) {

@@ -6,6 +6,7 @@ import { parseDateOnly } from "@/lib/dates";
 import { postEntry, voidEntry, unpostEntry, restoreEntry, updateEntry, AccountingError } from "@/lib/accounting/post";
 import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
+import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
 
 interface LineInput {
   accountId: string;
@@ -22,7 +23,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, includeTaxReport, whtTaxReview } = await req.json();
+  const { date, journalType, description, lines, includeTaxReport, taxClaimPeriod, whtTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -37,6 +38,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       docNo: l.docNo || null,
     }));
     const whtValidation = await validateJournalWhtDraft(whtTaxReview, normalizedLines);
+    const claimPeriod = includeTaxReport && taxClaimPeriod
+      ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), parseDateOnly(date)).toISOString().slice(0, 7)
+      : null;
     const current = await prisma.accJournalEntry.findUnique({ where: { id: params.id }, select: { sourceType: true, sourceKey: true } });
     if (current?.sourceType === "PV_SETTLEMENT" && current.sourceKey) {
       if (journalType !== "PAYMENT") return NextResponse.json({ error: "รายการจ่ายชำระ PV ต้องใช้สมุดรายวันจ่าย" }, { status: 400 });
@@ -47,7 +51,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       journalType: journalType || "GENERAL",
       description: String(description).trim(),
       includeTaxReport: Boolean(includeTaxReport),
-      taxMetadata: whtValidation.metadata,
+      taxMetadata: { ...whtValidation.metadata, ...(claimPeriod ? { claimPeriod } : {}) },
       lines: normalizedLines,
     });
     revalidateAccountingRef(ACC_JOURNAL_TAG);

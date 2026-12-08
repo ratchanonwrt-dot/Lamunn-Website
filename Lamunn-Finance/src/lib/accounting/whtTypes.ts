@@ -28,6 +28,8 @@ export interface JournalWhtTaxReview {
 
 export interface JournalTaxMetadata {
   wht?: JournalWhtTaxReview | null;
+  /** งวดที่นำภาษีซื้อไปเคลม รูปแบบ yyyy-mm */
+  claimPeriod?: string | null;
 }
 
 export const WHT_INCOME_TYPES: WhtIncomeType[] = [

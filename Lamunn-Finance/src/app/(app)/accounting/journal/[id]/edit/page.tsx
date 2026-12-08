@@ -69,6 +69,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           description: entry.description,
           includeTaxReport: entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
           whtTaxReview: taxMetadata.wht ?? null,
+          claimPeriod: taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
           settlesEntryId: entry.sourceType === "PV_SETTLEMENT" || entry.sourceType === "PURCHASE_TAX_PAYMENT" ? entry.sourceKey : null,
           lines: entry.lines.map((l) => ({
             accountId: l.accountId,

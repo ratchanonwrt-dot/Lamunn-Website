@@ -2,6 +2,7 @@ import { prisma } from "@lamunn/db-finance";
 import type { Prisma } from "@lamunn/db-finance";
 import { toSatang } from "./money";
 import { formatPartnerDisplayName } from "./partnerDisplay";
+import { parseJournalTaxMetadata } from "./journalWht";
 
 /** ดึงรายการภาษีที่บัญชีคีย์เองในสมุดรายวัน (หน้าใบสำคัญ) เข้ามาแสดงในรายงานภาษีด้วย
  *
@@ -38,6 +39,7 @@ interface EntryWithLines {
   date: Date;
   description: string;
   sourceType: string | null;
+  taxMetadata: Prisma.JsonValue | null;
   lines: {
     id: string;
     docNo: string | null;
@@ -49,11 +51,11 @@ interface EntryWithLines {
 }
 
 /** ดึงใบสำคัญที่ผ่านรายการแล้วในงวด ซึ่งมีบรรทัดแตะบัญชีภาษีตามบทบาทที่ระบุ */
-async function fetchEntriesTouching(start: Date, end: Date, roles: ("OUTPUT" | "INPUT" | "WHT")[]): Promise<EntryWithLines[]> {
+async function fetchEntriesTouching(start: Date, end: Date, roles: ("OUTPUT" | "INPUT" | "WHT")[], useClaimPeriod = false): Promise<EntryWithLines[]> {
   return prisma.accJournalEntry.findMany({
     where: {
       status: "POSTED",
-      date: { gte: start, lte: end },
+      ...(useClaimPeriod ? { OR: [{ date: { gte: start, lte: end } }, { sourceType: { in: ["MANUAL_TAX", "AI_AUTOKEY"] }, date: { lte: end } }] } : { date: { gte: start, lte: end } }),
       lines: { some: { account: { vatRole: { in: roles } } } },
     },
     orderBy: [{ date: "asc" }, { entryNo: "asc" }],
@@ -63,6 +65,7 @@ async function fetchEntriesTouching(start: Date, end: Date, roles: ("OUTPUT" | "
       date: true,
       description: true,
       sourceType: true,
+      taxMetadata: true,
       lines: {
         select: {
           id: true,
@@ -143,7 +146,7 @@ export async function journalOutputVatRows(start: Date, end: Date): Promise<Jour
  * ผลรวมจึงเท่าฐานทั้งใบเป๊ะ) — ถูกต้องเมื่อทุกใบใช้อัตราเดียวกัน ซึ่งเป็นกรณีปกติ 7% */
 export async function journalInputVatRows(start: Date, end: Date): Promise<JournalTaxRow[]> {
   const [entries, linkedInvoices] = await Promise.all([
-    fetchEntriesTouching(start, end, ["INPUT"]),
+    fetchEntriesTouching(start, end, ["INPUT"], true),
     prisma.accPurchaseTaxInvoice.findMany({
       where: { voided: false },
       select: { entryId: true, invoiceNo: true, invoiceDate: true, vendorTaxId: true, vendorName: true, baseAmount: true, vatAmount: true },
@@ -160,6 +163,12 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
   for (const e of entries) {
     // AI Autokey เชื่อมอัตโนมัติ ส่วนใบสำคัญที่คนคีย์เองเชื่อมเฉพาะเมื่อยืนยันในแท็บข้อมูลภาษี
     if (!["AI_AUTOKEY", "MANUAL_TAX"].includes(e.sourceType ?? "") || linked.has(e.id)) continue;
+    const claimPeriod = parseJournalTaxMetadata(e.taxMetadata).claimPeriod;
+    if (claimPeriod) {
+      const [year, month] = claimPeriod.split("-").map(Number);
+      const claimDate = new Date(Date.UTC(year, month - 1, 1));
+      if (claimDate < new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1)) || claimDate > end) continue;
+    } else if (e.date < start || e.date > end) continue;
 
     const vatLines = e.lines
       .map((l) => ({ line: l, vat: toSatang(l.debit) - toSatang(l.credit) }))
