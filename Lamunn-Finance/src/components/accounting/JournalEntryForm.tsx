@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { BadgeDollarSign, BookOpen, Plus, ReceiptText, Trash2 } from "lucide-react";
+import { BadgeDollarSign, BookOpen, Plus, Printer, ReceiptText, Trash2 } from "lucide-react";
 import AccountCombobox from "@/components/accounting/AccountCombobox";
 import AccountingDateInput from "@/components/accounting/AccountingDateInput";
 import PartnerCombobox from "@/components/accounting/PartnerCombobox";
@@ -476,9 +476,20 @@ export default function JournalEntryForm({
       )}
 
       {activeSheet === "ACCOUNTING" && <div role="tabpanel">
-        <div className="mb-3">
-          <h2 className="font-semibold text-gray-900">รายการลงบัญชี</h2>
-          <p className="text-xs text-gray-500">บันทึกบัญชีเดบิตและเครดิต ส่วนข้อมูลใบกำกับให้กรอกที่แท็บข้อมูลภาษี</p>
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-gray-900">รายการลงบัญชี</h2>
+            <p className="text-xs text-gray-500">บันทึกบัญชีเดบิตและเครดิต ส่วนข้อมูลใบกำกับให้กรอกที่แท็บข้อมูลภาษี</p>
+          </div>
+          {entryId ? (
+            <a href={`/print/journal/${entryId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+              <Printer size={15} /> พิมพ์ PV
+            </a>
+          ) : (
+            <button type="button" disabled className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-400 opacity-60">
+              <Printer size={15} /> พิมพ์ PV หลังบันทึก
+            </button>
+          )}
         </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[74rem] text-sm">
@@ -716,6 +727,17 @@ export default function JournalEntryForm({
 
       {activeSheet === "PAYMENT" && (
         <div role="tabpanel" className="space-y-4">
+          <div className="flex justify-end">
+            {initial?.linkedPayment?.id ? (
+              <a href={`/print/journal/${initial.linkedPayment.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                <Printer size={15} /> พิมพ์ PY
+              </a>
+            ) : (
+              <button type="button" disabled className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-400 opacity-60">
+                <Printer size={15} /> พิมพ์ PY หลังบันทึก
+              </button>
+            )}
+          </div>
           {paymentDraftLines.length >= 0 ? (
             <div className="overflow-x-auto rounded-xl border border-gray-200">
               <table className="w-full min-w-[72rem] text-sm">
