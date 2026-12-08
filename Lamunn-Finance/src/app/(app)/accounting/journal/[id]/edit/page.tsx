@@ -61,8 +61,19 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
 
   return (
     <div>
-      <h1 className="mb-1 text-xl font-bold text-gray-900">แก้ไขใบสำคัญร่าง {entry.entryNo}</h1>
-      <p className="mb-4 text-sm text-gray-500">แก้แล้วยังเป็นร่างเหมือนเดิม จนกว่าจะกดผ่านรายการ — เดบิตต้องเท่ากับเครดิตจึงจะบันทึกได้</p>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="mb-1 text-xl font-bold text-gray-900">แก้ไขใบสำคัญร่าง {entry.entryNo}</h1>
+          <p className="text-sm text-gray-500">แก้แล้วยังเป็นร่างเหมือนเดิม จนกว่าจะกดผ่านรายการ — เดบิตต้องเท่ากับเครดิตจึงจะบันทึกได้</p>
+        </div>
+        <Link
+          href={`/print/journal/${entry.id}`}
+          target="_blank"
+          className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+        >
+          พิมพ์ใบสำคัญ
+        </Link>
+      </div>
       <JournalEntryForm
         mode="edit"
         entryId={entry.id}
