@@ -206,6 +206,7 @@ export default async function JournalPage({
                 canEdit={canEdit}
                 entry={{
                   id: e.id,
+                  detailId: e.journalType === "PAYMENT" && e.sourceKey && ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(e.sourceType ?? "") ? e.sourceKey : e.id,
                   entryNo: e.entryNo,
                   status: e.status,
                   typeLabel: JOURNAL_TYPE_LABELS[e.journalType],

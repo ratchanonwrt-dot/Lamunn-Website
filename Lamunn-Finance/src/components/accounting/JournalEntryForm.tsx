@@ -116,6 +116,7 @@ export default function JournalEntryForm({
   autokeyDraftId,
   autokeyTaxReview,
   onSaved,
+  readOnly = false,
 }: {
   accounts: AccountOption[];
   branches: BranchOption[];
@@ -130,6 +131,7 @@ export default function JournalEntryForm({
   autokeyDraftId?: string;
   autokeyTaxReview?: { isClaimableVat: boolean; whtFormType: "PND3" | "PND53" | null; whtRatePercent: number | null; incomeType: string | null };
   onSaved?: (entry: { id: string; entryNo: string }) => void;
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const { refreshing, refresh } = useServerRefresh();
@@ -484,6 +486,7 @@ export default function JournalEntryForm({
         ))}
       </div>
 
+      <fieldset disabled={readOnly} className="min-w-0 border-0 p-0 disabled:opacity-100">
       {activeSheet === "PAYMENT" ? (
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
           <label className="text-xs text-gray-500">วันที่จ่ายชำระ (PY)
@@ -936,10 +939,11 @@ export default function JournalEntryForm({
           )}
         </div>
       )}
+      </fieldset>
 
       {error && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
 
-      <div className="mt-5 flex flex-wrap gap-2">
+      {!readOnly && <div className="mt-5 flex flex-wrap gap-2">
         {!isAutokey && <button
           type="button"
           disabled={busy}
@@ -967,8 +971,10 @@ export default function JournalEntryForm({
             ยกเลิกการแก้ไข
           </button>
         )}
-      </div>
-      <p className="mt-2 text-xs text-gray-400">ร่างจะยังไม่เข้างบการเงิน จนกว่าจะกดผ่านรายการ</p>
+      </div>}
+      {readOnly
+        ? <p className="mt-5 text-xs text-gray-500">โหมดดูรายละเอียด — เอกสารนี้ผ่านรายการแล้ว จึงดูข้อมูลและสลับแท็บได้โดยไม่แก้ไขรายการ</p>
+        : <p className="mt-2 text-xs text-gray-400">ร่างจะยังไม่เข้างบการเงิน จนกว่าจะกดผ่านรายการ</p>}
 
       {/* ตัวเลือกจากที่เคยพิมพ์ไว้ในใบสำคัญก่อนๆ — กดลูกศร/คลิกช่องว่างจะเห็นรายการ พิมพ์แล้วจะกรองให้ */}
       <datalist id="je-desc-suggestions">
