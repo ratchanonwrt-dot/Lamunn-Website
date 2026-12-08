@@ -66,13 +66,24 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           <h1 className="mb-1 text-xl font-bold text-gray-900">แก้ไขใบสำคัญร่าง {entry.entryNo}</h1>
           <p className="text-sm text-gray-500">แก้แล้วยังเป็นร่างเหมือนเดิม จนกว่าจะกดผ่านรายการ — เดบิตต้องเท่ากับเครดิตจึงจะบันทึกได้</p>
         </div>
-        <Link
-          href={`/print/journal/${entry.id}`}
-          target="_blank"
-          className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-        >
-          พิมพ์ใบสำคัญ
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={`/print/journal/${entry.id}`}
+            target="_blank"
+            className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            พิมพ์ PV
+          </Link>
+          {linkedPayment && (
+            <Link
+              href={`/print/journal/${linkedPayment.id}`}
+              target="_blank"
+              className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              พิมพ์ PY
+            </Link>
+          )}
+        </div>
       </div>
       <JournalEntryForm
         mode="edit"
