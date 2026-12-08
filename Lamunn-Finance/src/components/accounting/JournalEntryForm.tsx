@@ -243,7 +243,18 @@ export default function JournalEntryForm({
   const taxReviewReady = !autokeyTaxReview?.whtFormType || ((autokeyTaxReview.whtRatePercent ?? 0) > 0 && Boolean(autokeyTaxReview.incomeType?.trim()));
   const requiresPurchasePair = journalType === "PURCHASE" && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
   const purchasePairReady = !requiresPurchasePair || Boolean(currentPurchasePayable && settlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) || satang(line.credit))).length >= 2);
-  const canSave = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && whtReviewReady && !missingTaxDocNo && purchasePairReady;
+  const filledPaymentDraftLines = paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) !== 0 || satang(line.credit) !== 0));
+  const standalonePaymentDescription = description.trim() || filledPaymentDraftLines.find((line) => line.memo.trim())?.memo.trim() || "";
+  // แท็บ 3 ใช้คีย์ PY โดยตรงได้เมื่อแท็บ 1 ยังว่าง เช่น ค่าใช้จ่ายที่จ่ายทันทีโดยไม่ตั้งเจ้าหนี้
+  const standalonePaymentReady = mode === "create"
+    && filledLines.length === 0
+    && paymentTotals.debit > 0
+    && paymentTotals.debit === paymentTotals.credit
+    && filledPaymentDraftLines.length >= 2
+    && standalonePaymentDescription.length > 0
+    && whtReviewReady;
+  const canSavePrimary = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && whtReviewReady && !missingTaxDocNo && purchasePairReady;
+  const canSave = canSavePrimary || standalonePaymentReady;
 
   useEffect(() => {
     // เมื่อแท็บ 3 มีบัญชีภาษีหัก ณ ที่จ่าย ต้องแสดงแท็บ 4 เพื่อบังคับตรวจรายละเอียด ภ.ง.ด. ชุดเดียวกัน
@@ -340,13 +351,23 @@ export default function JournalEntryForm({
     setError(null);
     const url = mode === "edit" ? `/api/accounting/journal/${entryId}` : "/api/accounting/journal";
     const method = mode === "edit" ? "PATCH" : "POST";
+    const saveStandalonePayment = mode === "create" && standalonePaymentReady && filledLines.length === 0;
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        date, journalType, description, postNow, lines: filledLines, includeTaxReport, taxClaimPeriod: claimPeriod, settlesEntryId: settlesEntryId || null,
-        createPaymentFromCurrent: Boolean(currentPurchasePayable && settlementPaymentAccountId), paymentAccountId: settlementPaymentAccountId || null, paymentDate,
-        paymentLines: paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) !== 0 || satang(line.credit) !== 0)),
+        date: saveStandalonePayment ? paymentDate : date,
+        journalType: saveStandalonePayment ? "PAYMENT" : journalType,
+        description: saveStandalonePayment ? standalonePaymentDescription : description,
+        postNow,
+        lines: saveStandalonePayment ? filledPaymentDraftLines : filledLines,
+        includeTaxReport: saveStandalonePayment ? false : includeTaxReport,
+        taxClaimPeriod: claimPeriod,
+        settlesEntryId: saveStandalonePayment ? null : settlesEntryId || null,
+        createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(currentPurchasePayable && settlementPaymentAccountId),
+        paymentAccountId: saveStandalonePayment ? null : settlementPaymentAccountId || null,
+        paymentDate,
+        paymentLines: saveStandalonePayment ? [] : filledPaymentDraftLines,
         autokeyDocumentId, autokeyDraftId, autokeyTaxReview,
         whtTaxReview: hasWhtPayable || createsCurrentWht ? { formType: whtFormType, payDate: whtPayDate, incomeType: whtIncomeType.trim(), ratePercent: Number(whtRatePercent), baseAmountSatang: whtBaseAmount } : null,
       }),
