@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
   const pvIds = payableLines.map((line) => line.entryId);
   const linked = pvIds.length ? await prisma.accJournalEntry.findMany({
     where: {
-      sourceType: { in: ["PURCHASE_TAX_PAYMENT", "PV_SETTLEMENT"] },
+      sourceType: { in: ["PURCHASE_TAX_PAYMENT", "PV_SETTLEMENT", "PURCHASE_PAYMENT_TAB"] },
       sourceKey: { in: pvIds },
       status: { not: "VOID" },
     },

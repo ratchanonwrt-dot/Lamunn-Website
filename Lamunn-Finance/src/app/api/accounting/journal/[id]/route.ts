@@ -97,7 +97,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (syncLinkedPayment) {
       const generated = await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines);
       const existingPayment = await prisma.accJournalEntry.findFirst({
-        where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] }, sourceKey: params.id, status: { not: "VOID" } },
+        where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] }, sourceKey: params.id, status: { not: "VOID" } },
       });
       if (existingPayment?.status === "POSTED") throw new AccountingError(`รายการตัดหนี้ ${existingPayment.entryNo} ผ่านรายการแล้ว จึงแก้จาก PV ไม่ได้`);
       paymentEntry = existingPayment ? await updateEntry(existingPayment.id, {
@@ -105,7 +105,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         includeTaxReport: false, taxMetadata: generated.metadata, lines: generated.lines,
       }) : await createEntry({
         date: parseDateOnly(date), journalType: "PAYMENT", description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
-        status: "DRAFT", sourceType: "PV_SETTLEMENT", sourceKey: entry.id, taxMetadata: generated.metadata, userId: staff.staffId, lines: generated.lines,
+        status: "DRAFT", sourceType: "PURCHASE_PAYMENT_TAB", sourceKey: entry.id, taxMetadata: generated.metadata, userId: staff.staffId, lines: generated.lines,
       });
     }
     revalidateAccountingRef(ACC_JOURNAL_TAG);
@@ -124,12 +124,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   try {
     const linkedPayment = await prisma.accJournalEntry.findFirst({
       where: {
-        sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] },
+        sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] },
         sourceKey: params.id,
       },
       select: { id: true },
     });
     if (action === "post") {
+      if (linkedPayment) {
+        // ย้ายเฉพาะร่างเก่าเข้าสู่รูปแบบแท็บ 3; รายการที่ผ่านแล้วจะไม่ถูกแก้ไข
+        await prisma.accJournalEntry.updateMany({
+          where: { id: linkedPayment.id, status: "DRAFT", sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] } },
+          data: { sourceType: "PURCHASE_PAYMENT_TAB" },
+        });
+      }
       const entry = await postEntry(params.id, staff.staffId);
       if (linkedPayment) await postEntry(linkedPayment.id, staff.staffId);
       return NextResponse.json({ entry });
@@ -165,7 +172,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     return NextResponse.json({ error: "ใบสำคัญที่ผ่านรายการแล้วลบไม่ได้ — ใช้ปุ่มยกเลิกแทน" }, { status: 400 });
   }
   const linkedPayments = await prisma.accJournalEntry.findMany({
-    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] }, sourceKey: params.id },
+    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] }, sourceKey: params.id },
     select: { id: true, status: true },
   });
   if (linkedPayments.some((payment) => payment.status !== "DRAFT")) {

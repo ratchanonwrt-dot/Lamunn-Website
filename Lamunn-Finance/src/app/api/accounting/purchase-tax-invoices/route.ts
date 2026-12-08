@@ -212,7 +212,7 @@ export async function POST(req: NextRequest) {
           journalType: "PAYMENT",
           description: purchasePaymentEntryDescriptionFor(String(vendorName).trim(), String(invoiceNo).trim(), journalNote),
           // ใช้รหัสใบซื้อเป็นกุญแจเชื่อม จึงตามแก้/ยกเลิกใบจ่ายได้โดยไม่ต้องเพิ่มคอลัมน์ฐานข้อมูลใหม่
-          sourceType: "PURCHASE_TAX_PAYMENT",
+          sourceType: "PURCHASE_PAYMENT_TAB",
           sourceKey: purchaseEntry.id,
           taxMetadata: whtEnabled ? { wht: {
             formType: "PND53",

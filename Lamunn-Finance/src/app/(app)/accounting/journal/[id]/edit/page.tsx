@@ -54,7 +54,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
     select: { id: true, claimPeriod: true },
   }) : null;
   const linkedPayment = entry.journalType === "PURCHASE" ? await prisma.accJournalEntry.findFirst({
-    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] }, sourceKey: entry.id, status: { not: "VOID" } },
+    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] }, sourceKey: entry.id, status: { not: "VOID" } },
     include: { lines: { orderBy: { sortOrder: "asc" } } },
   }) : null;
   const linkedPaymentTaxMetadata = parseJournalTaxMetadata(linkedPayment?.taxMetadata);
@@ -81,7 +81,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           taxReportLocked: Boolean(linkedPurchaseInvoice),
           whtTaxReview: taxMetadata.wht ?? null,
           claimPeriod: linkedPurchaseInvoice?.claimPeriod?.toISOString().slice(0, 7) ?? taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
-          settlesEntryId: entry.sourceType === "PV_SETTLEMENT" || entry.sourceType === "PURCHASE_TAX_PAYMENT" ? entry.sourceKey : null,
+          settlesEntryId: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(entry.sourceType ?? "") ? entry.sourceKey : null,
           linkedPayment: linkedPayment ? {
             id: linkedPayment.id,
             entryNo: linkedPayment.entryNo,

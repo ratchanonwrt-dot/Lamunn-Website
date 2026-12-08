@@ -38,8 +38,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       })
     : null;
   const sourcedPaymentEntry = invoice.entryId
-    ? await prisma.accJournalEntry.findUnique({
-        where: { sourceType_sourceKey: { sourceType: "PURCHASE_TAX_PAYMENT", sourceKey: invoice.entryId } },
+    ? await prisma.accJournalEntry.findFirst({
+        where: { sourceType: { in: ["PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] }, sourceKey: invoice.entryId },
         select: {
           id: true, entryNo: true, status: true, date: true, journalType: true, description: true,
           lines: {

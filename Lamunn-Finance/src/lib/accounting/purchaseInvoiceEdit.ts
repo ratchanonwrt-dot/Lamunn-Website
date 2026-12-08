@@ -166,8 +166,8 @@ export async function updatePurchaseInvoice(
     : null;
 
   const sourcedPaymentEntry = current.entryId
-    ? await prisma.accJournalEntry.findUnique({
-        where: { sourceType_sourceKey: { sourceType: "PURCHASE_TAX_PAYMENT", sourceKey: current.entryId } },
+      ? await prisma.accJournalEntry.findFirst({
+        where: { sourceType: { in: ["PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] }, sourceKey: current.entryId },
         include: { lines: { orderBy: { sortOrder: "asc" }, include: { account: { select: { code: true, vatRole: true } } } } },
       })
     : null;
@@ -257,7 +257,7 @@ export async function updatePurchaseInvoice(
         savedPurchaseEntryId = savedPurchase.id;
         const savedPayment = paymentEntry && paymentEntry.status !== "VOID"
           ? await updateEntry(paymentEntry.id, { date: paymentDate, journalType: "PAYMENT", description: purchasePaymentEntryDescriptionFor(vendorName, invoiceNo, note), taxMetadata: paymentTaxMetadata, lines: drafts.paymentLines })
-          : await createEntry({ date: paymentDate, journalType: "PAYMENT", description: purchasePaymentEntryDescriptionFor(vendorName, invoiceNo, note), sourceType: "PURCHASE_TAX_PAYMENT", sourceKey: savedPurchase.id, taxMetadata: paymentTaxMetadata, userId: opts.userId, lines: drafts.paymentLines });
+          : await createEntry({ date: paymentDate, journalType: "PAYMENT", description: purchasePaymentEntryDescriptionFor(vendorName, invoiceNo, note), sourceType: "PURCHASE_PAYMENT_TAB", sourceKey: savedPurchase.id, taxMetadata: paymentTaxMetadata, userId: opts.userId, lines: drafts.paymentLines });
         savedPaymentEntryId = savedPayment.id;
       }
       finalEntryId = savedPurchaseEntryId;

@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
       journalType: "PAYMENT",
       description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
       status: "DRAFT",
-      sourceType: "PV_SETTLEMENT",
+      sourceType: "PURCHASE_PAYMENT_TAB",
       sourceKey: entry.id,
       taxMetadata: generatedPayment.metadata,
       userId: staff.staffId,

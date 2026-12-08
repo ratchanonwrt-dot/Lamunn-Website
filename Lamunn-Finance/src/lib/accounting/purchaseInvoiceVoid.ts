@@ -13,8 +13,8 @@ export async function voidPurchaseTaxInvoice(invoiceId: string, userId?: string 
   if (!existing) throw new AccountingError("ไม่พบใบกำกับภาษีซื้อนี้");
 
   const sourcedPaymentEntry = existing.entryId
-    ? await prisma.accJournalEntry.findUnique({
-        where: { sourceType_sourceKey: { sourceType: "PURCHASE_TAX_PAYMENT", sourceKey: existing.entryId } },
+      ? await prisma.accJournalEntry.findFirst({
+        where: { sourceType: { in: ["PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"] }, sourceKey: existing.entryId },
         select: { id: true },
       })
     : null;

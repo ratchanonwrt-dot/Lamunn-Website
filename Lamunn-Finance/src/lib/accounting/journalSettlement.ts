@@ -12,7 +12,7 @@ export async function validatePvSettlement(pvEntryId: string, lines: DraftLine[]
     prisma.accJournalEntry.findFirst({
       where: {
         id: currentEntryId ? { not: currentEntryId } : undefined,
-        sourceType: { in: ["PURCHASE_TAX_PAYMENT", "PV_SETTLEMENT"] },
+        sourceType: { in: ["PURCHASE_TAX_PAYMENT", "PV_SETTLEMENT", "PURCHASE_PAYMENT_TAB"] },
         sourceKey: pvEntryId,
         status: { not: "VOID" },
       },

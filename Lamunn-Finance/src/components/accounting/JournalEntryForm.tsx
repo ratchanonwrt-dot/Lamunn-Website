@@ -412,7 +412,7 @@ export default function JournalEntryForm({
 
       <div className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200" role="tablist" aria-label="ส่วนงานใบสำคัญ">
         {([
-          { value: "ACCOUNTING" as const, label: "1  ลงบัญชี เดบิต–เครดิต", icon: BookOpen },
+          { value: "ACCOUNTING" as const, label: "1  บันทึกซื้อ/ค่าใช้จ่าย", icon: BookOpen },
           { value: "TAX" as const, label: "2  ข้อมูลภาษี", icon: ReceiptText },
           { value: "PAYMENT" as const, label: "3  การชำระ", icon: BadgeDollarSign },
           ...(showWhtTab || whtFormType || hasWhtPayable ? [{ value: "WHT" as const, label: "4  ภาษีหัก ณ ที่จ่าย", icon: ReceiptText }] : []),

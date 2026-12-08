@@ -55,8 +55,16 @@ export default async function JournalPage({
     // รายการชำระที่ผูกกับ PV เป็นแท็บ 3 ของเอกสารชุดเดียวกัน ไม่ใช่ใบสำคัญอีกใบในหน้ารายการ
     // ยังคงเก็บบรรทัดไว้ภายในระบบเพื่อผ่านรายการและออกรายงานบัญชีได้ครบ
     NOT: {
-      sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] },
-      sourceKey: { not: null },
+      OR: [
+        // เอกสารรูปแบบใหม่: รายการชำระเป็นข้อมูลภายในแท็บ 3 เสมอ
+        { sourceType: "PURCHASE_PAYMENT_TAB", sourceKey: { not: null } },
+        // เอกสารรูปแบบเดิม: ซ่อนเฉพาะร่างที่ยังไม่ผ่านรายการ ส่วนประวัติที่ผ่านแล้วคงเดิม
+        {
+          status: "DRAFT",
+          sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] },
+          sourceKey: { not: null },
+        },
+      ],
     },
     ...(journalType ? { journalType } : {}),
     ...(searchParams.status ? { status: searchParams.status as "DRAFT" | "POSTED" | "VOID" } : {}),
