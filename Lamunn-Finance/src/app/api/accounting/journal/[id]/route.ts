@@ -122,10 +122,31 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const { action } = await req.json();
   try {
-    if (action === "post") return NextResponse.json({ entry: await postEntry(params.id, staff.staffId) });
-    if (action === "void") return NextResponse.json({ entry: await voidEntry(params.id, staff.staffId) });
-    if (action === "unpost") return NextResponse.json({ entry: await unpostEntry(params.id, staff.staffId) });
-    if (action === "restore") return NextResponse.json({ entry: await restoreEntry(params.id, staff.staffId) });
+    const linkedPayment = await prisma.accJournalEntry.findFirst({
+      where: {
+        sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] },
+        sourceKey: params.id,
+      },
+      select: { id: true },
+    });
+    if (action === "post") {
+      const entry = await postEntry(params.id, staff.staffId);
+      if (linkedPayment) await postEntry(linkedPayment.id, staff.staffId);
+      return NextResponse.json({ entry });
+    }
+    if (action === "void") {
+      if (linkedPayment) await voidEntry(linkedPayment.id, staff.staffId);
+      return NextResponse.json({ entry: await voidEntry(params.id, staff.staffId) });
+    }
+    if (action === "unpost") {
+      if (linkedPayment) await unpostEntry(linkedPayment.id, staff.staffId);
+      return NextResponse.json({ entry: await unpostEntry(params.id, staff.staffId) });
+    }
+    if (action === "restore") {
+      const entry = await restoreEntry(params.id, staff.staffId);
+      if (linkedPayment) await restoreEntry(linkedPayment.id, staff.staffId);
+      return NextResponse.json({ entry });
+    }
     return NextResponse.json({ error: "action ต้องเป็น post, unpost, restore หรือ void" }, { status: 400 });
   } catch (e) {
     if (e instanceof AccountingError || e instanceof JournalWhtError) return NextResponse.json({ error: e.message }, { status: 400 });
@@ -143,6 +164,16 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (entry.status !== "DRAFT") {
     return NextResponse.json({ error: "ใบสำคัญที่ผ่านรายการแล้วลบไม่ได้ — ใช้ปุ่มยกเลิกแทน" }, { status: 400 });
   }
-  await prisma.accJournalEntry.delete({ where: { id: params.id } });
+  const linkedPayments = await prisma.accJournalEntry.findMany({
+    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] }, sourceKey: params.id },
+    select: { id: true, status: true },
+  });
+  if (linkedPayments.some((payment) => payment.status !== "DRAFT")) {
+    return NextResponse.json({ error: "ลบไม่ได้ เพราะรายการชำระในแท็บ 3 ผ่านรายการหรือถูกยกเลิกแล้ว" }, { status: 400 });
+  }
+  await prisma.$transaction([
+    prisma.accJournalEntry.deleteMany({ where: { id: { in: linkedPayments.map((payment) => payment.id) } } }),
+    prisma.accJournalEntry.delete({ where: { id: params.id } }),
+  ]);
   return NextResponse.json({ ok: true });
 }

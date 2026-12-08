@@ -52,6 +52,12 @@ export default async function JournalPage({
 
   const where: Prisma.AccJournalEntryWhereInput = {
     date: dateFilter,
+    // รายการชำระที่ผูกกับ PV เป็นแท็บ 3 ของเอกสารชุดเดียวกัน ไม่ใช่ใบสำคัญอีกใบในหน้ารายการ
+    // ยังคงเก็บบรรทัดไว้ภายในระบบเพื่อผ่านรายการและออกรายงานบัญชีได้ครบ
+    NOT: {
+      sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] },
+      sourceKey: { not: null },
+    },
     ...(journalType ? { journalType } : {}),
     ...(searchParams.status ? { status: searchParams.status as "DRAFT" | "POSTED" | "VOID" } : {}),
     // เงื่อนไขที่อิงบรรทัดต้องแยกกันคนละ some() — ถ้ารวมไว้ก้อนเดียวจะกลายเป็น
