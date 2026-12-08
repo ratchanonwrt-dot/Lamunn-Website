@@ -3,7 +3,7 @@ import { prisma } from "@lamunn/db-finance";
 import { requireSectionApi } from "@/lib/permissions";
 import { revalidateAccountingRef, ACC_JOURNAL_TAG } from "@/lib/accounting/refData";
 import { parseDateOnly } from "@/lib/dates";
-import { createEntry, AccountingError } from "@/lib/accounting/post";
+import { createEntry, postEntry, AccountingError } from "@/lib/accounting/post";
 import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
       ? await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
       : null;
     const paymentDateValue = parseDateOnly(paymentDate || date);
-    const entry = await createEntry({
+    let entry = await createEntry({
       date: parseDateOnly(date),
       journalType: journalType || "GENERAL",
       description: String(description).trim(),
@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
       userId: staff.staffId,
       lines: normalizedLines,
     });
-    const paymentEntry = generatedPayment ? await createEntry({
+    let paymentEntry = generatedPayment ? await createEntry({
       date: paymentDateValue,
       journalType: "PAYMENT",
       description: `จ่ายชำระ ${entry.entryNo} · ${String(description).trim()}`,
@@ -117,6 +117,11 @@ export async function POST(req: NextRequest) {
       userId: staff.staffId,
       lines: generatedPayment.lines,
     }) : null;
+    if (postNow && paymentEntry) {
+      // PV และ PY เป็นเอกสารชุดเดียวกัน จึงผ่านรายการพร้อมกันหลังสร้างร่างทั้งคู่สำเร็จ
+      entry = await postEntry(entry.id, staff.staffId);
+      paymentEntry = await postEntry(paymentEntry.id, staff.staffId);
+    }
     if (autokeyDraft) {
       await prisma.accAutokeyDraft.update({
         where: { id: autokeyDraft.id },

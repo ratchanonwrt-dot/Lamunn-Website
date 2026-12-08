@@ -253,7 +253,15 @@ export default function JournalEntryForm({
     && filledPaymentDraftLines.length >= 2
     && standalonePaymentDescription.length > 0
     && whtReviewReady;
+  const standalonePaymentDraftReady = mode === "create"
+    && filledLines.length === 0
+    && paymentTotals.debit > 0
+    && paymentTotals.debit === paymentTotals.credit
+    && filledPaymentDraftLines.length >= 2
+    && standalonePaymentDescription.length > 0;
+  const canSaveDraftPrimary = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0;
   const canSavePrimary = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && whtReviewReady && !missingTaxDocNo && purchasePairReady;
+  const canSaveDraft = canSaveDraftPrimary || standalonePaymentDraftReady;
   const canSave = canSavePrimary || standalonePaymentReady;
 
   useEffect(() => {
@@ -364,7 +372,7 @@ export default function JournalEntryForm({
         includeTaxReport: saveStandalonePayment ? false : includeTaxReport,
         taxClaimPeriod: claimPeriod,
         settlesEntryId: saveStandalonePayment ? null : settlesEntryId || null,
-        createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(currentPurchasePayable && settlementPaymentAccountId),
+        createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(currentPurchasePayable && settlementPaymentAccountId && purchasePairReady),
         paymentAccountId: saveStandalonePayment ? null : settlementPaymentAccountId || null,
         paymentDate,
         paymentLines: saveStandalonePayment ? [] : filledPaymentDraftLines,
@@ -409,6 +417,39 @@ export default function JournalEntryForm({
       router.push("/accounting/journal");
       router.refresh();
     });
+  }
+
+  function attemptSubmit(postNow: boolean) {
+    const ready = postNow ? canSave : canSaveDraft;
+    if (ready) {
+      void submit(postNow);
+      return;
+    }
+    if (filledLines.length < 2 || totals.debit <= 0 || totals.diff !== 0 || !description.trim()) {
+      setActiveSheet("ACCOUNTING");
+      setError(!description.trim()
+        ? "กรุณากรอกคำอธิบายรายการในแท็บ 1 ก่อนบันทึก"
+        : totals.diff !== 0
+          ? `เดบิตและเครดิตในแท็บ 1 ต่างกัน ${fmt(Math.abs(totals.diff))} บาท`
+          : "กรุณาลงบัญชีในแท็บ 1 ให้ครบอย่างน้อย 2 บรรทัด");
+      return;
+    }
+    if (missingTaxDocNo || !taxReviewReady) {
+      setActiveSheet("TAX");
+      setError(missingTaxDocNo ? "กรุณากรอกเลขที่ใบกำกับในแท็บ 2 ข้อมูลภาษี" : "กรุณาตรวจข้อมูลภาษีในแท็บ 2 ให้ครบ");
+      return;
+    }
+    if (!purchasePairReady) {
+      setActiveSheet("PAYMENT");
+      setError("กรุณาตรวจรายการตัดเจ้าหนี้และบัญชีจ่ายในแท็บ 3 ให้เดบิตเท่ากับเครดิตก่อนผ่านรายการ");
+      return;
+    }
+    if (!whtReviewReady) {
+      setActiveSheet("WHT");
+      setError("กรุณากรอกรายละเอียดภาษีหัก ณ ที่จ่ายในแท็บ 4 ให้ครบ");
+      return;
+    }
+    setError("กรุณาตรวจข้อมูลที่จำเป็นให้ครบก่อนบันทึก");
   }
 
   return (
@@ -889,10 +930,10 @@ export default function JournalEntryForm({
       {error && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
 
       <div className="mt-5 flex flex-wrap gap-2">
-        {!isAutokey && !currentPurchasePayable && <button
+        {!isAutokey && <button
           type="button"
-          disabled={!canSave || busy}
-          onClick={() => submit(true)}
+          disabled={busy}
+          onClick={() => attemptSubmit(true)}
           className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-40"
         >
           {busy ? "กำลังบันทึก..." : "บันทึกและผ่านรายการ"}
@@ -900,8 +941,8 @@ export default function JournalEntryForm({
         }
         <button
           type="button"
-          disabled={!canSave || busy}
-          onClick={() => submit(false)}
+          disabled={busy}
+          onClick={() => attemptSubmit(false)}
           className={`rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-40 ${isAutokey ? "bg-violet-600 text-white hover:bg-violet-700" : "border border-gray-200 text-gray-700 hover:bg-gray-50"}`}
         >
           {busy ? "กำลังบันทึก..." : mode === "edit" ? "บันทึกการแก้ไข (ยังเป็นร่าง)" : currentPurchasePayable ? "บันทึก PV และ PY เป็นร่าง" : isAutokey ? "ยืนยันและบันทึกเป็นร่าง" : "บันทึกเป็นร่าง"}
