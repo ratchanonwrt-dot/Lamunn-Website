@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, postNow, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
+  const { date, journalType, description, lines, postNow, includeTaxReport, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
       description: String(description).trim(),
       // เอกสารจาก AI ต้องเริ่มเป็นร่างเสมอ ต่อให้ client ส่ง postNow ผิดมาก็ห้ามข้ามการตรวจของคน
       status: autokeySource ? "DRAFT" : postNow ? "POSTED" : "DRAFT",
-      sourceType: autokeySource ? "AI_AUTOKEY" : null,
+      sourceType: autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
       sourceKey: autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
       userId: staff.staffId,
       lines: (lines as LineInput[]).map((l) => ({

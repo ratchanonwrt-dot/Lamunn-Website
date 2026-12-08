@@ -158,9 +158,8 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
   const rows: JournalTaxRow[] = [];
 
   for (const e of entries) {
-    // ใบสำคัญที่คนคีย์เองเป็นเพียงรายการบัญชี ไม่ใช่ทะเบียนภาษีซื้อ
-    // จึงรับเข้ารายงานอัตโนมัติเฉพาะเอกสารที่ผ่านขั้นตรวจของ AI Autokey เท่านั้น
-    if (e.sourceType !== "AI_AUTOKEY" || linked.has(e.id)) continue;
+    // AI Autokey เชื่อมอัตโนมัติ ส่วนใบสำคัญที่คนคีย์เองเชื่อมเฉพาะเมื่อยืนยันในแท็บข้อมูลภาษี
+    if (!["AI_AUTOKEY", "MANUAL_TAX"].includes(e.sourceType ?? "") || linked.has(e.id)) continue;
 
     const vatLines = e.lines
       .map((l) => ({ line: l, vat: toSatang(l.debit) - toSatang(l.credit) }))

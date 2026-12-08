@@ -174,7 +174,7 @@ export async function createEntry(draft: DraftEntry) {
 /** แก้ไขใบสำคัญที่ยังเป็นร่าง — ลบบรรทัดเดิมทิ้งแล้วสร้างใหม่ทั้งหมด (ง่ายกว่า diff ทีละบรรทัด
  * และปลอดภัยเพราะร่างยังไม่เข้างบ ไม่มีอะไรอ้างอิงบรรทัดเดิมอยู่)
  * แก้ได้เฉพาะร่างเท่านั้น — ใบที่ผ่านรายการแล้วต้องยกเลิกแล้วคีย์ใหม่ กันงบย้อนหลังเพี้ยน */
-export async function updateEntry(entryId: string, draft: Omit<DraftEntry, "sourceType" | "sourceKey" | "userId">) {
+export async function updateEntry(entryId: string, draft: Omit<DraftEntry, "sourceType" | "sourceKey" | "userId"> & { includeTaxReport?: boolean }) {
   const existing = await prisma.accJournalEntry.findUnique({ where: { id: entryId } });
   if (!existing) throw new AccountingError("ไม่พบใบสำคัญนี้");
   if (existing.status !== "DRAFT") {
@@ -195,6 +195,8 @@ export async function updateEntry(entryId: string, draft: Omit<DraftEntry, "sour
         date: draft.date,
         journalType,
         description: draft.description,
+        // เอกสาร AI คงแหล่งที่มาเดิม ส่วนใบสำคัญที่คนคีย์เองเลือกได้ว่าจะส่งข้อมูลภาษีเข้ารายงานหรือไม่
+        sourceType: existing.sourceType === "AI_AUTOKEY" ? existing.sourceType : draft.includeTaxReport ? "MANUAL_TAX" : null,
         lines: {
           create: lines.map((l, i) => ({
             accountId: l.accountId,

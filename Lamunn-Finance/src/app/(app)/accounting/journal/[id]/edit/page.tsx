@@ -55,7 +55,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
       <JournalEntryForm
         mode="edit"
         entryId={entry.id}
-        accounts={accounts.map((a) => ({ id: a.id, code: a.code, nameTh: a.nameTh }))}
+        accounts={accounts.map((a) => ({ id: a.id, code: a.code, nameTh: a.nameTh, type: a.type, vatRole: a.vatRole }))}
         branches={branches}
         partners={partners}
         defaultDate={entry.date.toISOString().slice(0, 10)}
@@ -65,6 +65,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           date: entry.date.toISOString().slice(0, 10),
           journalType: entry.journalType,
           description: entry.description,
+          includeTaxReport: entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
           lines: entry.lines.map((l) => ({
             accountId: l.accountId,
             debit: Number(l.debit) ? String(Number(l.debit)) : "",

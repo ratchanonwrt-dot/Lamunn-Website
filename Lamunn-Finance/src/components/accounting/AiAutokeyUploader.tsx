@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileSearch, Loader2, UploadCloud } from "lucide-react";
 import JournalEntryForm, { type JournalEntryInitial } from "./JournalEntryForm";
 
-interface AccountOption { id: string; code: string; nameTh: string; vatRole?: string | null }
+interface AccountOption { id: string; code: string; nameTh: string; type?: "ASSET" | "LIABILITY" | "EQUITY" | "REVENUE" | "EXPENSE" | null; vatRole?: "INPUT" | "OUTPUT" | "WHT" | null }
 interface BranchOption { id: string; name: string }
 interface PartnerOption { id: string; name: string; type: "DEBTOR" | "CREDITOR"; phone: string | null; taxId?: string | null; branchTag: string | null }
 interface AiDraft {

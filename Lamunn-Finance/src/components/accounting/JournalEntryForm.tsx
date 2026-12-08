@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { BadgeDollarSign, BookOpen, Plus, ReceiptText, Trash2 } from "lucide-react";
 import AccountCombobox from "@/components/accounting/AccountCombobox";
 import AccountingDateInput from "@/components/accounting/AccountingDateInput";
 import PartnerCombobox from "@/components/accounting/PartnerCombobox";
@@ -14,6 +14,8 @@ interface AccountOption {
   id: string;
   code: string;
   nameTh: string;
+  type?: "ASSET" | "LIABILITY" | "EQUITY" | "REVENUE" | "EXPENSE" | null;
+  vatRole?: "INPUT" | "OUTPUT" | "WHT" | null;
 }
 
 interface BranchOption {
@@ -45,7 +47,10 @@ export interface JournalEntryInitial {
   journalType: string;
   description: string;
   lines: Line[];
+  includeTaxReport?: boolean;
 }
+
+type Sheet = "ACCOUNTING" | "TAX" | "PAYMENT";
 
 const JOURNAL_TYPES = [
   { value: "GENERAL", label: "สมุดรายวันทั่วไป" },
@@ -104,6 +109,8 @@ export default function JournalEntryForm({
   const [journalType, setJournalType] = useState(initial?.journalType ?? "GENERAL");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [lines, setLines] = useState<Line[]>(initial?.lines && initial.lines.length >= 2 ? initial.lines : [emptyLine(), emptyLine()]);
+  const [activeSheet, setActiveSheet] = useState<Sheet>("ACCOUNTING");
+  const [includeTaxReport, setIncludeTaxReport] = useState(initial?.includeTaxReport ?? Boolean(autokeyDocumentId || autokeyDraftId));
   const [submitting, setSubmitting] = useState(false);
   // ค้างสถานะ "กำลังบันทึก" ไว้จนหน้าสมุดรายวันขึ้นจอจริง — ของเดิมปุ่มกลับมากดได้ทั้งที่ยังไม่ไปไหน
   const [navigating, startTransition] = useTransition();
@@ -122,8 +129,21 @@ export default function JournalEntryForm({
 
   const filledLines = lines.filter((l) => l.accountId && (satang(l.debit) !== 0 || satang(l.credit) !== 0));
   const isAutokey = Boolean(autokeyDocumentId || autokeyDraftId);
+  const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
+  const taxLines = useMemo(
+    () => lines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter((item) => Boolean(item.account?.vatRole)),
+    [accountById, lines],
+  );
+  const paymentLines = useMemo(
+    () => lines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter(({ line, account }) => {
+      if (!account) return false;
+      return Boolean(line.partnerId) || account.code.startsWith("111") || account.code.startsWith("112") || account.code.startsWith("11310") || account.code.startsWith("2110");
+    }),
+    [accountById, lines],
+  );
+  const missingTaxDocNo = includeTaxReport && taxLines.some(({ line, account }) => (account?.vatRole === "INPUT" || account?.vatRole === "OUTPUT") && !line.docNo.trim());
   const taxReviewReady = !autokeyTaxReview?.whtFormType || ((autokeyTaxReview.whtRatePercent ?? 0) > 0 && Boolean(autokeyTaxReview.incomeType?.trim()));
-  const canSave = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady;
+  const canSave = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && !missingTaxDocNo;
 
   function update(i: number, patch: Partial<Line>) {
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -154,7 +174,7 @@ export default function JournalEntryForm({
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ date, journalType, description, postNow, lines: filledLines, autokeyDocumentId, autokeyDraftId, autokeyTaxReview }),
+      body: JSON.stringify({ date, journalType, description, postNow, lines: filledLines, includeTaxReport, autokeyDocumentId, autokeyDraftId, autokeyTaxReview }),
     });
     const data = await res.json();
     setSubmitting(false);
@@ -232,6 +252,30 @@ export default function JournalEntryForm({
         </label>
       </div>
 
+      <div className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200" role="tablist" aria-label="ส่วนงานใบสำคัญ">
+        {([
+          { value: "ACCOUNTING" as const, label: "1  ลงบัญชี เดบิต–เครดิต", icon: BookOpen },
+          { value: "TAX" as const, label: "2  ข้อมูลภาษี", icon: ReceiptText },
+          { value: "PAYMENT" as const, label: "3  รับ/จ่ายชำระ", icon: BadgeDollarSign },
+        ]).map(({ value, label, icon: Icon }) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={activeSheet === value}
+            onClick={() => setActiveSheet(value)}
+            className={`flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${activeSheet === value ? "border-brand-600 bg-brand-50/60 text-brand-700" : "border-transparent text-gray-500 hover:bg-gray-50 hover:text-gray-800"}`}
+          >
+            <Icon size={17} /> {label}
+          </button>
+        ))}
+      </div>
+
+      {activeSheet === "ACCOUNTING" && <div role="tabpanel">
+        <div className="mb-3">
+          <h2 className="font-semibold text-gray-900">รายการลงบัญชี</h2>
+          <p className="text-xs text-gray-500">บันทึกบัญชีเดบิตและเครดิต ส่วนข้อมูลใบกำกับให้กรอกที่แท็บข้อมูลภาษี</p>
+        </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[74rem] text-sm">
           <thead>
@@ -241,7 +285,6 @@ export default function JournalEntryForm({
               <th className="w-28 py-2 px-2 text-right font-medium">เครดิต</th>
               <th className="w-36 py-2 px-2 text-left font-medium">สาขา (ถ้ามี)</th>
               <th className="w-40 py-2 px-2 text-left font-medium">ซัพพลายเออร์ (ถ้ามี)</th>
-              <th className="w-36 py-2 px-2 text-left font-medium">เลขที่ใบกำกับ</th>
               <th className="py-2 px-2 text-left font-medium">หมายเหตุ</th>
               <th className="w-10" />
             </tr>
@@ -288,15 +331,6 @@ export default function JournalEntryForm({
                   <PartnerCombobox partners={partners} value={l.partnerId} onChange={(partnerId) => updatePartner(i, partnerId)} showBranch />
                 </td>
                 <td className="py-1.5 px-2">
-                  {/* ใส่ที่บรรทัดภาษีซื้อ/ขาย — ใบสำคัญใบเดียวมีใบกำกับได้หลายใบ รายงานภาษีจะแยกบรรทัดตามเลขนี้ */}
-                  <input
-                    value={l.docNo}
-                    onChange={(e) => update(i, { docNo: e.target.value })}
-                    placeholder="เลขที่ตามใบกำกับ"
-                    className="w-full rounded-lg border border-gray-200 px-2 py-1.5 font-mono text-sm text-gray-900 placeholder:font-sans placeholder:text-gray-300"
-                  />
-                </td>
-                <td className="py-1.5 px-2">
                   <input
                     value={l.memo}
                     onChange={(e) => update(i, { memo: e.target.value })}
@@ -324,7 +358,7 @@ export default function JournalEntryForm({
               <td className="py-2 pr-2 text-right">รวม</td>
               <td className="py-2 px-2 text-right">{fmt(totals.debit)}</td>
               <td className="py-2 px-2 text-right">{fmt(totals.credit)}</td>
-              <td colSpan={5} className="py-2 px-2">
+              <td colSpan={4} className="py-2 px-2">
                 {totals.diff === 0 ? (
                   totals.debit > 0 && <span className="text-sm font-medium text-emerald-600">✓ ลงตัว</span>
                 ) : (
@@ -347,6 +381,123 @@ export default function JournalEntryForm({
       >
         <Plus size={15} /> เพิ่มบรรทัด
       </button>
+      </div>}
+
+      {activeSheet === "TAX" && (
+        <div role="tabpanel" className="space-y-4">
+          <div className="flex flex-col gap-3 rounded-xl border border-sky-200 bg-sky-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-semibold text-gray-900">ข้อมูลภาษีของใบสำคัญ</h2>
+              <p className="mt-1 text-xs text-gray-500">ระบบดึงบรรทัดบัญชีภาษีจากแท็บลงบัญชี และใช้เลขที่ใบกำกับกับคู่ค้าชุดนี้ในรายงานภาษี</p>
+            </div>
+            <label className={`flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm ${isAutokey ? "cursor-not-allowed text-gray-500" : "cursor-pointer text-gray-700"}`}>
+              <input
+                type="checkbox"
+                checked={includeTaxReport}
+                disabled={isAutokey}
+                onChange={(event) => setIncludeTaxReport(event.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 text-brand-600"
+              />
+              นำข้อมูลเข้ารายงานภาษี
+            </label>
+          </div>
+
+          {taxLines.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center">
+              <ReceiptText className="mx-auto text-gray-300" size={32} />
+              <p className="mt-2 text-sm font-medium text-gray-700">ยังไม่มีบรรทัดบัญชีภาษี</p>
+              <p className="mt-1 text-xs text-gray-500">กลับไปแท็บลงบัญชี แล้วเลือกบัญชีภาษีซื้อ ภาษีขาย หรือภาษีหัก ณ ที่จ่าย</p>
+              <button type="button" onClick={() => setActiveSheet("ACCOUNTING")} className="mt-3 text-sm font-medium text-brand-700 underline">ไปแท็บลงบัญชี</button>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[58rem] text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 text-xs text-gray-400">
+                    <th className="py-2 pr-2 text-left font-medium">ประเภทภาษี</th>
+                    <th className="py-2 px-2 text-left font-medium">บัญชีภาษี</th>
+                    <th className="py-2 px-2 text-left font-medium">คู่ค้า</th>
+                    <th className="py-2 px-2 text-left font-medium">เลขที่ใบกำกับ/เอกสาร</th>
+                    <th className="py-2 pl-2 text-right font-medium">จำนวนภาษี</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {taxLines.map(({ line, index, account }) => {
+                    const roleLabel = account?.vatRole === "INPUT" ? "ภาษีซื้อ" : account?.vatRole === "OUTPUT" ? "ภาษีขาย" : "ภาษีหัก ณ ที่จ่าย";
+                    return (
+                      <tr key={index} className="border-b border-gray-100">
+                        <td className="py-3 pr-2"><span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-700">{roleLabel}</span></td>
+                        <td className="py-3 px-2 font-medium text-gray-800">{account?.code} {account?.nameTh}</td>
+                        <td className="py-2 px-2"><PartnerCombobox partners={partners} value={line.partnerId} onChange={(partnerId) => updatePartner(index, partnerId)} showBranch /></td>
+                        <td className="py-2 px-2">
+                          <input
+                            value={line.docNo}
+                            onChange={(event) => update(index, { docNo: event.target.value })}
+                            placeholder="เลขที่ตามใบกำกับ"
+                            className={`w-full rounded-lg border px-2 py-1.5 font-mono text-sm text-gray-900 placeholder:font-sans ${includeTaxReport && account?.vatRole !== "WHT" && !line.docNo.trim() ? "border-amber-400 bg-amber-50" : "border-gray-200"}`}
+                          />
+                        </td>
+                        <td className="py-3 pl-2 text-right font-semibold tabular-nums text-gray-900">{fmt(Math.abs(satang(line.debit) - satang(line.credit)))}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {missingTaxDocNo && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">กรุณากรอกเลขที่ใบกำกับของบรรทัดภาษีซื้อ/ภาษีขายก่อนบันทึก เพื่อให้ข้อมูลในรายงานภาษีครบถ้วน</p>}
+        </div>
+      )}
+
+      {activeSheet === "PAYMENT" && (
+        <div role="tabpanel" className="space-y-4">
+          <div>
+            <h2 className="font-semibold text-gray-900">รายการรับ/จ่ายชำระ</h2>
+            <p className="mt-1 text-xs text-gray-500">สรุปบรรทัดเงินสด ธนาคาร ลูกหนี้ และเจ้าหนี้จากแท็บลงบัญชี เพื่อให้ตรวจรายการชำระได้ในใบสำคัญเดียวกัน</p>
+          </div>
+          {paymentLines.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center">
+              <BadgeDollarSign className="mx-auto text-gray-300" size={32} />
+              <p className="mt-2 text-sm font-medium text-gray-700">ยังไม่มีบรรทัดรับ/จ่ายชำระ</p>
+              <p className="mt-1 text-xs text-gray-500">เพิ่มบัญชีเงินสด ธนาคาร ลูกหนี้ หรือเจ้าหนี้ในแท็บลงบัญชี แล้วข้อมูลจะมาแสดงที่นี่อัตโนมัติ</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-gray-200">
+              <table className="w-full min-w-[50rem] text-sm">
+                <thead className="bg-gray-50 text-xs text-gray-500">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">บัญชี</th>
+                    <th className="px-3 py-2 text-left font-medium">คู่ค้า</th>
+                    <th className="px-3 py-2 text-right font-medium">รับชำระ</th>
+                    <th className="px-3 py-2 text-right font-medium">จ่ายชำระ</th>
+                    <th className="px-3 py-2 text-left font-medium">คำอธิบาย</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paymentLines.map(({ line, index, account }) => {
+                    const isCashBank = Boolean(account?.code.startsWith("111") || account?.code.startsWith("112"));
+                    const isDebtor = Boolean(account?.code.startsWith("11310"));
+                    const isCreditor = Boolean(account?.code.startsWith("2110"));
+                    // เงิน/ธนาคาร: เดบิต=รับ เครดิต=จ่าย, ลูกหนี้: เครดิต=รับชำระ, เจ้าหนี้: เดบิต=จ่ายชำระ
+                    const receipt = isCashBank ? satang(line.debit) : isDebtor ? satang(line.credit) : 0;
+                    const payment = isCashBank ? satang(line.credit) : isCreditor ? satang(line.debit) : 0;
+                    return (
+                      <tr key={index} className="border-t border-gray-100">
+                        <td className="px-3 py-3 font-medium text-gray-800">{account?.code} {account?.nameTh}</td>
+                        <td className="px-3 py-2"><PartnerCombobox partners={partners} value={line.partnerId} onChange={(partnerId) => updatePartner(index, partnerId)} showBranch /></td>
+                        <td className="px-3 py-3 text-right font-semibold tabular-nums text-emerald-700">{receipt ? fmt(Math.abs(receipt)) : "—"}</td>
+                        <td className="px-3 py-3 text-right font-semibold tabular-nums text-rose-700">{payment ? fmt(Math.abs(payment)) : "—"}</td>
+                        <td className="px-3 py-2"><input value={line.memo} onChange={(event) => update(index, { memo: event.target.value })} list="je-memo-suggestions" className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-sm text-gray-900" /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <button type="button" onClick={() => setActiveSheet("ACCOUNTING")} className="text-sm font-medium text-brand-700 underline">แก้ยอดเดบิต/เครดิตที่แท็บลงบัญชี</button>
+        </div>
+      )}
 
       {error && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
 

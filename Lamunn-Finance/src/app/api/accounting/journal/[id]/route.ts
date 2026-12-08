@@ -20,7 +20,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines } = await req.json();
+  const { date, journalType, description, lines, includeTaxReport } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -29,6 +29,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       date: parseDateOnly(date),
       journalType: journalType || "GENERAL",
       description: String(description).trim(),
+      includeTaxReport: Boolean(includeTaxReport),
       lines: (lines as LineInput[]).map((l) => ({
         accountId: l.accountId,
         debit: Number(l.debit) || 0,
