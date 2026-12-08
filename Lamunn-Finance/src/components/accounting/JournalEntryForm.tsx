@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeDollarSign, BookOpen, Plus, ReceiptText, Trash2 } from "lucide-react";
 import AccountCombobox from "@/components/accounting/AccountCombobox";
@@ -51,9 +51,22 @@ export interface JournalEntryInitial {
   lines: Line[];
   includeTaxReport?: boolean;
   whtTaxReview?: JournalWhtTaxReview | null;
+  settlesEntryId?: string | null;
 }
 
-type Sheet = "ACCOUNTING" | "TAX" | "PAYMENT";
+type Sheet = "ACCOUNTING" | "TAX" | "PAYMENT" | "WHT";
+
+interface OutstandingPurchase {
+  id: string;
+  entryNo: string;
+  date: string;
+  description: string;
+  partnerId: string;
+  partnerName: string;
+  payableAccountId: string;
+  amountSatang: number;
+  baseAmountSatang: number;
+}
 
 const JOURNAL_TYPES = [
   { value: "GENERAL", label: "สมุดรายวันทั่วไป" },
@@ -124,6 +137,15 @@ export default function JournalEntryForm({
   const [whtPayDate, setWhtPayDate] = useState(initialWht?.payDate ?? initial?.date ?? defaultDate);
   const [whtIncomeType, setWhtIncomeType] = useState(initialWht?.incomeType ?? "");
   const [whtRatePercent, setWhtRatePercent] = useState(initialWht?.ratePercent ? String(initialWht.ratePercent) : "");
+  const [whtBaseText, setWhtBaseText] = useState(initialWht?.baseAmountSatang ? inputMoney(initialWht.baseAmountSatang) : "");
+  const [settlesEntryId, setSettlesEntryId] = useState(initial?.settlesEntryId ?? "");
+  const [outstandingPurchases, setOutstandingPurchases] = useState<OutstandingPurchase[]>([]);
+  const [loadingPurchases, setLoadingPurchases] = useState(false);
+  const initialPaymentAccountId = initial?.lines.find((line) => {
+    const account = accounts.find((item) => item.id === line.accountId);
+    return account?.code.startsWith("111") || account?.code.startsWith("112");
+  })?.accountId ?? accounts.find((account) => account.code === "11111")?.id ?? "";
+  const [settlementPaymentAccountId, setSettlementPaymentAccountId] = useState(initialPaymentAccountId);
   const [submitting, setSubmitting] = useState(false);
   // ค้างสถานะ "กำลังบันทึก" ไว้จนหน้าสมุดรายวันขึ้นจอจริง — ของเดิมปุ่มกลับมากดได้ทั้งที่ยังไม่ไปไหน
   const [navigating, startTransition] = useTransition();
@@ -147,6 +169,7 @@ export default function JournalEntryForm({
     () => lines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter((item) => Boolean(item.account?.vatRole)),
     [accountById, lines],
   );
+  const vatLines = taxLines.filter(({ account }) => account?.vatRole === "INPUT" || account?.vatRole === "OUTPUT");
   const paymentLines = useMemo(
     () => lines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter(({ line, account }) => {
       if (!account) return false;
@@ -154,23 +177,68 @@ export default function JournalEntryForm({
     }),
     [accountById, lines],
   );
+  const selectedPurchase = outstandingPurchases.find((item) => item.id === settlesEntryId) ?? null;
+  const paymentAccounts = accounts.filter((account) => account.code.startsWith("111") || account.code.startsWith("112"));
   const missingTaxDocNo = includeTaxReport && taxLines.some(({ line, account }) => (account?.vatRole === "INPUT" || account?.vatRole === "OUTPUT") && !line.docNo.trim());
   const whtPayableAmount = useMemo(() => taxLines.reduce((sum, { line, account }) => account?.vatRole === "WHT" && account.type === "LIABILITY" ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [taxLines]);
-  const whtBaseAmount = useMemo(() => lines.reduce((sum, line) => {
+  const derivedWhtBaseAmount = useMemo(() => lines.reduce((sum, line) => {
     const account = accountById.get(line.accountId);
     const debitSide = satang(line.debit) - satang(line.credit);
     return account && !account.vatRole && debitSide > 0 ? sum + debitSide : sum;
   }, 0), [accountById, lines]);
+  const whtBaseAmount = whtBaseText.trim() ? Math.abs(satang(whtBaseText)) : derivedWhtBaseAmount;
   const expectedWhtAmount = withholdingFromPercent(whtBaseAmount, whtRatePercent).amount;
   const hasWhtPayable = whtPayableAmount > 0;
   const requiredWhtAccountCode = whtFormType === "PND53" ? "27124" : "2130";
   const whtAccountMatches = !hasWhtPayable || !whtFormType || taxLines.some(({ line, account }) => account?.code === requiredWhtAccountCode && satang(line.credit) - satang(line.debit) > 0);
-  const whtReviewReady = !hasWhtPayable || (Boolean(whtFormType && whtPayDate && whtIncomeType.trim()) && Number(whtRatePercent) > 0 && expectedWhtAmount === whtPayableAmount && whtAccountMatches);
+  const whtReviewReady = !whtFormType
+    ? !hasWhtPayable
+    : Boolean(whtPayDate && whtIncomeType.trim()) && Number(whtRatePercent) > 0 && hasWhtPayable && expectedWhtAmount === whtPayableAmount && whtAccountMatches;
   const taxReviewReady = !autokeyTaxReview?.whtFormType || ((autokeyTaxReview.whtRatePercent ?? 0) > 0 && Boolean(autokeyTaxReview.incomeType?.trim()));
   const canSave = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && whtReviewReady && !missingTaxDocNo;
 
+  useEffect(() => {
+    if (activeSheet !== "PAYMENT" && activeSheet !== "WHT") return;
+    let cancelled = false;
+    setLoadingPurchases(true);
+    const query = settlesEntryId ? `?includeId=${encodeURIComponent(settlesEntryId)}` : "";
+    fetch(`/api/accounting/journal/outstanding-purchases${query}`)
+      .then((response) => response.json())
+      .then((data) => { if (!cancelled) setOutstandingPurchases(Array.isArray(data.rows) ? data.rows : []); })
+      .catch(() => { if (!cancelled) setOutstandingPurchases([]); })
+      .finally(() => { if (!cancelled) setLoadingPurchases(false); });
+    return () => { cancelled = true; };
+  }, [activeSheet, settlesEntryId]);
+
+  useEffect(() => {
+    if (!settlesEntryId || !settlementPaymentAccountId) return;
+    const purchase = outstandingPurchases.find((item) => item.id === settlesEntryId);
+    if (!purchase) return;
+    const readyForWht = Boolean(whtFormType && whtIncomeType.trim() && Number(whtRatePercent) > 0);
+    const base = whtBaseText.trim() ? Math.abs(satang(whtBaseText)) : purchase.baseAmountSatang;
+    const whtAmount = readyForWht ? withholdingFromPercent(base, whtRatePercent).amount : 0;
+    const whtAccount = readyForWht ? accounts.find((account) => account.code === (whtFormType === "PND53" ? "27124" : "2130")) : null;
+    const netPayment = purchase.amountSatang - (whtAccount ? whtAmount : 0);
+    if (netPayment <= 0) return;
+    setLines([
+      { ...emptyLine(), accountId: purchase.payableAccountId, debit: inputMoney(purchase.amountSatang), partnerId: purchase.partnerId, memo: `ตัดเจ้าหนี้ ${purchase.entryNo}` },
+      { ...emptyLine(), accountId: settlementPaymentAccountId, credit: inputMoney(netPayment), partnerId: purchase.partnerId, memo: whtAccount ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้" },
+      ...(whtAccount ? [{ ...emptyLine(), accountId: whtAccount.id, credit: inputMoney(whtAmount), partnerId: purchase.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${whtFormType}` }] : []),
+    ]);
+  }, [accounts, outstandingPurchases, settlesEntryId, settlementPaymentAccountId, whtBaseText, whtFormType, whtIncomeType, whtRatePercent]);
+
   function update(i: number, patch: Partial<Line>) {
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+  }
+
+  function selectPurchaseForPayment(id: string) {
+    setSettlesEntryId(id);
+    const purchase = outstandingPurchases.find((item) => item.id === id);
+    if (!purchase) return;
+    setJournalType("PAYMENT");
+    setDescription(`จ่ายชำระ ${purchase.entryNo} · ${purchase.partnerName}`);
+    setWhtPayDate(date);
+    setWhtBaseText(inputMoney(purchase.baseAmountSatang));
   }
 
   function updatePartner(i: number, partnerId: string) {
@@ -199,8 +267,8 @@ export default function JournalEntryForm({
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        date, journalType, description, postNow, lines: filledLines, includeTaxReport, autokeyDocumentId, autokeyDraftId, autokeyTaxReview,
-        whtTaxReview: hasWhtPayable ? { formType: whtFormType, payDate: whtPayDate, incomeType: whtIncomeType.trim(), ratePercent: Number(whtRatePercent) } : null,
+        date, journalType, description, postNow, lines: filledLines, includeTaxReport, settlesEntryId: settlesEntryId || null, autokeyDocumentId, autokeyDraftId, autokeyTaxReview,
+        whtTaxReview: hasWhtPayable ? { formType: whtFormType, payDate: whtPayDate, incomeType: whtIncomeType.trim(), ratePercent: Number(whtRatePercent), baseAmountSatang: whtBaseAmount } : null,
       }),
     });
     const data = await res.json();
@@ -283,7 +351,8 @@ export default function JournalEntryForm({
         {([
           { value: "ACCOUNTING" as const, label: "1  ลงบัญชี เดบิต–เครดิต", icon: BookOpen },
           { value: "TAX" as const, label: "2  ข้อมูลภาษี", icon: ReceiptText },
-          { value: "PAYMENT" as const, label: "3  รับ/จ่ายชำระ", icon: BadgeDollarSign },
+          { value: "PAYMENT" as const, label: "3  จ่ายชำระ", icon: BadgeDollarSign },
+          { value: "WHT" as const, label: "4  ภาษีหัก ณ ที่จ่าย", icon: ReceiptText },
         ]).map(({ value, label, icon: Icon }) => (
           <button
             key={value}
@@ -429,11 +498,11 @@ export default function JournalEntryForm({
             </label>
           </div>
 
-          {taxLines.length === 0 ? (
+          {vatLines.length === 0 ? (
             <div className="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center">
               <ReceiptText className="mx-auto text-gray-300" size={32} />
               <p className="mt-2 text-sm font-medium text-gray-700">ยังไม่มีบรรทัดบัญชีภาษี</p>
-              <p className="mt-1 text-xs text-gray-500">กลับไปแท็บลงบัญชี แล้วเลือกบัญชีภาษีซื้อ ภาษีขาย หรือภาษีหัก ณ ที่จ่าย</p>
+              <p className="mt-1 text-xs text-gray-500">กลับไปแท็บลงบัญชี แล้วเลือกบัญชีภาษีซื้อหรือภาษีขาย ส่วนภาษีหัก ณ ที่จ่ายอยู่แท็บ 4</p>
               <button type="button" onClick={() => setActiveSheet("ACCOUNTING")} className="mt-3 text-sm font-medium text-brand-700 underline">ไปแท็บลงบัญชี</button>
             </div>
           ) : (
@@ -449,7 +518,7 @@ export default function JournalEntryForm({
                   </tr>
                 </thead>
                 <tbody>
-                  {taxLines.map(({ line, index, account }) => {
+                  {vatLines.map(({ line, index, account }) => {
                     const roleLabel = account?.vatRole === "INPUT" ? "ภาษีซื้อ" : account?.vatRole === "OUTPUT" ? "ภาษีขาย" : "ภาษีหัก ณ ที่จ่าย";
                     return (
                       <tr key={index} className="border-b border-gray-100">
@@ -472,7 +541,7 @@ export default function JournalEntryForm({
               </table>
             </div>
           )}
-          {hasWhtPayable && (
+          {false && hasWhtPayable && (
             <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-4">
               <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -528,14 +597,35 @@ export default function JournalEntryForm({
       {activeSheet === "PAYMENT" && (
         <div role="tabpanel" className="space-y-4">
           <div>
-            <h2 className="font-semibold text-gray-900">รายการรับ/จ่ายชำระ</h2>
-            <p className="mt-1 text-xs text-gray-500">สรุปบรรทัดเงินสด ธนาคาร ลูกหนี้ และเจ้าหนี้จากแท็บลงบัญชี เพื่อให้ตรวจรายการชำระได้ในใบสำคัญเดียวกัน</p>
+            <h2 className="font-semibold text-gray-900">จ่ายชำระเจ้าหนี้จากใบสำคัญซื้อ (PV)</h2>
+            <p className="mt-1 text-xs text-gray-500">เลือก PV ที่ค้างชำระ ระบบจะเดบิตเจ้าหนี้ 2110 เต็มจำนวนและสร้าง PY โดยเครดิตเงินสด/ธนาคารสุทธิให้อัตโนมัติ</p>
+          </div>
+          <div className="grid gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4 lg:grid-cols-2">
+            <label className="text-xs text-gray-600">PV ที่ต้องการจ่ายชำระ
+              <select
+                value={settlesEntryId}
+                onChange={(event) => selectPurchaseForPayment(event.target.value)}
+                disabled={loadingPurchases || mode === "edit" && Boolean(settlesEntryId)}
+                className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 disabled:bg-gray-100"
+              >
+                <option value="">{loadingPurchases ? "กำลังโหลด..." : "— เลือก PV ที่ค้างชำระ —"}</option>
+                {outstandingPurchases.map((purchase) => <option key={purchase.id} value={purchase.id}>{purchase.entryNo} · {purchase.partnerName} · {fmt(purchase.amountSatang)} บาท</option>)}
+              </select>
+            </label>
+            <label className="text-xs text-gray-600">บัญชีที่ใช้จ่าย
+              <AccountCombobox accounts={paymentAccounts} value={settlementPaymentAccountId} onChange={setSettlementPaymentAccountId} />
+            </label>
+            {selectedPurchase && (
+              <div className="rounded-lg bg-white px-3 py-2 text-sm text-gray-700 lg:col-span-2">
+                <strong>{selectedPurchase.entryNo}</strong> · {selectedPurchase.partnerName} · เจ้าหนี้ค้างชำระ <strong>{fmt(selectedPurchase.amountSatang)} บาท</strong>
+              </div>
+            )}
           </div>
           {paymentLines.length === 0 ? (
             <div className="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center">
               <BadgeDollarSign className="mx-auto text-gray-300" size={32} />
-              <p className="mt-2 text-sm font-medium text-gray-700">ยังไม่มีบรรทัดรับ/จ่ายชำระ</p>
-              <p className="mt-1 text-xs text-gray-500">เพิ่มบัญชีเงินสด ธนาคาร ลูกหนี้ หรือเจ้าหนี้ในแท็บลงบัญชี แล้วข้อมูลจะมาแสดงที่นี่อัตโนมัติ</p>
+              <p className="mt-2 text-sm font-medium text-gray-700">ยังไม่ได้เลือก PV ที่ต้องการจ่าย</p>
+              <p className="mt-1 text-xs text-gray-500">เลือก PV ด้านบน แล้วระบบจะสร้างรายการกลับเจ้าหนี้และยอดจ่ายให้อัตโนมัติ</p>
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-gray-200">
@@ -571,7 +661,71 @@ export default function JournalEntryForm({
               </table>
             </div>
           )}
-          <button type="button" onClick={() => setActiveSheet("ACCOUNTING")} className="text-sm font-medium text-brand-700 underline">แก้ยอดเดบิต/เครดิตที่แท็บลงบัญชี</button>
+          {selectedPurchase && <button type="button" onClick={() => setActiveSheet("WHT")} className="text-sm font-medium text-brand-700 underline">ถ้ามีการหักภาษี ณ ที่จ่าย ไปแท็บ 4</button>}
+        </div>
+      )}
+
+      {activeSheet === "WHT" && (
+        <div role="tabpanel" className="space-y-4">
+          <div>
+            <h2 className="font-semibold text-gray-900">ภาษีหัก ณ ที่จ่ายของการชำระ</h2>
+            <p className="mt-1 text-xs text-gray-500">เมื่อเลือกแบบ ภ.ง.ด. ระบบจะเครดิตบัญชีภาษีหัก ณ ที่จ่ายและลดยอดเครดิตเงินสด/ธนาคารใน PY ให้อัตโนมัติ</p>
+          </div>
+          {!selectedPurchase && !hasWhtPayable ? (
+            <div className="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center">
+              <ReceiptText className="mx-auto text-gray-300" size={32} />
+              <p className="mt-2 text-sm font-medium text-gray-700">กรุณาเลือก PV ก่อน</p>
+              <button type="button" onClick={() => setActiveSheet("PAYMENT")} className="mt-3 text-sm font-medium text-brand-700 underline">ไปแท็บ 3 จ่ายชำระ</button>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <label className="text-xs text-gray-600">การหักภาษี
+                  <select value={whtFormType} onChange={(event) => setWhtFormType(event.target.value as "PND3" | "PND53" | "")} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900">
+                    <option value="">ไม่หักภาษี ณ ที่จ่าย</option>
+                    <option value="PND3">{WHT_FORM_LABELS.PND3}</option>
+                    <option value="PND53">{WHT_FORM_LABELS.PND53}</option>
+                  </select>
+                </label>
+                <label className="text-xs text-gray-600">วันที่จ่าย
+                  <AccountingDateInput value={whtPayDate} onChange={setWhtPayDate} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900" />
+                </label>
+                <label className="text-xs text-gray-600">ประเภทเงินได้
+                  <select disabled={!whtFormType} value={whtIncomeType} onChange={(event) => {
+                    const incomeType = event.target.value;
+                    const selected = WHT_INCOME_TYPES.find((item) => item.label === incomeType);
+                    setWhtIncomeType(incomeType);
+                    if (selected) setWhtRatePercent(String(selected.rate * 100));
+                  }} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 disabled:bg-gray-100">
+                    <option value="">— เลือกประเภทเงินได้ —</option>
+                    {WHT_INCOME_TYPES.map((item) => <option key={item.label} value={item.label}>{item.label}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-gray-600">ฐานภาษี (บาท)
+                  <input disabled={!whtFormType} inputMode="decimal" value={whtBaseText} onChange={(event) => setWhtBaseText(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-right text-sm text-gray-900 disabled:bg-gray-100" />
+                </label>
+                <label className="text-xs text-gray-600">อัตราหัก (%)
+                  <input disabled={!whtFormType} inputMode="decimal" value={whtRatePercent} onChange={(event) => setWhtRatePercent(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-right text-sm text-gray-900 disabled:bg-gray-100" />
+                </label>
+              </div>
+              {whtFormType ? (
+                <div className="mt-4 grid gap-3 rounded-lg bg-white p-3 text-sm sm:grid-cols-3">
+                  <div>ฐานภาษี <strong className="block text-gray-900">{fmt(whtBaseAmount)} บาท</strong></div>
+                  <div>ภาษีหัก ณ ที่จ่าย <strong className="block text-violet-700">{fmt(expectedWhtAmount)} บาท</strong></div>
+                  <div>จ่ายสุทธิ <strong className="block text-emerald-700">{fmt(Math.max(0, (selectedPurchase?.amountSatang ?? totals.debit) - expectedWhtAmount))} บาท</strong></div>
+                </div>
+              ) : <p className="mt-3 text-sm text-gray-600">รายการนี้จะจ่ายเต็มจำนวนโดยไม่มีภาษีหัก ณ ที่จ่าย</p>}
+              {!whtReviewReady && (
+                <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  {!whtFormType || !whtIncomeType || !whtRatePercent
+                    ? "กรอกรายละเอียดหัก ณ ที่จ่ายให้ครบ"
+                    : !whtAccountMatches
+                      ? `${whtFormType === "PND53" ? "ภ.ง.ด.53" : "ภ.ง.ด.3"} ต้องลงบัญชีภาษีหัก ณ ที่จ่ายรหัส ${requiredWhtAccountCode}`
+                      : `ยอดหักตามฐานและอัตราควรเป็น ${fmt(expectedWhtAmount)} บาท แต่บรรทัดบัญชีเป็น ${fmt(whtPayableAmount)} บาท`}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
 

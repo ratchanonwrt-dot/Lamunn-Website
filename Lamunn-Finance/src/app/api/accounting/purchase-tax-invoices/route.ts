@@ -219,6 +219,7 @@ export async function POST(req: NextRequest) {
             payDate: paymentDateValue.toISOString().slice(0, 10),
             incomeType: String(whtIncomeType).trim(),
             ratePercent: wht.percent,
+            baseAmountSatang: whtBase,
           } } : null,
           userId: staff.staffId,
           lines: paymentDrafts.paymentLines,

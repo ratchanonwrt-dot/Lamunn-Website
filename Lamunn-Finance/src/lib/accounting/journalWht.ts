@@ -28,8 +28,9 @@ function readWht(raw: unknown): JournalWhtTaxReview | null {
   const payDate = String(source.payDate ?? "").trim();
   const incomeType = String(source.incomeType ?? "").trim().slice(0, 160);
   const ratePercent = Number(source.ratePercent);
+  const baseAmountSatang = Number(source.baseAmountSatang);
   if (!formType || !payDate || !incomeType || !Number.isFinite(ratePercent) || ratePercent <= 0 || ratePercent > 100) return null;
-  return { formType, payDate, incomeType, ratePercent };
+  return { formType, payDate, incomeType, ratePercent, ...(Number.isSafeInteger(baseAmountSatang) && baseAmountSatang > 0 ? { baseAmountSatang } : {}) };
 }
 
 export function parseJournalTaxMetadata(raw: unknown): JournalTaxMetadata {
@@ -38,12 +39,13 @@ export function parseJournalTaxMetadata(raw: unknown): JournalTaxMetadata {
   return { wht: readWht(source.wht) };
 }
 
-function reviewFromCertificate(certificate: { formType: "PND3" | "PND53"; payDate: Date; incomeType: string; whtRate: number } | null) {
+function reviewFromCertificate(certificate: { formType: "PND3" | "PND53"; payDate: Date; incomeType: string; whtRate: number; baseAmount: Prisma.Decimal } | null) {
   return certificate ? {
     formType: certificate.formType,
     payDate: certificate.payDate.toISOString().slice(0, 10),
     incomeType: certificate.incomeType,
     ratePercent: certificate.whtRate * 100,
+    baseAmountSatang: toSatang(certificate.baseAmount),
   } satisfies JournalWhtTaxReview : null;
 }
 
@@ -52,15 +54,16 @@ interface ValidationLine extends DraftLineLike {
 }
 
 function validateAmounts(lines: ValidationLine[], wht: JournalWhtTaxReview | null) {
-  let base = 0;
+  let derivedBase = 0;
   let withheld = 0;
   for (const line of lines) {
     const debitSide = toSatang(line.debit) - toSatang(line.credit);
     if (line.account?.vatRole === "WHT" && line.account.type === "LIABILITY") withheld += -debitSide;
-    else if (!line.account?.vatRole && debitSide > 0) base += debitSide;
+    else if (!line.account?.vatRole && debitSide > 0) derivedBase += debitSide;
   }
   if (withheld <= 0) return { metadata: {} as JournalTaxMetadata, base: 0, withheld: 0 };
   if (!wht) throw new JournalWhtError("กรอกแบบ ภ.ง.ด. วันที่จ่าย ประเภทเงินได้ และอัตราหัก ณ ที่จ่ายให้ครบ");
+  const base = wht.baseAmountSatang ?? derivedBase;
   const requiredAccount = wht.formType === "PND53" ? SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE : SYSTEM_ACCOUNTS.WHT_PAYABLE;
   const hasCorrectAccount = lines.some((line) => line.account?.code === requiredAccount && toSatang(line.credit) - toSatang(line.debit) > 0);
   if (!hasCorrectAccount) throw new JournalWhtError(`แบบ ${wht.formType === "PND53" ? "ภ.ง.ด.53" : "ภ.ง.ด.3"} ต้องใช้บัญชีภาษีหัก ณ ที่จ่ายรหัส ${requiredAccount}`);

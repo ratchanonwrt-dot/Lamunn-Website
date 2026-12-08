@@ -5,6 +5,7 @@ import { revalidateAccountingRef, ACC_JOURNAL_TAG } from "@/lib/accounting/refDa
 import { parseDateOnly } from "@/lib/dates";
 import { createEntry, AccountingError } from "@/lib/accounting/post";
 import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
+import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 
 interface LineInput {
   accountId: string;
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, postNow, includeTaxReport, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
+  const { date, journalType, description, lines, postNow, includeTaxReport, settlesEntryId, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -75,14 +76,18 @@ export async function POST(req: NextRequest) {
       ratePercent: normalizedTaxReview.whtRatePercent,
     } : null;
     const whtValidation = await validateJournalWhtDraft(whtTaxReview ?? fallbackWhtReview, normalizedLines);
+    if (settlesEntryId) {
+      if (journalType !== "PAYMENT") return NextResponse.json({ error: "รายการจ่ายชำระ PV ต้องใช้สมุดรายวันจ่าย" }, { status: 400 });
+      await validatePvSettlement(String(settlesEntryId), normalizedLines);
+    }
     const entry = await createEntry({
       date: parseDateOnly(date),
       journalType: journalType || "GENERAL",
       description: String(description).trim(),
       // เอกสารจาก AI ต้องเริ่มเป็นร่างเสมอ ต่อให้ client ส่ง postNow ผิดมาก็ห้ามข้ามการตรวจของคน
       status: autokeySource ? "DRAFT" : postNow ? "POSTED" : "DRAFT",
-      sourceType: autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
-      sourceKey: autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
+      sourceType: settlesEntryId ? "PV_SETTLEMENT" : autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
+      sourceKey: settlesEntryId ? String(settlesEntryId) : autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
       taxMetadata: whtValidation.metadata,
       userId: staff.staffId,
       lines: normalizedLines,

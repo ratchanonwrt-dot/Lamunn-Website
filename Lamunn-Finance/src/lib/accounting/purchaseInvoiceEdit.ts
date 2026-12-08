@@ -54,8 +54,8 @@ export const entryDescriptionFor = (vendorName: string, invoiceNo: string, isCre
 
 const str = (v: unknown) => String(v ?? "").trim();
 
-const pnd53TaxMetadata = (enabled: boolean, payDate: Date, incomeType: string, ratePercent: number) => enabled ? {
-  wht: { formType: "PND53" as const, payDate: payDate.toISOString().slice(0, 10), incomeType, ratePercent },
+const pnd53TaxMetadata = (enabled: boolean, payDate: Date, incomeType: string, ratePercent: number, baseAmountSatang: number) => enabled ? {
+  wht: { formType: "PND53" as const, payDate: payDate.toISOString().slice(0, 10), incomeType, ratePercent, baseAmountSatang },
 } : null;
 
 /** opts.vatRate — ส่งมาได้จากสคริปต์ทดสอบ (getAllSettings ใช้แคชของ Next ซึ่งไม่มีนอกเซิร์ฟเวอร์) */
@@ -201,7 +201,7 @@ export async function updatePurchaseInvoice(
     const allowedIncomeType = WHT_INCOME_TYPES.some((item) => item.label === whtIncomeType && item.common !== "PND3");
     const editedWhtBase = str(patch.whtBaseAmount) ? toSatang(patch.whtBaseAmount) : base;
     const editedWht = withholdingFromPercent(editedWhtBase, patch.whtRatePercent ?? 0);
-      const paymentTaxMetadata = pnd53TaxMetadata(whtEnabled, paymentDate, whtIncomeType, editedWht.percent);
+      const paymentTaxMetadata = pnd53TaxMetadata(whtEnabled, paymentDate, whtIncomeType, editedWht.percent, editedWhtBase);
 
     if (allocations.length > 0 && (!paymentAccountId || !patch.paymentDate)) {
       throw new AccountingError("กรุณาเลือกวันที่จ่ายและบัญชีที่ใช้จ่ายให้ครบ");

@@ -5,6 +5,7 @@ import { revalidateAccountingRef, ACC_JOURNAL_TAG } from "@/lib/accounting/refDa
 import { parseDateOnly } from "@/lib/dates";
 import { postEntry, voidEntry, unpostEntry, restoreEntry, updateEntry, AccountingError } from "@/lib/accounting/post";
 import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
+import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 
 interface LineInput {
   accountId: string;
@@ -36,6 +37,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       docNo: l.docNo || null,
     }));
     const whtValidation = await validateJournalWhtDraft(whtTaxReview, normalizedLines);
+    const current = await prisma.accJournalEntry.findUnique({ where: { id: params.id }, select: { sourceType: true, sourceKey: true } });
+    if (current?.sourceType === "PV_SETTLEMENT" && current.sourceKey) {
+      if (journalType !== "PAYMENT") return NextResponse.json({ error: "รายการจ่ายชำระ PV ต้องใช้สมุดรายวันจ่าย" }, { status: 400 });
+      await validatePvSettlement(current.sourceKey, normalizedLines, params.id);
+    }
     const entry = await updateEntry(params.id, {
       date: parseDateOnly(date),
       journalType: journalType || "GENERAL",

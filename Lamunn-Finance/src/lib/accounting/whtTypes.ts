@@ -22,6 +22,8 @@ export interface JournalWhtTaxReview {
   payDate: string;
   incomeType: string;
   ratePercent: number;
+  /** ฐานหัก ณ ที่จ่ายเป็นสตางค์ — จำเป็นเมื่อใบจ่ายตัดเจ้าหนี้ซึ่งยอดรวม VAT อยู่ในบรรทัดเดบิต */
+  baseAmountSatang?: number;
 }
 
 export interface JournalTaxMetadata {
