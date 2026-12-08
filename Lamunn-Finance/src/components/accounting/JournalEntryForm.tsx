@@ -48,12 +48,20 @@ interface Line {
 export interface JournalEntryInitial {
   date: string;
   journalType: string;
+  sourceType?: string | null;
   description: string;
   lines: Line[];
   includeTaxReport?: boolean;
   whtTaxReview?: JournalWhtTaxReview | null;
   settlesEntryId?: string | null;
   claimPeriod?: string | null;
+  linkedPayment?: {
+    id: string;
+    entryNo: string;
+    status: string;
+    whtTaxReview?: JournalWhtTaxReview | null;
+    lines: Line[];
+  } | null;
 }
 
 type Sheet = "ACCOUNTING" | "TAX" | "PAYMENT" | "WHT";
@@ -130,7 +138,7 @@ export default function JournalEntryForm({
   const [activeSheet, setActiveSheet] = useState<Sheet>("ACCOUNTING");
   const [includeTaxReport, setIncludeTaxReport] = useState(initial?.includeTaxReport ?? Boolean(autokeyDocumentId || autokeyDraftId));
   const [claimPeriod, setClaimPeriod] = useState(initial?.claimPeriod ?? (initial?.date ?? defaultDate).slice(0, 7));
-  const initialWht = initial?.whtTaxReview ?? (autokeyTaxReview?.whtFormType ? {
+  const initialWht = initial?.linkedPayment?.whtTaxReview ?? initial?.whtTaxReview ?? (autokeyTaxReview?.whtFormType ? {
     formType: autokeyTaxReview.whtFormType,
     payDate: initial?.date ?? defaultDate,
     incomeType: autokeyTaxReview.incomeType ?? "",
@@ -144,7 +152,7 @@ export default function JournalEntryForm({
   const [settlesEntryId, setSettlesEntryId] = useState(initial?.settlesEntryId ?? "");
   const [outstandingPurchases, setOutstandingPurchases] = useState<OutstandingPurchase[]>([]);
   const [loadingPurchases, setLoadingPurchases] = useState(false);
-  const initialPaymentAccountId = initial?.lines.find((line) => {
+  const initialPaymentAccountId = (initial?.linkedPayment?.lines ?? initial?.lines)?.find((line) => {
     const account = accounts.find((item) => item.id === line.accountId);
     return account?.code.startsWith("111") || account?.code.startsWith("112");
   })?.accountId ?? accounts.find((account) => account.code === "11111")?.id ?? "";
@@ -183,7 +191,7 @@ export default function JournalEntryForm({
   const selectedPurchase = outstandingPurchases.find((item) => item.id === settlesEntryId) ?? null;
   const paymentAccounts = accounts.filter((account) => account.code.startsWith("111") || account.code.startsWith("112"));
   const currentPurchasePayable = useMemo(() => {
-    if (journalType !== "PURCHASE" || mode !== "create" || isAutokey) return null;
+    if (journalType !== "PURCHASE" || isAutokey || initial?.sourceType === "AI_AUTOKEY") return null;
     for (const [index, line] of lines.entries()) {
       const account = accountById.get(line.accountId);
       const amountSatang = satang(line.credit) - satang(line.debit);
@@ -193,7 +201,7 @@ export default function JournalEntryForm({
       }
     }
     return null;
-  }, [accountById, isAutokey, journalType, lines, mode, partners]);
+  }, [accountById, initial?.sourceType, isAutokey, journalType, lines, partners]);
   const currentPurchaseBase = useMemo(() => lines.reduce((sum, line) => {
     const account = accountById.get(line.accountId);
     const debitSide = satang(line.debit) - satang(line.credit);
@@ -217,7 +225,8 @@ export default function JournalEntryForm({
     ? !hasWhtPayable
     : Boolean(whtPayDate && whtIncomeType.trim()) && Number(whtRatePercent) > 0 && effectiveWhtPayableAmount > 0 && expectedWhtAmount === effectiveWhtPayableAmount && whtAccountMatches;
   const taxReviewReady = !autokeyTaxReview?.whtFormType || ((autokeyTaxReview.whtRatePercent ?? 0) > 0 && Boolean(autokeyTaxReview.incomeType?.trim()));
-  const purchasePairReady = isAutokey || !(mode === "create" && journalType === "PURCHASE") || Boolean(currentPurchasePayable && settlementPaymentAccountId);
+  const requiresPurchasePair = journalType === "PURCHASE" && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
+  const purchasePairReady = !requiresPurchasePair || Boolean(currentPurchasePayable && settlementPaymentAccountId);
   const canSave = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && whtReviewReady && !missingTaxDocNo && purchasePairReady;
 
   useEffect(() => {
@@ -645,10 +654,10 @@ export default function JournalEntryForm({
           <div className="grid gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4 lg:grid-cols-2">
             {currentPurchasePayable ? (
               <div className="rounded-lg bg-white px-3 py-2 text-sm text-gray-700">
-                <span className="block text-xs text-gray-500">นำมาจากแท็บ 1</span>
+                <span className="block text-xs text-gray-500">{initial?.linkedPayment ? `${initial.linkedPayment.entryNo} · รายการตัดหนี้ที่ผูกกับ PV ใบนี้` : "นำมาจากแท็บ 1 และจะสร้าง PY อัตโนมัติ"}</span>
                 เจ้าหนี้ 2110 · {currentPurchasePayable.partnerName} · <strong>{fmt(currentPurchasePayable.amountSatang)} บาท</strong>
               </div>
-            ) : mode === "create" && journalType === "PURCHASE" ? (
+            ) : journalType === "PURCHASE" ? (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                 กลับไปแท็บ 1 แล้วเพิ่มบรรทัดเครดิตบัญชี 2110 พร้อมเลือกคู่ค้า ระบบจึงจะสร้าง PY ได้
               </div>

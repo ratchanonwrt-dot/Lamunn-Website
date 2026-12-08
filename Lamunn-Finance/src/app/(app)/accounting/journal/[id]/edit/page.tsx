@@ -49,6 +49,11 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
   const descSuggestions = suggestions.descriptions;
   const memoSuggestions = suggestions.memos;
   const taxMetadata = parseJournalTaxMetadata(entry.taxMetadata);
+  const linkedPayment = entry.journalType === "PURCHASE" ? await prisma.accJournalEntry.findFirst({
+    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT"] }, sourceKey: entry.id, status: { not: "VOID" } },
+    include: { lines: { orderBy: { sortOrder: "asc" } } },
+  }) : null;
+  const linkedPaymentTaxMetadata = parseJournalTaxMetadata(linkedPayment?.taxMetadata);
 
   return (
     <div>
@@ -66,11 +71,27 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
         initial={{
           date: entry.date.toISOString().slice(0, 10),
           journalType: entry.journalType,
+          sourceType: entry.sourceType,
           description: entry.description,
           includeTaxReport: entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
           whtTaxReview: taxMetadata.wht ?? null,
           claimPeriod: taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
           settlesEntryId: entry.sourceType === "PV_SETTLEMENT" || entry.sourceType === "PURCHASE_TAX_PAYMENT" ? entry.sourceKey : null,
+          linkedPayment: linkedPayment ? {
+            id: linkedPayment.id,
+            entryNo: linkedPayment.entryNo,
+            status: linkedPayment.status,
+            whtTaxReview: linkedPaymentTaxMetadata.wht ?? null,
+            lines: linkedPayment.lines.map((line) => ({
+              accountId: line.accountId,
+              debit: Number(line.debit) ? String(Number(line.debit)) : "",
+              credit: Number(line.credit) ? String(Number(line.credit)) : "",
+              branchId: line.branchId ?? "",
+              partnerId: line.partnerId ?? "",
+              memo: line.memo ?? "",
+              docNo: line.docNo ?? "",
+            })),
+          } : null,
           lines: entry.lines.map((l) => ({
             accountId: l.accountId,
             debit: Number(l.debit) ? String(Number(l.debit)) : "",

@@ -6,9 +6,8 @@ import { parseDateOnly } from "@/lib/dates";
 import { createEntry, AccountingError } from "@/lib/accounting/post";
 import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
-import { toBaht, toSatang } from "@/lib/accounting/money";
-import { withholdingFromPercent } from "@/lib/accounting/withholdingMath";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
+import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
 
 interface LineInput {
   accountId: string;
@@ -87,36 +86,9 @@ export async function POST(req: NextRequest) {
       if (journalType !== "PAYMENT") return NextResponse.json({ error: "รายการจ่ายชำระ PV ต้องใช้สมุดรายวันจ่าย" }, { status: 400 });
       await validatePvSettlement(String(settlesEntryId), normalizedLines);
     }
-    let generatedPayment: { lines: typeof normalizedLines; metadata: Awaited<ReturnType<typeof validateJournalWhtDraft>>["metadata"] } | null = null;
-    if (createLinkedPayment) {
-      const accountIds = [...new Set([...normalizedLines.map((line) => line.accountId), String(paymentAccountId || "")].filter(Boolean))];
-      const linkedAccounts = await prisma.accAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, code: true, vatRole: true } });
-      const accountById = new Map(linkedAccounts.map((account) => [account.id, account]));
-      const payableLine = normalizedLines.find((line) => accountById.get(line.accountId)?.code === "2110" && toSatang(line.credit) - toSatang(line.debit) > 0 && line.partnerId);
-      if (!payableLine?.partnerId) return NextResponse.json({ error: "แท็บ 1 ต้องมีบรรทัดเครดิตเจ้าหนี้ 2110 และระบุคู่ค้าก่อนสร้างรายการจ่าย" }, { status: 400 });
-      const paymentAccount = accountById.get(String(paymentAccountId || ""));
-      if (!paymentAccount || (!paymentAccount.code.startsWith("111") && !paymentAccount.code.startsWith("112"))) {
-        return NextResponse.json({ error: "กรุณาเลือกบัญชีเงินสดหรือธนาคารในแท็บ 3" }, { status: 400 });
-      }
-      const payableSatang = toSatang(payableLine.credit) - toSatang(payableLine.debit);
-      const formType = whtTaxReview?.formType === "PND3" || whtTaxReview?.formType === "PND53" ? whtTaxReview.formType : null;
-      const baseSatang = Number(whtTaxReview?.baseAmountSatang) || normalizedLines.reduce((sum, line) => {
-        const account = accountById.get(line.accountId);
-        const debitSide = toSatang(line.debit) - toSatang(line.credit);
-        return account?.code !== "2110" && !account?.vatRole && debitSide > 0 ? sum + debitSide : sum;
-      }, 0);
-      const whtSatang = formType ? withholdingFromPercent(baseSatang, Number(whtTaxReview?.ratePercent)).amount : 0;
-      const whtAccount = formType ? await prisma.accAccount.findFirst({ where: { code: formType === "PND53" ? "27124" : "2130" }, select: { id: true } }) : null;
-      if (formType && !whtAccount) return NextResponse.json({ error: "ไม่พบบัญชีภาษีหัก ณ ที่จ่ายที่กำหนด" }, { status: 400 });
-      if (payableSatang - whtSatang <= 0) return NextResponse.json({ error: "ยอดจ่ายสุทธิต้องมากกว่าศูนย์" }, { status: 400 });
-      const paymentLines = [
-        { accountId: payableLine.accountId, debit: toBaht(payableSatang), credit: 0, branchId: payableLine.branchId, partnerId: payableLine.partnerId, memo: "กลับรายการเจ้าหนี้จาก PV", docNo: payableLine.docNo },
-        { accountId: paymentAccount.id, debit: 0, credit: toBaht(payableSatang - whtSatang), branchId: payableLine.branchId, partnerId: payableLine.partnerId, memo: whtSatang ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้", docNo: payableLine.docNo },
-        ...(whtAccount ? [{ accountId: whtAccount.id, debit: 0, credit: toBaht(whtSatang), branchId: payableLine.branchId, partnerId: payableLine.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${formType}`, docNo: payableLine.docNo }] : []),
-      ];
-      const paymentValidation = await validateJournalWhtDraft(whtTaxReview, paymentLines);
-      generatedPayment = { lines: paymentLines, metadata: paymentValidation.metadata };
-    }
+    const generatedPayment = createLinkedPayment
+      ? await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview)
+      : null;
     const entry = await createEntry({
       date: parseDateOnly(date),
       journalType: journalType || "GENERAL",
