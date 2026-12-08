@@ -3,6 +3,7 @@ import { prisma } from "@lamunn/db-finance";
 import { getBranchOptions, getEntrySuggestions, getPartnerOptions, getPostableAccounts } from "@/lib/accounting/refData";
 import { requireSectionPage } from "@/lib/permissions";
 import JournalEntryForm from "@/components/accounting/JournalEntryForm";
+import { parseJournalTaxMetadata } from "@/lib/accounting/journalWht";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
 
   const descSuggestions = suggestions.descriptions;
   const memoSuggestions = suggestions.memos;
+  const taxMetadata = parseJournalTaxMetadata(entry.taxMetadata);
 
   return (
     <div>
@@ -66,6 +68,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           journalType: entry.journalType,
           description: entry.description,
           includeTaxReport: entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
+          whtTaxReview: taxMetadata.wht ?? null,
           lines: entry.lines.map((l) => ({
             accountId: l.accountId,
             debit: Number(l.debit) ? String(Number(l.debit)) : "",

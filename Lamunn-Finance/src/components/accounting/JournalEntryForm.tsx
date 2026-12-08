@@ -9,6 +9,8 @@ import PartnerCombobox from "@/components/accounting/PartnerCombobox";
 import { useServerRefresh } from "@/components/accounting/useServerRefresh";
 import { signedInputToSatang } from "@/lib/accounting/money";
 import { resolvePartnerAccountId } from "@/lib/accounting/partnerAccounts";
+import { withholdingFromPercent } from "@/lib/accounting/withholdingMath";
+import { WHT_FORM_LABELS, WHT_INCOME_TYPES, type JournalWhtTaxReview } from "@/lib/accounting/whtTypes";
 
 interface AccountOption {
   id: string;
@@ -48,6 +50,7 @@ export interface JournalEntryInitial {
   description: string;
   lines: Line[];
   includeTaxReport?: boolean;
+  whtTaxReview?: JournalWhtTaxReview | null;
 }
 
 type Sheet = "ACCOUNTING" | "TAX" | "PAYMENT";
@@ -111,6 +114,16 @@ export default function JournalEntryForm({
   const [lines, setLines] = useState<Line[]>(initial?.lines && initial.lines.length >= 2 ? initial.lines : [emptyLine(), emptyLine()]);
   const [activeSheet, setActiveSheet] = useState<Sheet>("ACCOUNTING");
   const [includeTaxReport, setIncludeTaxReport] = useState(initial?.includeTaxReport ?? Boolean(autokeyDocumentId || autokeyDraftId));
+  const initialWht = initial?.whtTaxReview ?? (autokeyTaxReview?.whtFormType ? {
+    formType: autokeyTaxReview.whtFormType,
+    payDate: initial?.date ?? defaultDate,
+    incomeType: autokeyTaxReview.incomeType ?? "",
+    ratePercent: autokeyTaxReview.whtRatePercent ?? 0,
+  } : null);
+  const [whtFormType, setWhtFormType] = useState<"PND3" | "PND53" | "">(initialWht?.formType ?? "");
+  const [whtPayDate, setWhtPayDate] = useState(initialWht?.payDate ?? initial?.date ?? defaultDate);
+  const [whtIncomeType, setWhtIncomeType] = useState(initialWht?.incomeType ?? "");
+  const [whtRatePercent, setWhtRatePercent] = useState(initialWht?.ratePercent ? String(initialWht.ratePercent) : "");
   const [submitting, setSubmitting] = useState(false);
   // ค้างสถานะ "กำลังบันทึก" ไว้จนหน้าสมุดรายวันขึ้นจอจริง — ของเดิมปุ่มกลับมากดได้ทั้งที่ยังไม่ไปไหน
   const [navigating, startTransition] = useTransition();
@@ -142,8 +155,19 @@ export default function JournalEntryForm({
     [accountById, lines],
   );
   const missingTaxDocNo = includeTaxReport && taxLines.some(({ line, account }) => (account?.vatRole === "INPUT" || account?.vatRole === "OUTPUT") && !line.docNo.trim());
+  const whtPayableAmount = useMemo(() => taxLines.reduce((sum, { line, account }) => account?.vatRole === "WHT" && account.type === "LIABILITY" ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [taxLines]);
+  const whtBaseAmount = useMemo(() => lines.reduce((sum, line) => {
+    const account = accountById.get(line.accountId);
+    const debitSide = satang(line.debit) - satang(line.credit);
+    return account && !account.vatRole && debitSide > 0 ? sum + debitSide : sum;
+  }, 0), [accountById, lines]);
+  const expectedWhtAmount = withholdingFromPercent(whtBaseAmount, whtRatePercent).amount;
+  const hasWhtPayable = whtPayableAmount > 0;
+  const requiredWhtAccountCode = whtFormType === "PND53" ? "27124" : "2130";
+  const whtAccountMatches = !hasWhtPayable || !whtFormType || taxLines.some(({ line, account }) => account?.code === requiredWhtAccountCode && satang(line.credit) - satang(line.debit) > 0);
+  const whtReviewReady = !hasWhtPayable || (Boolean(whtFormType && whtPayDate && whtIncomeType.trim()) && Number(whtRatePercent) > 0 && expectedWhtAmount === whtPayableAmount && whtAccountMatches);
   const taxReviewReady = !autokeyTaxReview?.whtFormType || ((autokeyTaxReview.whtRatePercent ?? 0) > 0 && Boolean(autokeyTaxReview.incomeType?.trim()));
-  const canSave = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && !missingTaxDocNo;
+  const canSave = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && whtReviewReady && !missingTaxDocNo;
 
   function update(i: number, patch: Partial<Line>) {
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -174,7 +198,10 @@ export default function JournalEntryForm({
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ date, journalType, description, postNow, lines: filledLines, includeTaxReport, autokeyDocumentId, autokeyDraftId, autokeyTaxReview }),
+      body: JSON.stringify({
+        date, journalType, description, postNow, lines: filledLines, includeTaxReport, autokeyDocumentId, autokeyDraftId, autokeyTaxReview,
+        whtTaxReview: hasWhtPayable ? { formType: whtFormType, payDate: whtPayDate, incomeType: whtIncomeType.trim(), ratePercent: Number(whtRatePercent) } : null,
+      }),
     });
     const data = await res.json();
     setSubmitting(false);
@@ -443,6 +470,55 @@ export default function JournalEntryForm({
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+          {hasWhtPayable && (
+            <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-4">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-gray-900">รายละเอียดภาษีหัก ณ ที่จ่าย</h3>
+                  <p className="mt-1 text-xs text-gray-500">ข้อมูลชุดนี้จะสร้างหนังสือรับรอง 50 ทวิ และเข้ารายงาน ภ.ง.ด. เมื่อใบสำคัญผ่านรายการ</p>
+                </div>
+                <div className="text-right text-xs text-gray-500">
+                  <div>ฐานภาษี <strong className="text-gray-900">{fmt(whtBaseAmount)}</strong></div>
+                  <div>ยอดหักในบัญชี <strong className="text-gray-900">{fmt(whtPayableAmount)}</strong></div>
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="text-xs text-gray-600">แบบที่ยื่น
+                  <select value={whtFormType} onChange={(event) => setWhtFormType(event.target.value as "PND3" | "PND53" | "")} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900">
+                    <option value="">— เลือกแบบ —</option>
+                    <option value="PND3">{WHT_FORM_LABELS.PND3}</option>
+                    <option value="PND53">{WHT_FORM_LABELS.PND53}</option>
+                  </select>
+                </label>
+                <label className="text-xs text-gray-600">วันที่จ่าย
+                  <AccountingDateInput value={whtPayDate} onChange={setWhtPayDate} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900" />
+                </label>
+                <label className="text-xs text-gray-600">ประเภทเงินได้
+                  <select value={whtIncomeType} onChange={(event) => {
+                    const incomeType = event.target.value;
+                    const selected = WHT_INCOME_TYPES.find((item) => item.label === incomeType);
+                    setWhtIncomeType(incomeType);
+                    if (selected) setWhtRatePercent(String(selected.rate * 100));
+                  }} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900">
+                    <option value="">— เลือกประเภทเงินได้ —</option>
+                    {WHT_INCOME_TYPES.map((item) => <option key={item.label} value={item.label}>{item.label}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-gray-600">อัตราหัก (%)
+                  <input inputMode="decimal" value={whtRatePercent} onChange={(event) => setWhtRatePercent(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-right text-sm text-gray-900" />
+                </label>
+              </div>
+              {!whtReviewReady && (
+                <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  {!whtFormType || !whtIncomeType || !whtRatePercent
+                    ? "กรอกรายละเอียดหัก ณ ที่จ่ายให้ครบ"
+                    : !whtAccountMatches
+                      ? `${whtFormType === "PND53" ? "ภ.ง.ด.53" : "ภ.ง.ด.3"} ต้องลงบัญชีภาษีหัก ณ ที่จ่ายรหัส ${requiredWhtAccountCode}`
+                      : `ยอดหักตามฐานและอัตราควรเป็น ${fmt(expectedWhtAmount)} บาท แต่บรรทัดบัญชีเป็น ${fmt(whtPayableAmount)} บาท`}
+                </p>
+              )}
             </div>
           )}
           {missingTaxDocNo && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">กรุณากรอกเลขที่ใบกำกับของบรรทัดภาษีซื้อ/ภาษีขายก่อนบันทึก เพื่อให้ข้อมูลในรายงานภาษีครบถ้วน</p>}

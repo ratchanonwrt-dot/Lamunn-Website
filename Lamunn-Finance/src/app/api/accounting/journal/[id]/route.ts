@@ -4,6 +4,7 @@ import { requireSectionApi } from "@/lib/permissions";
 import { revalidateAccountingRef, ACC_JOURNAL_TAG } from "@/lib/accounting/refData";
 import { parseDateOnly } from "@/lib/dates";
 import { postEntry, voidEntry, unpostEntry, restoreEntry, updateEntry, AccountingError } from "@/lib/accounting/post";
+import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
 
 interface LineInput {
   accountId: string;
@@ -20,30 +21,33 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, includeTaxReport } = await req.json();
+  const { date, journalType, description, lines, includeTaxReport, whtTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
   try {
+    const normalizedLines = (lines as LineInput[]).map((l) => ({
+      accountId: l.accountId,
+      debit: Number(l.debit) || 0,
+      credit: Number(l.credit) || 0,
+      branchId: l.branchId || null,
+      partnerId: l.partnerId || null,
+      memo: l.memo || null,
+      docNo: l.docNo || null,
+    }));
+    const whtValidation = await validateJournalWhtDraft(whtTaxReview, normalizedLines);
     const entry = await updateEntry(params.id, {
       date: parseDateOnly(date),
       journalType: journalType || "GENERAL",
       description: String(description).trim(),
       includeTaxReport: Boolean(includeTaxReport),
-      lines: (lines as LineInput[]).map((l) => ({
-        accountId: l.accountId,
-        debit: Number(l.debit) || 0,
-        credit: Number(l.credit) || 0,
-        branchId: l.branchId || null,
-        partnerId: l.partnerId || null,
-        memo: l.memo || null,
-        docNo: l.docNo || null,
-      })),
+      taxMetadata: whtValidation.metadata,
+      lines: normalizedLines,
     });
     revalidateAccountingRef(ACC_JOURNAL_TAG);
     return NextResponse.json({ entry });
   } catch (e) {
-    if (e instanceof AccountingError) return NextResponse.json({ error: e.message }, { status: 400 });
+    if (e instanceof AccountingError || e instanceof JournalWhtError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
   }
 }
@@ -60,7 +64,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (action === "restore") return NextResponse.json({ entry: await restoreEntry(params.id, staff.staffId) });
     return NextResponse.json({ error: "action ต้องเป็น post, unpost, restore หรือ void" }, { status: 400 });
   } catch (e) {
-    if (e instanceof AccountingError) return NextResponse.json({ error: e.message }, { status: 400 });
+    if (e instanceof AccountingError || e instanceof JournalWhtError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
   }
 }

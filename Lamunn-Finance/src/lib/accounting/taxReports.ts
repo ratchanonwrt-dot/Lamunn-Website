@@ -2,6 +2,7 @@ import { prisma } from "@lamunn/db-finance";
 import type { AccWhtFormType } from "@lamunn/db-finance";
 import { toSatang } from "./money";
 import { journalOutputVatRows, journalInputVatRows, journalWhtRows, type JournalWhtRow } from "./journalTaxLines";
+import { SYSTEM_ACCOUNTS } from "./chartOfAccounts";
 
 /** ตัวสร้างรายงานภาษีทั้งชุด — ภาษีขาย, ภาษีซื้อ, ภ.พ.30, ภ.ง.ด.3, ภ.ง.ด.53
  *
@@ -344,7 +345,11 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
     }),
     prisma.accJournalLine.groupBy({
       by: ["accountId"],
-      where: { status: "POSTED", date: { gte: start, lte: end }, account: { vatRole: "WHT", type: "LIABILITY" } },
+      where: {
+        status: "POSTED",
+        date: { gte: start, lte: end },
+        account: { code: formType === "PND53" ? SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE : SYSTEM_ACCOUNTS.WHT_PAYABLE },
+      },
       _sum: { debit: true, credit: true },
     }),
     journalWhtRows(start, end),

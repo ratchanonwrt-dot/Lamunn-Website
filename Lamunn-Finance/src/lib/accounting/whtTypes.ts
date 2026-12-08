@@ -16,6 +16,18 @@ export interface WhtIncomeType {
   common: "PND3" | "PND53" | "BOTH";
 }
 
+/** ข้อมูลหัก ณ ที่จ่ายที่ผูกกับใบสำคัญร่าง และใช้สร้าง 50 ทวิ/ภ.ง.ด. เมื่อผ่านรายการ */
+export interface JournalWhtTaxReview {
+  formType: "PND3" | "PND53";
+  payDate: string;
+  incomeType: string;
+  ratePercent: number;
+}
+
+export interface JournalTaxMetadata {
+  wht?: JournalWhtTaxReview | null;
+}
+
 export const WHT_INCOME_TYPES: WhtIncomeType[] = [
   { label: "ค่าจ้างทำของ / ค่าบริการ ม.40(2)", rate: 0.03, common: "BOTH" },
   { label: "ค่าเช่าอสังหาริมทรัพย์ ม.40(5)", rate: 0.05, common: "BOTH" },

@@ -4,6 +4,7 @@ import { requireSectionApi } from "@/lib/permissions";
 import { revalidateAccountingRef, ACC_JOURNAL_TAG } from "@/lib/accounting/refData";
 import { parseDateOnly } from "@/lib/dates";
 import { createEntry, AccountingError } from "@/lib/accounting/post";
+import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
 
 interface LineInput {
   accountId: string;
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, postNow, includeTaxReport, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
+  const { date, journalType, description, lines, postNow, includeTaxReport, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -58,6 +59,22 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "เลือกหัก ณ ที่จ่ายแล้ว แต่ยังไม่มีบรรทัดบัญชีภาษีหัก ณ ที่จ่าย" }, { status: 400 });
       }
     }
+    const normalizedLines = (lines as LineInput[]).map((l) => ({
+      accountId: l.accountId,
+      debit: Number(l.debit) || 0,
+      credit: Number(l.credit) || 0,
+      branchId: l.branchId || null,
+      partnerId: l.partnerId || null,
+      memo: l.memo || null,
+      docNo: l.docNo || null,
+    }));
+    const fallbackWhtReview = normalizedTaxReview?.whtFormType ? {
+      formType: normalizedTaxReview.whtFormType,
+      payDate: date,
+      incomeType: normalizedTaxReview.incomeType,
+      ratePercent: normalizedTaxReview.whtRatePercent,
+    } : null;
+    const whtValidation = await validateJournalWhtDraft(whtTaxReview ?? fallbackWhtReview, normalizedLines);
     const entry = await createEntry({
       date: parseDateOnly(date),
       journalType: journalType || "GENERAL",
@@ -66,16 +83,9 @@ export async function POST(req: NextRequest) {
       status: autokeySource ? "DRAFT" : postNow ? "POSTED" : "DRAFT",
       sourceType: autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
       sourceKey: autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
+      taxMetadata: whtValidation.metadata,
       userId: staff.staffId,
-      lines: (lines as LineInput[]).map((l) => ({
-        accountId: l.accountId,
-        debit: Number(l.debit) || 0,
-        credit: Number(l.credit) || 0,
-        branchId: l.branchId || null,
-        partnerId: l.partnerId || null,
-        memo: l.memo || null,
-        docNo: l.docNo || null,
-      })),
+      lines: normalizedLines,
     });
     if (autokeyDraft) {
       await prisma.accAutokeyDraft.update({
@@ -107,7 +117,7 @@ export async function POST(req: NextRequest) {
     revalidateAccountingRef(ACC_JOURNAL_TAG);
     return NextResponse.json({ entry });
   } catch (e) {
-    if (e instanceof AccountingError) return NextResponse.json({ error: e.message }, { status: 400 });
+    if (e instanceof AccountingError || e instanceof JournalWhtError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
   }
 }

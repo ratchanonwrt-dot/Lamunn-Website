@@ -3,6 +3,8 @@ import type { AccEntryStatus, AccJournalType, Prisma } from "@lamunn/db-finance"
 import { toBaht, toSatang } from "./money";
 import { recordAutokeyLearning } from "./autokey";
 import { syncFixedAssetsFromPostedEntry } from "./fixedAssetSync";
+import { assertJournalWhtEntryReady, syncJournalWhtCertificate } from "./journalWht";
+import type { JournalTaxMetadata } from "./whtTypes";
 
 /** เครื่องมือกลางสำหรับสร้าง/ผ่านรายการใบสำคัญ
  *
@@ -36,6 +38,7 @@ export interface DraftEntry {
   description: string;
   sourceType?: string | null;
   sourceKey?: string | null;
+  taxMetadata?: JournalTaxMetadata | null;
   status?: AccEntryStatus; // ค่าเริ่มต้น DRAFT — รายการอัตโนมัติควรเป็นร่างเสมอ ให้คนกดอนุมัติ
   lines: DraftLine[];
   userId?: string | null;
@@ -144,6 +147,7 @@ export async function createEntry(draft: DraftEntry) {
         description: draft.description,
         sourceType: draft.sourceType ?? null,
         sourceKey: draft.sourceKey ?? null,
+        taxMetadata: draft.taxMetadata ? draft.taxMetadata as unknown as Prisma.InputJsonValue : undefined,
         createdBy: draft.userId ?? null,
         postedAt: status === "POSTED" ? new Date() : null,
         postedBy: status === "POSTED" ? draft.userId ?? null : null,
@@ -167,7 +171,10 @@ export async function createEntry(draft: DraftEntry) {
       },
     });
   });
-  if (entry.status === "POSTED") await syncFixedAssetsFromPostedEntry(entry.id, draft.userId);
+  if (entry.status === "POSTED") {
+    if (draft.taxMetadata?.wht) await syncJournalWhtCertificate(entry.id, draft.userId);
+    await syncFixedAssetsFromPostedEntry(entry.id, draft.userId);
+  }
   return entry;
 }
 
@@ -197,6 +204,7 @@ export async function updateEntry(entryId: string, draft: Omit<DraftEntry, "sour
         description: draft.description,
         // เอกสาร AI คงแหล่งที่มาเดิม ส่วนใบสำคัญที่คนคีย์เองเลือกได้ว่าจะส่งข้อมูลภาษีเข้ารายงานหรือไม่
         sourceType: existing.sourceType === "AI_AUTOKEY" ? existing.sourceType : draft.includeTaxReport ? "MANUAL_TAX" : null,
+        taxMetadata: draft.taxMetadata ? draft.taxMetadata as unknown as Prisma.InputJsonValue : undefined,
         lines: {
           create: lines.map((l, i) => ({
             accountId: l.accountId,
@@ -227,6 +235,7 @@ export async function postEntry(entryId: string, userId?: string | null) {
 
   validateLines(entry.lines.map((l) => ({ accountId: l.accountId, debit: Number(l.debit), credit: Number(l.credit) })));
   await assertPeriodOpen(entry.date);
+  await assertJournalWhtEntryReady(entryId);
 
   // อัปเดตสถานะที่บรรทัดด้วยเสมอ ไม่งั้นงบจะไม่เห็นรายการนี้ (คิวรีงบอ่านสถานะจากบรรทัด)
   const [updated] = await prisma.$transaction([
@@ -238,6 +247,7 @@ export async function postEntry(entryId: string, userId?: string | null) {
   ]);
   // เรียนรู้หลังผ่านรายการเท่านั้น ร่างที่ยังไม่ตรวจหรือถูกยกเลิกจึงไม่มีทางทำให้กฎบัญชีเพี้ยน
   if (entry.sourceType === "AI_AUTOKEY") await recordAutokeyLearning(entryId);
+  await syncJournalWhtCertificate(entryId, userId);
   await syncFixedAssetsFromPostedEntry(entryId, userId);
   return updated;
 }
@@ -268,6 +278,7 @@ export async function unpostEntry(entryId: string, userId?: string | null) {
     // ทะเบียนอัตโนมัติมีได้เฉพาะใบที่ผ่านรายการ เมื่อผ่านใหม่จะสร้างกลับด้วย sourceLineId เดิม
     prisma.accFixedAsset.deleteMany({ where: { sourceLine: { entryId } } }),
   ]);
+  await syncJournalWhtCertificate(entryId, userId);
   return updated;
 }
 
@@ -289,6 +300,7 @@ export async function restoreEntry(entryId: string, userId?: string | null) {
     }),
     prisma.accJournalLine.updateMany({ where: { entryId }, data: { status: "DRAFT" } }),
   ]);
+  await syncJournalWhtCertificate(entryId, userId);
   return updated;
 }
 
@@ -307,5 +319,6 @@ export async function voidEntry(entryId: string, userId?: string | null) {
     prisma.accJournalLine.updateMany({ where: { entryId }, data: { status: "VOID" } }),
     prisma.accFixedAsset.deleteMany({ where: { sourceLine: { entryId } } }),
   ]);
+  await syncJournalWhtCertificate(entryId, userId);
   return updated;
 }

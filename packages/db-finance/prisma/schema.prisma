@@ -935,6 +935,8 @@ model AccJournalEntry {
   // sourceKey:  คีย์ของต้นทาง เช่น "2026-08-27" หรือ id ของ CreditTermPayment
   sourceType String?
   sourceKey  String?
+  // ข้อมูลภาษีที่ต้องอยู่กับใบสำคัญระหว่างเป็นร่าง เช่น แบบ ภ.ง.ด. ประเภทเงินได้ อัตราหัก และวันที่จ่าย
+  taxMetadata Json?
 
   lines           AccJournalLine[]
   autokeyDocument AccAutokeyDocument?
