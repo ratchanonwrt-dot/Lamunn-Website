@@ -412,46 +412,68 @@ export default function JournalEntryForm({
         ))}
       </div>
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
-        <label className="text-xs text-gray-500">
-          {journalType === "PURCHASE" ? "วันที่ตั้งหนี้ (PV)" : "วันที่"}
-          <AccountingDateInput
-            value={date}
-            onChange={(nextDate) => {
-              setDate(nextDate);
-              if (!paymentDateTouched) {
+      {activeSheet === "PAYMENT" ? (
+        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <label className="text-xs text-gray-500">วันที่จ่ายชำระ (PY)
+            <AccountingDateInput
+              value={paymentDate}
+              onChange={(nextDate) => {
                 setPaymentDate(nextDate);
+                setPaymentDateTouched(true);
                 setWhtPayDate(nextDate);
-              }
-            }}
-            className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
-          />
-        </label>
-        <label className="text-xs text-gray-500">
-          ประเภทสมุดรายวัน
-          <select
-            value={journalType}
-            onChange={(e) => setJournalType(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
-          >
-            {JOURNAL_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs text-gray-500">
-          คำอธิบายรายการ
-          <input
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="เช่น ยอดยกมา ณ 1 ม.ค. 2569"
-            list="je-desc-suggestions"
-            className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
-          />
-        </label>
-      </div>
+              }}
+              className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
+            />
+          </label>
+          <label className="text-xs text-gray-500">ประเภทสมุดรายวัน
+            <input value="สมุดรายวันจ่ายเงิน" readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
+          </label>
+          <label className="text-xs text-gray-500">เลขที่ใบสำคัญจ่าย
+            <input value={initial?.linkedPayment?.entryNo ?? "ระบบจะรันเลข PY เมื่อบันทึก"} readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
+          </label>
+        </div>
+      ) : (
+        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <label className="text-xs text-gray-500">
+            {journalType === "PURCHASE" ? "วันที่ตั้งหนี้ (PV)" : "วันที่"}
+            <AccountingDateInput
+              value={date}
+              onChange={(nextDate) => {
+                setDate(nextDate);
+                if (!paymentDateTouched) {
+                  setPaymentDate(nextDate);
+                  setWhtPayDate(nextDate);
+                }
+              }}
+              className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
+            />
+          </label>
+          <label className="text-xs text-gray-500">
+            ประเภทสมุดรายวัน
+            <select
+              value={journalType}
+              onChange={(e) => setJournalType(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
+            >
+              {JOURNAL_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs text-gray-500">
+            คำอธิบายรายการ
+            <input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="เช่น ยอดยกมา ณ 1 ม.ค. 2569"
+              list="je-desc-suggestions"
+              className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
+            />
+          </label>
+        </div>
+      )}
 
       {activeSheet === "ACCOUNTING" && <div role="tabpanel">
         <div className="mb-3">
@@ -694,29 +716,6 @@ export default function JournalEntryForm({
 
       {activeSheet === "PAYMENT" && (
         <div role="tabpanel" className="space-y-4">
-          <div>
-            <h2 className="font-semibold text-gray-900">การชำระ</h2>
-            <p className="mt-1 text-xs text-gray-500">กำหนดวันที่จ่ายและลงบัญชีสมุดรายวันจ่ายเงินสำหรับตัดหนี้ โดยระบบรันเลข PY ต่อจากรายการที่มี</p>
-          </div>
-          <div className="grid gap-3 rounded-xl border border-gray-200 bg-gray-50/60 p-4 sm:grid-cols-3">
-            <label className="text-xs text-gray-600">วันที่จ่ายชำระ (PY)
-              <AccountingDateInput
-                value={paymentDate}
-                onChange={(nextDate) => {
-                  setPaymentDate(nextDate);
-                  setPaymentDateTouched(true);
-                  setWhtPayDate(nextDate);
-                }}
-                className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900"
-              />
-            </label>
-            <label className="text-xs text-gray-600">ประเภทสมุดรายวัน
-              <input value="สมุดรายวันจ่ายเงิน" readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
-            </label>
-            <label className="text-xs text-gray-600">เลขที่ใบสำคัญจ่าย
-              <input value={initial?.linkedPayment?.entryNo ?? "ระบบจะรันเลข PY เมื่อบันทึก"} readOnly className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-700" />
-            </label>
-          </div>
           {paymentDraftLines.length >= 0 ? (
             <div className="overflow-x-auto rounded-xl border border-gray-200">
               <table className="w-full min-w-[72rem] text-sm">
