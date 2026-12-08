@@ -185,6 +185,10 @@ export default function JournalEntryForm({
     () => lines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter((item) => Boolean(item.account?.vatRole)),
     [accountById, lines],
   );
+  const paymentTaxLines = useMemo(
+    () => paymentDraftLines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter((item) => Boolean(item.account?.vatRole)),
+    [accountById, paymentDraftLines],
+  );
   const vatLines = taxLines.filter(({ account }) => account?.vatRole === "INPUT" || account?.vatRole === "OUTPUT");
   const paymentLines = useMemo(
     () => lines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter(({ line, account }) => {
@@ -213,7 +217,9 @@ export default function JournalEntryForm({
     return account && !account.vatRole && account.code !== "2110" && debitSide > 0 ? sum + debitSide : sum;
   }, 0), [accountById, lines]);
   const missingTaxDocNo = includeTaxReport && taxLines.some(({ line, account }) => (account?.vatRole === "INPUT" || account?.vatRole === "OUTPUT") && !line.docNo.trim());
-  const whtPayableAmount = useMemo(() => taxLines.reduce((sum, { line, account }) => account?.vatRole === "WHT" && account.type === "LIABILITY" ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [taxLines]);
+  const primaryWhtPayableAmount = useMemo(() => taxLines.reduce((sum, { line, account }) => account?.vatRole === "WHT" && account.type === "LIABILITY" ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [taxLines]);
+  const paymentWhtPayableAmount = useMemo(() => paymentTaxLines.reduce((sum, { line, account }) => account?.vatRole === "WHT" && account.type === "LIABILITY" ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [paymentTaxLines]);
+  const whtPayableAmount = paymentWhtPayableAmount > 0 ? paymentWhtPayableAmount : primaryWhtPayableAmount;
   const derivedWhtBaseAmount = useMemo(() => lines.reduce((sum, line) => {
     const account = accountById.get(line.accountId);
     const debitSide = satang(line.debit) - satang(line.credit);
@@ -225,7 +231,9 @@ export default function JournalEntryForm({
   const requiredWhtAccountCode = whtFormType === "PND53" ? "27124" : "2130";
   const createsCurrentWht = Boolean(currentPurchasePayable && whtFormType && expectedWhtAmount > 0);
   const effectiveWhtPayableAmount = hasWhtPayable ? whtPayableAmount : createsCurrentWht ? expectedWhtAmount : 0;
-  const whtAccountMatches = !whtFormType || taxLines.some(({ line, account }) => account?.code === requiredWhtAccountCode && satang(line.credit) - satang(line.debit) > 0) || Boolean(currentPurchasePayable && accounts.some((account) => account.code === requiredWhtAccountCode));
+  const whtAccountMatches = !whtFormType
+    || [...taxLines, ...paymentTaxLines].some(({ line, account }) => account?.code === requiredWhtAccountCode && satang(line.credit) - satang(line.debit) > 0)
+    || Boolean(currentPurchasePayable && accounts.some((account) => account.code === requiredWhtAccountCode));
   const whtReviewReady = !whtFormType
     ? !hasWhtPayable
     : Boolean(whtPayDate && whtIncomeType.trim()) && Number(whtRatePercent) > 0 && effectiveWhtPayableAmount > 0 && expectedWhtAmount === effectiveWhtPayableAmount && whtAccountMatches;
@@ -233,6 +241,11 @@ export default function JournalEntryForm({
   const requiresPurchasePair = journalType === "PURCHASE" && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
   const purchasePairReady = !requiresPurchasePair || Boolean(currentPurchasePayable && settlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) || satang(line.credit))).length >= 2);
   const canSave = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && whtReviewReady && !missingTaxDocNo && purchasePairReady;
+
+  useEffect(() => {
+    // เมื่อแท็บ 3 มีบัญชีภาษีหัก ณ ที่จ่าย ต้องแสดงแท็บ 4 เพื่อบังคับตรวจรายละเอียด ภ.ง.ด. ชุดเดียวกัน
+    if (paymentWhtPayableAmount > 0) setShowWhtTab(true);
+  }, [paymentWhtPayableAmount]);
 
   useEffect(() => {
     if (activeSheet !== "PAYMENT" && activeSheet !== "WHT") return;
@@ -283,6 +296,7 @@ export default function JournalEntryForm({
   function updatePaymentLine(i: number, patch: Partial<Line>) {
     setPaymentDraftLines((prev) => prev.map((line, index) => index === i ? { ...line, ...patch } : line));
     if (patch.accountId && i === 1) setSettlementPaymentAccountId(patch.accountId);
+    if (patch.accountId && accountById.get(patch.accountId)?.vatRole === "WHT") setShowWhtTab(true);
   }
 
   function selectPurchaseForPayment(id: string) {
@@ -742,7 +756,7 @@ export default function JournalEntryForm({
         <div role="tabpanel" className="space-y-4">
           <div>
             <h2 className="font-semibold text-gray-900">ภาษีหัก ณ ที่จ่ายของการชำระ</h2>
-            <p className="mt-1 text-xs text-gray-500">เมื่อเลือกแบบ ภ.ง.ด. ระบบจะเครดิตบัญชีภาษีหัก ณ ที่จ่ายและลดยอดเครดิตเงินสด/ธนาคารใน PY ให้อัตโนมัติ</p>
+            <p className="mt-1 text-xs text-gray-500">ข้อมูลชุดนี้เชื่อมกับรายการชำระในแท็บ 3 และใช้ชุดเดียวกับรายงาน ภ.ง.ด. เมื่อผ่านรายการ</p>
           </div>
           {!currentPurchasePayable && !selectedPurchase && !hasWhtPayable ? (
             <div className="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center">
