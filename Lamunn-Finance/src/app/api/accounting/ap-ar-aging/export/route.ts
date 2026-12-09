@@ -4,6 +4,7 @@ import { requireSectionApi } from "@/lib/permissions";
 import { agingKindFilters, agingReportFilters, loadAgingReport, type AgingKind } from "@/lib/accounting/apArAgingReport";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { toBaht } from "@/lib/accounting/money";
+import { summarizeAgingRows } from "@/lib/accounting/apArAging";
 
 export const dynamic = "force-dynamic";
 
@@ -18,34 +19,36 @@ export async function GET(req: NextRequest) {
 
   for (const kind of kinds) {
   const rows = await loadAgingReport(agingKindFilters(filters, kind));
+  const summaries = summarizeAgingRows(rows);
   const isAr = kind === "ar";
   const sheet = workbook.addWorksheet(isAr ? "ลูกหนี้ AR Aging" : "เจ้าหนี้ AP Aging");
 
   sheet.addRow([isAr ? "รายงานลูกหนี้ (AR Aging)" : "รายงานเจ้าหนี้ (AP Aging)"]);
-  sheet.mergeCells("A1:D1");
+  sheet.mergeCells("A1:E1");
   sheet.getCell("A1").font = { bold: true, size: 16 };
   sheet.getCell("A1").alignment = { horizontal: "center" };
   sheet.addRow([]);
-  sheet.addRow([isAr ? "ชื่อลูกหนี้" : "ชื่อเจ้าหนี้", "วันที่เกิดรายการ", isAr ? "วันที่รับชำระ" : "วันที่จ่ายชำระ", "ยอดคงเหลือ (บาท)"]);
+  sheet.addRow([isAr ? "ชื่อลูกหนี้" : "ชื่อเจ้าหนี้", "จำนวนรายการ", "วันที่รายการแรก", isAr ? "วันที่รับชำระล่าสุด" : "วันที่จ่ายชำระล่าสุด", "ยอดคงเหลือ (บาท)"]);
   const header = sheet.getRow(3);
   header.font = { bold: true, color: { argb: "FFFFFFFF" } };
   header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: isAr ? "FF2459A9" : "FFA86408" } };
 
-  for (const row of rows) {
+  for (const row of summaries) {
     sheet.addRow([
       row.partnerName,
-      formatAccountingDate(row.transactionDate),
-      row.settlementDate ? formatAccountingDate(row.settlementDate) : "",
+      row.transactionCount,
+      formatAccountingDate(row.firstTransactionDate),
+      row.latestSettlementDate ? formatAccountingDate(row.latestSettlementDate) : "",
       toBaht(row.balanceSatang),
     ]);
   }
-  const totalRow = sheet.addRow(["รวมยอดคงเหลือ", "", "", toBaht(rows.reduce((sum, row) => sum + row.balanceSatang, 0))]);
+  const totalRow = sheet.addRow(["รวมยอดคงเหลือ", "", "", "", toBaht(rows.reduce((sum, row) => sum + row.balanceSatang, 0))]);
   totalRow.font = { bold: true };
-  sheet.mergeCells(totalRow.number, 1, totalRow.number, 3);
+  sheet.mergeCells(totalRow.number, 1, totalRow.number, 4);
   totalRow.getCell(1).alignment = { horizontal: "right" };
 
-  sheet.columns = [{ width: 48 }, { width: 18 }, { width: 18 }, { width: 22 }];
-  sheet.getColumn(4).numFmt = "#,##0.00";
+  sheet.columns = [{ width: 48 }, { width: 14 }, { width: 18 }, { width: 20 }, { width: 22 }];
+  sheet.getColumn(5).numFmt = "#,##0.00";
   sheet.views = [{ state: "frozen", ySplit: 3 }];
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber < 3) return;

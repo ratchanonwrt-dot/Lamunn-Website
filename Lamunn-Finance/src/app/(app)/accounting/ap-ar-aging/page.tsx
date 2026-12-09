@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FileSpreadsheet, Printer } from "lucide-react";
 import { requireSectionPage } from "@/lib/permissions";
 import AgingFilterBar from "@/components/accounting/AgingFilterBar";
-import type { AgingRow } from "@/lib/accounting/apArAging";
+import { summarizeAgingRows, type AgingRow } from "@/lib/accounting/apArAging";
 import { agingKindFilters, agingReportFilters, agingReportQuery, loadAgingReport, type AgingSearchParams, type AgingTab } from "@/lib/accounting/apArAgingReport";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang } from "@/lib/accounting/money";
@@ -94,39 +94,42 @@ function AgingTable({
   kind: "ar" | "ap";
 }) {
   const total = rows.reduce((sum, row) => sum + row.balanceSatang, 0);
+  const summaries = summarizeAgingRows(rows);
   const headerClass = tone === "blue" ? "bg-blue-50 text-blue-900" : "bg-amber-50 text-amber-900";
 
   return (
     <section className="overflow-hidden rounded-xl border border-gray-200 bg-white">
       <div className={`flex items-center justify-between px-4 py-3 ${headerClass}`}>
         <h2 className="font-bold">{title}</h2>
-        <span className="text-sm font-medium">{rows.length.toLocaleString("th-TH")} รายการ</span>
+        <span className="text-sm font-medium">{summaries.length.toLocaleString("th-TH")} ราย · {rows.length.toLocaleString("th-TH")} รายการ</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[48rem] text-sm">
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50 text-xs text-gray-500">
               <th className="px-4 py-2.5 text-left font-medium">{partyLabel}</th>
-              <th className="px-3 py-2.5 text-left font-medium">วันที่เกิดรายการ</th>
-              <th className="px-3 py-2.5 text-left font-medium">{settlementLabel}</th>
+              <th className="px-3 py-2.5 text-center font-medium">จำนวนรายการ</th>
+              <th className="px-3 py-2.5 text-left font-medium">วันที่รายการแรก</th>
+              <th className="px-3 py-2.5 text-left font-medium">{settlementLabel}ล่าสุด</th>
               <th className="px-4 py-2.5 text-right font-medium">ยอดคงเหลือ</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-10 text-center text-gray-400">ไม่พบรายการตามเงื่อนไขที่เลือก</td>
+                <td colSpan={5} className="px-4 py-10 text-center text-gray-400">ไม่พบรายการตามเงื่อนไขที่เลือก</td>
               </tr>
             ) : (
-              rows.map((row) => (
-                <tr key={row.id} className="border-b border-gray-100 hover:bg-gray-50/60">
+              summaries.map((row) => (
+                <tr key={row.partnerId} className="border-b border-gray-100 hover:bg-gray-50/60">
                   <td className="px-4 py-2.5 font-medium">
                     <Link href={`/accounting/ap-ar-aging/${kind}/${row.partnerId}`} className="text-brand-700 hover:underline">
                       {row.partnerName}
                     </Link>
                   </td>
-                  <td className="px-3 py-2.5 text-gray-600">{formatAccountingDate(row.transactionDate)}</td>
-                  <td className="px-3 py-2.5 text-gray-600">{row.settlementDate ? formatAccountingDate(row.settlementDate) : "—"}</td>
+                  <td className="px-3 py-2.5 text-center text-gray-600">{row.transactionCount.toLocaleString("th-TH")}</td>
+                  <td className="px-3 py-2.5 text-gray-600">{formatAccountingDate(row.firstTransactionDate)}</td>
+                  <td className="px-3 py-2.5 text-gray-600">{row.latestSettlementDate ? formatAccountingDate(row.latestSettlementDate) : "—"}</td>
                   <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-gray-900">{fmtSatang(row.balanceSatang, { zeroDash: false })}</td>
                 </tr>
               ))
@@ -134,7 +137,7 @@ function AgingTable({
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-gray-800 bg-gray-50 font-bold">
-              <td colSpan={3} className="px-4 py-3 text-right">รวมยอดคงเหลือ</td>
+              <td colSpan={4} className="px-4 py-3 text-right">รวมยอดคงเหลือ</td>
               <td className="px-4 py-3 text-right tabular-nums">{fmtSatang(total, { zeroDash: false })}</td>
             </tr>
           </tfoot>

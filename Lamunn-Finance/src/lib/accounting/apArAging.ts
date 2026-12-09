@@ -17,6 +17,42 @@ export type AgingRow = {
   balanceSatang: number;
 };
 
+export type AgingSummaryRow = {
+  partnerId: string;
+  partnerName: string;
+  transactionCount: number;
+  firstTransactionDate: Date;
+  latestTransactionDate: Date;
+  latestSettlementDate: Date | null;
+  balanceSatang: number;
+};
+
+/** รวมรายการอายุหนี้ให้เหลือหนึ่งบรรทัดต่อคู่ค้า ส่วนรายละเอียดรายเอกสารยังเปิดดูได้จาก partnerId */
+export function summarizeAgingRows(rows: AgingRow[]): AgingSummaryRow[] {
+  const grouped = new Map<string, AgingSummaryRow>();
+  for (const row of rows) {
+    const current = grouped.get(row.partnerId);
+    if (!current) {
+      grouped.set(row.partnerId, {
+        partnerId: row.partnerId,
+        partnerName: row.partnerName,
+        transactionCount: 1,
+        firstTransactionDate: row.transactionDate,
+        latestTransactionDate: row.transactionDate,
+        latestSettlementDate: row.settlementDate,
+        balanceSatang: row.balanceSatang,
+      });
+      continue;
+    }
+    current.transactionCount += 1;
+    current.balanceSatang += row.balanceSatang;
+    if (row.transactionDate < current.firstTransactionDate) current.firstTransactionDate = row.transactionDate;
+    if (row.transactionDate > current.latestTransactionDate) current.latestTransactionDate = row.transactionDate;
+    if (row.settlementDate && (!current.latestSettlementDate || row.settlementDate > current.latestSettlementDate)) current.latestSettlementDate = row.settlementDate;
+  }
+  return [...grouped.values()].sort((a, b) => a.partnerName.localeCompare(b.partnerName, "th"));
+}
+
 type PendingSettlement = { date: Date; amountSatang: number };
 
 /**
