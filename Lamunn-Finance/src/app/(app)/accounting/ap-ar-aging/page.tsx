@@ -3,7 +3,7 @@ import { FileSpreadsheet, Printer } from "lucide-react";
 import { requireSectionPage } from "@/lib/permissions";
 import AgingFilterBar from "@/components/accounting/AgingFilterBar";
 import type { AgingRow } from "@/lib/accounting/apArAging";
-import { agingReportFilters, agingReportQuery, loadAgingReport, type AgingSearchParams } from "@/lib/accounting/apArAgingReport";
+import { agingKindFilters, agingReportFilters, agingReportQuery, loadAgingReport, type AgingSearchParams, type AgingTab } from "@/lib/accounting/apArAgingReport";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang } from "@/lib/accounting/money";
 
@@ -13,11 +13,14 @@ export default async function ApArAgingPage({ searchParams }: { searchParams: Ag
   await requireSectionPage("ACCOUNTING");
 
   const filters = agingReportFilters(searchParams);
-  const rows = await loadAgingReport(filters);
+  const [arRows, apRows] = await Promise.all([
+    filters.kind === "ap" ? Promise.resolve([]) : loadAgingReport(agingKindFilters(filters, "ar")),
+    filters.kind === "ar" ? Promise.resolve([]) : loadAgingReport(agingKindFilters(filters, "ap")),
+  ]);
   const activeTab = filters.kind;
   const query = agingReportQuery(filters);
 
-  function tabHref(tab: "ar" | "ap") {
+  function tabHref(tab: AgingTab) {
     const qs = new URLSearchParams();
     qs.set("tab", tab);
     if (searchParams.from) qs.set("from", searchParams.from);
@@ -46,6 +49,12 @@ export default async function ApArAgingPage({ searchParams }: { searchParams: Ag
 
       <div className="mb-4 flex gap-2 border-b border-gray-200">
         <Link
+          href={tabHref("all")}
+          className={`border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${activeTab === "all" ? "border-brand-600 text-brand-700" : "border-transparent text-gray-500 hover:text-gray-800"}`}
+        >
+          ทั้งหมด
+        </Link>
+        <Link
           href={tabHref("ar")}
           className={`border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${activeTab === "ar" ? "border-blue-600 text-blue-700" : "border-transparent text-gray-500 hover:text-gray-800"}`}
         >
@@ -61,14 +70,10 @@ export default async function ApArAgingPage({ searchParams }: { searchParams: Ag
 
       <AgingFilterBar from={filters.fromText} to={filters.toText} name={filters.name} amount={filters.amount} tab={activeTab} />
 
-      <AgingTable
-        title={activeTab === "ar" ? "ลูกหนี้ (AR)" : "เจ้าหนี้ (AP)"}
-        partyLabel={activeTab === "ar" ? "ชื่อลูกหนี้" : "ชื่อเจ้าหนี้"}
-        settlementLabel={activeTab === "ar" ? "วันที่รับชำระ" : "วันที่จ่ายชำระ"}
-        rows={rows}
-        tone={activeTab === "ar" ? "blue" : "amber"}
-        kind={activeTab}
-      />
+      <div className="space-y-5">
+        {activeTab !== "ap" && <AgingTable title="ลูกหนี้ (AR)" partyLabel="ชื่อลูกหนี้" settlementLabel="วันที่รับชำระ" rows={arRows} tone="blue" kind="ar" />}
+        {activeTab !== "ar" && <AgingTable title="เจ้าหนี้ (AP)" partyLabel="ชื่อเจ้าหนี้" settlementLabel="วันที่จ่ายชำระ" rows={apRows} tone="amber" kind="ap" />}
+      </div>
     </div>
   );
 }

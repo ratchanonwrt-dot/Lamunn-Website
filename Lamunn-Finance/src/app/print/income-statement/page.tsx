@@ -1,32 +1,22 @@
 import Link from "next/link";
 import { requireSectionPage } from "@/lib/permissions";
-import { monthRange } from "@/lib/dates";
 import { thaiMonthLabel } from "@/lib/format";
 import { getAllSettings } from "@/lib/settings";
 import PrintButton from "@/components/accounting/PrintButton";
 import IncomeStatementTable from "@/components/accounting/IncomeStatementTable";
 import { loadBalances, buildIncomeStatement } from "@/lib/accounting/reports";
 import { fiscalYearStart, shortThaiDate } from "@/lib/accounting/fiscal";
+import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
-function reportPeriod(searchParams: { year?: string; month?: string }) {
-  const now = new Date();
-  const year = Number(searchParams.year);
-  const month = Number(searchParams.month);
-  return {
-    year: Number.isInteger(year) && year >= 2000 && year <= 2200 ? year : now.getUTCFullYear(),
-    month: Number.isInteger(month) && month >= 1 && month <= 12 ? month : now.getUTCMonth() + 1,
-  };
-}
-
-export default async function IncomeStatementPrintPage({ searchParams }: { searchParams: { year?: string; month?: string } }) {
+export default async function IncomeStatementPrintPage({ searchParams }: { searchParams: ReportPeriodParams }) {
   await requireSectionPage("ACCOUNTING");
 
-  const { year, month } = reportPeriod(searchParams);
-  const { start, end } = monthRange(year, month - 1);
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
   const settings = await getAllSettings();
-  const fyStart = fiscalYearStart(end, Number(settings.fiscalYearStartMonth) || 1);
+  const fyStart = period.mode === "all" ? start : fiscalYearStart(end, Number(settings.fiscalYearStartMonth) || 1);
   const [monthBalances, ytdBalances] = await Promise.all([
     loadBalances({ from: start, to: end }),
     loadBalances({ from: fyStart, to: end }),
@@ -47,7 +37,7 @@ export default async function IncomeStatementPrintPage({ searchParams }: { searc
 
       <div className="mx-auto mb-4 flex max-w-[210mm] items-center justify-between gap-3 print:hidden">
         <Link
-          href={`/accounting/income-statement?year=${year}&month=${month}`}
+          href={`/accounting/income-statement?${reportPeriodQuery(period)}`}
           className="text-sm text-gray-500 hover:text-brand-700 hover:underline"
         >
           ← กลับไปงบกำไรขาดทุน
@@ -60,13 +50,13 @@ export default async function IncomeStatementPrintPage({ searchParams }: { searc
           <h1 className="text-xl font-bold">{settings.companyName || "ชื่อบริษัท"}</h1>
           <h2 className="mt-1 text-lg font-bold">งบกำไรขาดทุน</h2>
           <p className="mt-1 text-xs">
-            สำหรับงวดเดือน {thaiMonthLabel(year, month - 1)} และสะสมตั้งแต่ {shortThaiDate(fyStart)} ถึง {shortThaiDate(end)}
+            {period.mode === "month" ? `สำหรับงวดเดือน ${thaiMonthLabel(year, month - 1)} และสะสมตั้งแต่ ${shortThaiDate(fyStart)} ถึง ${shortThaiDate(end)}` : period.mode === "all" ? "ข้อมูลที่ผ่านรายการทั้งหมด" : `${period.label} และยอดสะสมถึง ${shortThaiDate(end)}`}
           </p>
           <p className="mt-0.5 text-[10px] text-gray-500">หน่วย: บาท</p>
         </header>
 
         <div className="overflow-visible">
-          <IncomeStatementTable current={current} cumulative={cumulative} currentLabel={thaiMonthLabel(year, month - 1)} />
+          <IncomeStatementTable current={current} cumulative={cumulative} currentLabel={period.mode === "month" ? thaiMonthLabel(year, month - 1) : period.mode === "all" ? "ทั้งหมด" : "ช่วงที่เลือก"} />
         </div>
       </main>
     </div>

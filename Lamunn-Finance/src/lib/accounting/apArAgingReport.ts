@@ -4,10 +4,11 @@ import { formatPartnerDisplayName } from "./partnerDisplay";
 import { signedInputToSatang, toSatang } from "./money";
 
 export type AgingKind = "ar" | "ap";
+export type AgingTab = AgingKind | "all";
 export type AgingSearchParams = { tab?: string; from?: string; to?: string; name?: string; amount?: string };
 
 export type AgingReportFilters = {
-  kind: AgingKind;
+  kind: AgingTab;
   from: Date | null;
   to: Date | null;
   fromText: string;
@@ -26,7 +27,7 @@ function parseDate(value: string | undefined, endOfDay = false): Date | null {
 export function agingReportFilters(params: AgingSearchParams): AgingReportFilters {
   const amount = params.amount?.trim() ?? "";
   return {
-    kind: params.tab === "ap" ? "ap" : "ar",
+    kind: params.tab === "ap" ? "ap" : params.tab === "all" ? "all" : "ar",
     from: parseDate(params.from),
     to: parseDate(params.to, true),
     fromText: params.from ?? "",
@@ -46,7 +47,7 @@ export function agingReportQuery(filters: AgingReportFilters): string {
   return query.toString();
 }
 
-export async function loadAgingReport(filters: AgingReportFilters): Promise<AgingRow[]> {
+export async function loadAgingReport(filters: AgingReportFilters & { kind: AgingKind }): Promise<AgingRow[]> {
   const code = filters.kind === "ar" ? "11310" : "2110";
   const account = await prisma.accAccount.findUnique({ where: { code }, select: { id: true } });
   if (!account) return [];
@@ -98,4 +99,8 @@ export async function loadAgingReport(filters: AgingReportFilters): Promise<Agin
     if (filters.amountSatang !== null && row.balanceSatang !== filters.amountSatang) return false;
     return true;
   });
+}
+
+export function agingKindFilters(filters: AgingReportFilters, kind: AgingKind) {
+  return { ...filters, kind };
 }

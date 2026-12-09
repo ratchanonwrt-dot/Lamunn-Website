@@ -16,7 +16,7 @@ export default function AgingFilterBar({
   to: string;
   name: string;
   amount: string;
-  tab: "ar" | "ap";
+  tab: "all" | "ar" | "ap";
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();

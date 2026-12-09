@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { requireSectionApi } from "@/lib/permissions";
-import { agingReportFilters, loadAgingReport } from "@/lib/accounting/apArAgingReport";
+import { agingKindFilters, agingReportFilters, loadAgingReport, type AgingKind } from "@/lib/accounting/apArAgingReport";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { toBaht } from "@/lib/accounting/money";
 
@@ -12,10 +12,13 @@ export async function GET(req: NextRequest) {
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const filters = agingReportFilters(Object.fromEntries(req.nextUrl.searchParams.entries()));
-  const rows = await loadAgingReport(filters);
-  const isAr = filters.kind === "ar";
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Lamunn Finance";
+  const kinds: AgingKind[] = filters.kind === "all" ? ["ar", "ap"] : [filters.kind];
+
+  for (const kind of kinds) {
+  const rows = await loadAgingReport(agingKindFilters(filters, kind));
+  const isAr = kind === "ar";
   const sheet = workbook.addWorksheet(isAr ? "ลูกหนี้ AR Aging" : "เจ้าหนี้ AP Aging");
 
   sheet.addRow([isAr ? "รายงานลูกหนี้ (AR Aging)" : "รายงานเจ้าหนี้ (AP Aging)"]);
@@ -55,6 +58,7 @@ export async function GET(req: NextRequest) {
       };
     });
   });
+  }
 
   const buffer = await workbook.xlsx.writeBuffer();
   const filename = `ap-ar-aging-${filters.kind}.xlsx`;

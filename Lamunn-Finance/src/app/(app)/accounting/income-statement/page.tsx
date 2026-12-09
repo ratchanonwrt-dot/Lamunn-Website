@@ -1,26 +1,24 @@
 import Link from "next/link";
 import { requireSectionPage } from "@/lib/permissions";
-import { monthRange } from "@/lib/dates";
 import { thaiMonthLabel } from "@/lib/format";
 import { getAllSettings } from "@/lib/settings";
-import MonthFilterBar from "@/components/MonthFilterBar";
+import ReportPeriodFilter from "@/components/accounting/ReportPeriodFilter";
 import StatementShell from "@/components/accounting/StatementShell";
 import IncomeStatementTable from "@/components/accounting/IncomeStatementTable";
 import { loadBalances, buildIncomeStatement } from "@/lib/accounting/reports";
 import { fiscalYearStart, shortThaiDate } from "@/lib/accounting/fiscal";
+import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
-export default async function IncomeStatementPage({ searchParams }: { searchParams: { year?: string; month?: string } }) {
+export default async function IncomeStatementPage({ searchParams }: { searchParams: ReportPeriodParams }) {
   await requireSectionPage("ACCOUNTING");
 
-  const now = new Date();
-  const year = Number(searchParams.year) || now.getUTCFullYear();
-  const month = Number(searchParams.month) || now.getUTCMonth() + 1;
-  const { start, end } = monthRange(year, month - 1);
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
 
   const settings = await getAllSettings();
-  const fyStart = fiscalYearStart(end, Number(settings.fiscalYearStartMonth) || 1);
+  const fyStart = period.mode === "all" ? start : fiscalYearStart(end, Number(settings.fiscalYearStartMonth) || 1);
 
   // สองคอลัมน์ใช้ฐานข้อมูลชุดเดียวกัน แต่แยกช่วงเดือนและยอดสะสมเพื่อให้ตรวจย้อนกลับได้ตรงกัน
   const [monthBalances, ytdBalances] = await Promise.all([
@@ -39,7 +37,7 @@ export default async function IncomeStatementPage({ searchParams }: { searchPara
         รายได้หักต้นทุนและค่าใช้จ่ายของงวด — เทียบเดือนที่เลือกกับยอดสะสมตั้งแต่ต้นรอบบัญชีในตารางเดียว
       </p>
 
-      <MonthFilterBar basePath="/accounting/income-statement" year={year} month={month} />
+      <ReportPeriodFilter basePath="/accounting/income-statement" {...period} from={period.fromText} to={period.toText} />
 
       {!hasData ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center">
@@ -53,10 +51,10 @@ export default async function IncomeStatementPage({ searchParams }: { searchPara
         <StatementShell
           companyName={settings.companyName}
           title="งบกำไรขาดทุน"
-          subtitle={`สำหรับงวดเดือน ${thaiMonthLabel(year, month - 1)} และสะสมตั้งแต่ ${shortThaiDate(fyStart)} ถึง ${shortThaiDate(end)}`}
-          printHref={`/print/income-statement?year=${year}&month=${month}`}
+          subtitle={period.mode === "month" ? `สำหรับงวดเดือน ${thaiMonthLabel(year, month - 1)} และสะสมตั้งแต่ ${shortThaiDate(fyStart)} ถึง ${shortThaiDate(end)}` : period.mode === "all" ? "ข้อมูลที่ผ่านรายการทั้งหมด" : `${period.label} และยอดสะสมถึง ${shortThaiDate(end)}`}
+          printHref={`/print/income-statement?${reportPeriodQuery(period)}`}
         >
-          <IncomeStatementTable current={pl} cumulative={ytd} currentLabel={thaiMonthLabel(year, month - 1)} />
+          <IncomeStatementTable current={pl} cumulative={ytd} currentLabel={period.mode === "month" ? thaiMonthLabel(year, month - 1) : period.mode === "all" ? "ทั้งหมด" : "ช่วงที่เลือก"} />
         </StatementShell>
       )}
     </div>

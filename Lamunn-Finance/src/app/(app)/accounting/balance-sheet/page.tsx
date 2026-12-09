@@ -1,22 +1,20 @@
 import Link from "next/link";
 import { requireSectionPage } from "@/lib/permissions";
-import { monthRange } from "@/lib/dates";
 import { getAllSettings } from "@/lib/settings";
-import MonthFilterBar from "@/components/MonthFilterBar";
+import ReportPeriodFilter from "@/components/accounting/ReportPeriodFilter";
 import StatementShell from "@/components/accounting/StatementShell";
 import { loadBalances, buildBalanceSheet, type StatementSection } from "@/lib/accounting/reports";
 import { fmtSatang } from "@/lib/accounting/money";
 import { shortThaiDate } from "@/lib/accounting/fiscal";
+import { resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
-export default async function BalanceSheetPage({ searchParams }: { searchParams: { year?: string; month?: string } }) {
+export default async function BalanceSheetPage({ searchParams }: { searchParams: ReportPeriodParams }) {
   await requireSectionPage("ACCOUNTING");
 
-  const now = new Date();
-  const year = Number(searchParams.year) || now.getUTCFullYear();
-  const month = Number(searchParams.month) || now.getUTCMonth() + 1;
-  const { end } = monthRange(year, month - 1);
+  const period = resolveReportPeriod(searchParams);
+  const { end } = period;
 
   const settings = await getAllSettings();
   // ไม่ส่ง from มา = ยอดสะสมตั้งแต่เปิดกิจการจนถึงสิ้นเดือนที่เลือก (งบดุลเป็นงบ ณ วันใดวันหนึ่งเสมอ)
@@ -29,10 +27,10 @@ export default async function BalanceSheetPage({ searchParams }: { searchParams:
     <div>
       <h1 className="mb-1 text-xl font-bold text-gray-900">งบแสดงฐานะการเงิน (งบดุล)</h1>
       <p className="mb-4 text-sm text-gray-500">
-        สินทรัพย์ หนี้สิน และส่วนของผู้ถือหุ้น ณ วันสิ้นเดือนที่เลือก — ยอดสะสมตั้งแต่เปิดกิจการ
+        สินทรัพย์ หนี้สิน และส่วนของผู้ถือหุ้น ณ วันที่เลือก — ยอดสะสมตั้งแต่เปิดกิจการ
       </p>
 
-      <MonthFilterBar basePath="/accounting/balance-sheet" year={year} month={month} />
+      <ReportPeriodFilter basePath="/accounting/balance-sheet" {...period} from={period.fromText} to={period.toText} />
 
       {!hasData ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center">
@@ -59,7 +57,7 @@ export default async function BalanceSheetPage({ searchParams }: { searchParams:
           <StatementShell
             companyName={settings.companyName}
             title="งบแสดงฐานะการเงิน"
-            subtitle={`ณ วันที่ ${shortThaiDate(end)}`}
+            subtitle={period.mode === "all" ? "ข้อมูลทั้งหมด — ยอดสะสมถึงรายการล่าสุด" : `ณ วันที่ ${shortThaiDate(end)}`}
           >
             <div className="grid gap-8 md:grid-cols-2">
               {/* ฝั่งสินทรัพย์ */}

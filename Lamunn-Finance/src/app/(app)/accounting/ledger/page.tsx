@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@lamunn/db-finance";
 import { requireSectionPage } from "@/lib/permissions";
-import { monthRange } from "@/lib/dates";
-import { thaiMonthLabel } from "@/lib/format";
 import { getAllSettings } from "@/lib/settings";
 import StatementShell from "@/components/accounting/StatementShell";
 import LedgerFilterBar from "@/components/accounting/LedgerFilterBar";
@@ -12,6 +10,8 @@ import { formatPartnerDisplayName } from "@/lib/accounting/partnerDisplay";
 import { naturalAmount } from "@/lib/accounting/reports";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import type { AccountType } from "@lamunn/db-finance";
+import ReportPeriodFilter from "@/components/accounting/ReportPeriodFilter";
+import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
@@ -36,14 +36,12 @@ const JOURNAL_LABELS: Record<string, string> = {
 export default async function LedgerPage({
   searchParams,
 }: {
-  searchParams: { accountId?: string; year?: string; month?: string };
+  searchParams: ReportPeriodParams & { accountId?: string };
 }) {
   await requireSectionPage("ACCOUNTING");
 
-  const now = new Date();
-  const year = Number(searchParams.year) || now.getUTCFullYear();
-  const month = Number(searchParams.month) || now.getUTCMonth() + 1;
-  const { start, end } = monthRange(year, month - 1);
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
 
   const [settings, accounts] = await Promise.all([
     getAllSettings(),
@@ -60,7 +58,8 @@ export default async function LedgerPage({
         ไล่ดูรายการทั้งหมดของบัญชีทีละบัญชี พร้อมยอดยกมาและยอดสะสมทีละบรรทัด — กดเลขที่ใบสำคัญเพื่อดูรายการเต็ม
       </p>
 
-      <LedgerFilterBar accounts={accounts} accountId={accountId} year={year} month={month} />
+      <ReportPeriodFilter basePath="/accounting/ledger" {...period} from={period.fromText} to={period.toText} extras={accountId ? { accountId } : {}} />
+      <LedgerFilterBar accounts={accounts} accountId={accountId} year={year} month={month} mode={period.mode} from={period.fromText} to={period.toText} />
 
       {account && (
         <p className="mb-4 text-sm text-gray-600">
@@ -71,9 +70,9 @@ export default async function LedgerPage({
       )}
 
       {!account ? (
-        <AccountIndex accounts={accounts} year={year} month={month} start={start} end={end} />
+        <AccountIndex accounts={accounts} start={start} end={end} periodLabel={period.label} query={reportPeriodQuery(period)} />
       ) : (
-        <LedgerDetail account={account} start={start} end={end} year={year} month={month} companyName={settings.companyName} />
+        <LedgerDetail account={account} start={start} end={end} year={year} month={month} companyName={settings.companyName} periodLabel={period.label} />
       )}
     </div>
   );
@@ -82,16 +81,16 @@ export default async function LedgerPage({
 /** ยังไม่ได้เลือกบัญชี — แสดงบัญชีที่มีความเคลื่อนไหวในเดือนนี้ให้กดเข้าไปดูได้เลย */
 async function AccountIndex({
   accounts,
-  year,
-  month,
   start,
   end,
+  periodLabel,
+  query,
 }: {
   accounts: { id: string; code: string; nameTh: string; type: AccountType }[];
-  year: number;
-  month: number;
   start: Date;
   end: Date;
+  periodLabel: string;
+  query: string;
 }) {
   const moved = await prisma.accJournalLine.groupBy({
     by: ["accountId"],
@@ -103,7 +102,7 @@ async function AccountIndex({
   if (moved.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center text-sm text-gray-500">
-        เดือน {thaiMonthLabel(year, month - 1)} ยังไม่มีรายการที่ผ่านรายการแล้ว — เลือกบัญชีด้านบนเพื่อดูยอดยกมาย้อนหลังได้
+        {periodLabel} ยังไม่มีรายการที่ผ่านรายการแล้ว — เลือกบัญชีด้านบนเพื่อดูยอดยกมาย้อนหลังได้
       </div>
     );
   }
@@ -132,7 +131,7 @@ async function AccountIndex({
               <td className="py-2 pl-4 pr-3 font-mono text-xs text-gray-500">{r.account!.code}</td>
               <td className="py-2 px-3">
                 <Link
-                  href={`/accounting/ledger?accountId=${r.account!.id}&year=${year}&month=${month}`}
+                  href={`/accounting/ledger?${query}&accountId=${r.account!.id}`}
                   className="text-gray-800 hover:text-brand-700 hover:underline"
                 >
                   {r.account!.nameTh}
@@ -157,6 +156,7 @@ async function LedgerDetail({
   year,
   month,
   companyName,
+  periodLabel,
 }: {
   account: { id: string; code: string; nameTh: string; type: AccountType };
   start: Date;
@@ -164,6 +164,7 @@ async function LedgerDetail({
   year: number;
   month: number;
   companyName: string;
+  periodLabel: string;
 }) {
   // สองคิวรีนี้วิ่งบน index [accountId, status, date] ที่ทำไว้ตอนแก้ความเร็ว
   // (วัดแล้วที่ 50,000 บรรทัด: ~90 ms — ดู scripts/loadtest-accounting.ts)
@@ -209,20 +210,20 @@ async function LedgerDetail({
     <>
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Card label="ยอดยกมา" value={fmtSatang(natural(opening), { zeroDash: false })} />
-        <Card label={`ความเคลื่อนไหวในเดือนนี้ (${rows.length} รายการ)`} value={fmtSatang(totalDebit - totalCredit === 0 ? 0 : natural(totalDebit - totalCredit), { zeroDash: false })} />
+        <Card label={`ความเคลื่อนไหวในช่วงที่เลือก (${rows.length} รายการ)`} value={fmtSatang(totalDebit - totalCredit === 0 ? 0 : natural(totalDebit - totalCredit), { zeroDash: false })} />
         <Card label={`ยอดยกไป (ด้าน${sideLabel})`} value={fmtSatang(natural(closing), { zeroDash: false })} strong />
       </div>
 
       {rows.length === 0 ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center text-sm text-gray-500">
-          บัญชี {account.code} {account.nameTh} ไม่มีรายการในเดือน {thaiMonthLabel(year, month - 1)}
+          บัญชี {account.code} {account.nameTh} ไม่มีรายการใน{periodLabel}
           {opening !== 0 && <> — แต่มียอดยกมา {fmtSatang(natural(opening), { zeroDash: false })} บาท</>}
         </div>
       ) : (
         <StatementShell
           companyName={companyName}
           title={`บัญชีแยกประเภท — ${account.code} ${account.nameTh}`}
-          subtitle={`สำหรับเดือน ${thaiMonthLabel(year, month - 1)}`}
+          subtitle={periodLabel}
         >
           <table className="w-full min-w-[54rem] text-sm">
             <thead>
@@ -269,7 +270,7 @@ async function LedgerDetail({
             <tfoot>
               <tr className="border-t-2 border-gray-800 font-bold tabular-nums">
                 <td colSpan={3} className="py-2 pr-3">
-                  รวมความเคลื่อนไหวในเดือนนี้
+                  รวมความเคลื่อนไหวในช่วงที่เลือก
                 </td>
                 <td className="py-2 px-3 text-right">{fmtSatang(totalDebit, { zeroDash: false })}</td>
                 <td className="py-2 px-3 text-right">{fmtSatang(totalCredit, { zeroDash: false })}</td>

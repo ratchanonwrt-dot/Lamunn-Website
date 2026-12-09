@@ -1,23 +1,21 @@
 import Link from "next/link";
 import { requireSectionPage } from "@/lib/permissions";
-import { monthRange } from "@/lib/dates";
 import { thaiMonthLabel } from "@/lib/format";
 import { getAllSettings } from "@/lib/settings";
-import MonthFilterBar from "@/components/MonthFilterBar";
+import ReportPeriodFilter from "@/components/accounting/ReportPeriodFilter";
 import StatementShell from "@/components/accounting/StatementShell";
 import { loadBalances, buildTrialBalance } from "@/lib/accounting/reports";
 import { fmtSatang } from "@/lib/accounting/money";
 import { shortThaiDate } from "@/lib/accounting/fiscal";
+import { resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
-export default async function TrialBalancePage({ searchParams }: { searchParams: { year?: string; month?: string } }) {
+export default async function TrialBalancePage({ searchParams }: { searchParams: ReportPeriodParams }) {
   await requireSectionPage("ACCOUNTING");
 
-  const now = new Date();
-  const year = Number(searchParams.year) || now.getUTCFullYear();
-  const month = Number(searchParams.month) || now.getUTCMonth() + 1;
-  const { start, end } = monthRange(year, month - 1);
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
 
   const settings = await getAllSettings();
   const balances = await loadBalances({ from: start, to: end });
@@ -30,7 +28,7 @@ export default async function TrialBalancePage({ searchParams }: { searchParams:
         รวมยอดทุกบัญชีในงวด เพื่อตรวจว่าเดบิตเท่ากับเครดิตก่อนปิดงบ — นับเฉพาะใบสำคัญที่ผ่านรายการแล้ว
       </p>
 
-      <MonthFilterBar basePath="/accounting/trial-balance" year={year} month={month} />
+      <ReportPeriodFilter basePath="/accounting/trial-balance" {...period} from={period.fromText} to={period.toText} />
 
       {tb.rows.length === 0 ? (
         <EmptyState />
@@ -54,7 +52,7 @@ export default async function TrialBalancePage({ searchParams }: { searchParams:
           <StatementShell
             companyName={settings.companyName}
             title="งบทดลอง"
-            subtitle={`สำหรับงวดเดือน ${thaiMonthLabel(year, month - 1)} (${shortThaiDate(start)} – ${shortThaiDate(end)})`}
+            subtitle={period.mode === "month" ? `สำหรับงวดเดือน ${thaiMonthLabel(year, month - 1)} (${shortThaiDate(start)} – ${shortThaiDate(end)})` : period.label}
           >
             <table className="w-full min-w-[52rem] text-sm">
               <thead>

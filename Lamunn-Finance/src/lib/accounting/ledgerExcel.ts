@@ -108,7 +108,7 @@ const HEADERS = ["วันที่", "เลขที่ใบสำคัญ"
 
 export function buildLedgerWorkbook(
   accounts: LedgerExportAccount[],
-  { companyName, year, month }: { companyName: string; year: number; month: number }
+  { companyName, year, month, periodLabel }: { companyName: string; year: number; month: number; periodLabel?: string }
 ): ExcelJS.Workbook {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("บัญชีแยกประเภท");
@@ -127,7 +127,7 @@ export function buildLedgerWorkbook(
   sheet.getCell(1, 1).font = { bold: true, size: 14 };
   sheet.getCell(1, 1).alignment = { horizontal: "center" };
   sheet.mergeCells(2, 1, 2, HEADERS.length);
-  sheet.getCell(2, 1).value = `บัญชีแยกประเภท ประจำเดือน ${String(month).padStart(2, "0")}/${year}`;
+  sheet.getCell(2, 1).value = `บัญชีแยกประเภท ${periodLabel ?? `ประจำเดือน ${String(month).padStart(2, "0")}/${year}`}`;
   sheet.getCell(2, 1).font = { bold: true };
   sheet.getCell(2, 1).alignment = { horizontal: "center" };
 
@@ -186,7 +186,8 @@ export function buildLedgerWorkbook(
   return workbook;
 }
 
-export function ledgerExcelFilename(year: number, month: number, accountCode?: string) {
+export function ledgerExcelFilename(year: number, month: number, accountCode?: string, mode: "month" | "range" | "all" = "month") {
   const scope = accountCode ? `-${accountCode.replace(/[^A-Za-z0-9_-]/g, "-")}` : "-all";
-  return `general-ledger${scope}-${year}-${String(month).padStart(2, "0")}.xlsx`;
+  const period = mode === "month" ? `${year}-${String(month).padStart(2, "0")}` : mode;
+  return `general-ledger${scope}-${period}.xlsx`;
 }

@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Download, Loader2 } from "lucide-react";
 import AccountCombobox from "./AccountCombobox";
-import { thaiMonthLabel } from "@/lib/format";
+import type { ReportPeriodMode } from "@/lib/accounting/reportPeriod";
 
 interface AccountOption {
   id: string;
@@ -24,25 +24,37 @@ export default function LedgerFilterBar({
   accountId,
   year,
   month,
+  mode,
+  from,
+  to,
 }: {
   accounts: AccountOption[];
   accountId: string;
   year: number;
   month: number;
+  mode: ReportPeriodMode;
+  from: string;
+  to: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
-  function go(nextYear: number, nextMonth: number, nextAccountId: string) {
-    const qs = new URLSearchParams({ year: String(nextYear), month: String(nextMonth) });
+  function periodQuery() {
+    const qs = new URLSearchParams();
+    if (mode === "all") qs.set("scope", "all");
+    else if (mode === "range") { qs.set("scope", "range"); qs.set("from", from); qs.set("to", to); }
+    else { qs.set("year", String(year)); qs.set("month", String(month)); }
+    return qs;
+  }
+
+  function go(nextAccountId: string) {
+    const qs = periodQuery();
     if (nextAccountId) qs.set("accountId", nextAccountId);
     startTransition(() => router.push(`/accounting/ledger?${qs}`));
   }
 
-  const prev = () => (month === 1 ? go(year - 1, 12, accountId) : go(year, month - 1, accountId));
-  const next = () => (month === 12 ? go(year + 1, 1, accountId) : go(year, month + 1, accountId));
   const exportUrl = (selectedAccountId?: string) => {
-    const qs = new URLSearchParams({ year: String(year), month: String(month) });
+    const qs = periodQuery();
     if (selectedAccountId) qs.set("accountId", selectedAccountId);
     return `/api/accounting/ledger/export?${qs}`;
   };
@@ -55,18 +67,8 @@ export default function LedgerFilterBar({
           accounts={accounts}
           value={accountId}
           placeholder="— พิมพ์รหัสหรือชื่อบัญชีเพื่อค้นหา —"
-          onChange={(id) => go(year, month, id)}
+          onChange={go}
         />
-      </div>
-
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={prev} className="rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-600 hover:bg-gray-50">
-          ← เดือนก่อน
-        </button>
-        <span className="min-w-[9rem] text-center text-sm font-semibold text-gray-800">{thaiMonthLabel(year, month - 1)}</span>
-        <button type="button" onClick={next} className="rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-600 hover:bg-gray-50">
-          เดือนถัดไป →
-        </button>
       </div>
 
       {accountId && (
@@ -79,7 +81,7 @@ export default function LedgerFilterBar({
           </a>
           <button
             type="button"
-            onClick={() => go(year, month, "")}
+            onClick={() => go("")}
             className="rounded-lg px-2.5 py-2 text-sm text-gray-500 underline hover:text-gray-700"
           >
             ดูทุกบัญชี
