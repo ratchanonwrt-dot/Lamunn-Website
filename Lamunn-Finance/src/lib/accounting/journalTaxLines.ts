@@ -271,6 +271,7 @@ export async function journalWhtRows(start: Date, end: Date): Promise<JournalWht
 
     const p = partnerOf(e);
     const whtLine = e.lines.find((l) => l.account.vatRole === "WHT" || ["27123", "27124", "2130"].includes(l.account.code));
+    const accountForm = whtLine?.account.code === "27124" ? "PND53" : whtLine && ["27123", "2130"].includes(whtLine.account.code) ? "PND3" : null;
     rows.push({
       entryId: e.id,
       entryNo: e.entryNo,
@@ -282,7 +283,8 @@ export async function journalWhtRows(start: Date, end: Date): Promise<JournalWht
       partnerTaxId: p?.taxId ?? null,
       base,
       vat: wht,
-      suggestedForm: suggestFormType(p?.taxId ?? null),
+      // รหัสบัญชีที่นักบัญชีเลือกเป็นหลักฐานโดยตรง ส่วนเลขผู้เสียภาษีใช้เดาเฉพาะบัญชี WHT แบบเก่า/ทั่วไป
+      suggestedForm: accountForm ?? suggestFormType(p?.taxId ?? null),
     });
   }
   return rows;

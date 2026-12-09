@@ -349,7 +349,7 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
   // รายการใหม่ออก 50 ทวิทันทีเมื่อผ่าน PY ส่วนรายการเก่าจะถูกเชื่อมอัตโนมัติเมื่อเปิดรายงาน
   // แล้วจึงอ่านหนังสือรับรองกับ GL ใหม่ เพื่อให้ ภ.ง.ด.3/53 และสมุดรายวันเป็นข้อมูลชุดเดียวกัน
   await syncMissingPostedJournalWhtCertificates(start, end, formType);
-  const [certs, glLines, journalRows] = await Promise.all([
+  const [certs, glLines, allJournalRows] = await Promise.all([
     prisma.accWhtCertificate.findMany({
       where: { payDate: { gte: start, lte: end }, formType, voided: false },
       orderBy: [{ payDate: "asc" }, { docNo: "asc" }],
@@ -359,12 +359,14 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
       where: {
         status: "POSTED",
         date: { gte: start, lte: end },
+        credit: { gt: 0 },
         account: { code: formType === "PND53" ? SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE : { in: [SYSTEM_ACCOUNTS.WHT_PND3_PAYABLE, SYSTEM_ACCOUNTS.WHT_PAYABLE] } },
       },
       _sum: { debit: true, credit: true },
     }),
     journalWhtRows(start, end),
   ]);
+  const journalRows = allJournalRows.filter((row) => row.suggestedForm === formType);
 
   const certificateEntries = await prisma.accJournalEntry.findMany({
     where: { id: { in: certs.flatMap((certificate) => certificate.entryId ? [certificate.entryId] : []) } },
@@ -389,7 +391,9 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
   }));
 
   let glWhtPayable = 0;
-  for (const g of glLines) glWhtPayable += toSatang(g._sum.credit) - toSatang(g._sum.debit);
+  // กระทบยอดกับยอดเครดิตภาษีที่หักจาก PY เท่านั้น เดบิตตอนนำส่งกรมสรรพากรเป็นการล้างหนี้
+  // ไม่ใช่การย้อนยอดหนังสือรับรองของงวด จึงต้องไม่นำมาหักออกจากยอด ภ.ง.ด.
+  for (const g of glLines) glWhtPayable += toSatang(g._sum.credit);
 
   return {
     formType,
