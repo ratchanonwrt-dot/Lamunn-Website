@@ -170,3 +170,38 @@ export async function syncJournalWhtCertificate(entryId: string, userId?: string
   if (existing) await prisma.accWhtCertificate.update({ where: { id: existing.id }, data });
   else await prisma.accWhtCertificate.create({ data: { ...data, docNo: await nextWhtDocNo(data.payDate) } });
 }
+
+/** ซ่อมรายการเก่าที่ผ่านสมุดรายวันจ่ายแล้ว แต่ยังไม่มีหนังสือรับรองผูกกับ PY
+ *
+ * รายการใหม่ถูกสร้าง 50 ทวิจาก postEntry อยู่แล้ว ฟังก์ชันนี้มีไว้รองรับข้อมูลก่อนปรับระบบ
+ * และทำงานเฉพาะรายการที่ระบุบัญชี ภ.ง.ด.3/53 ชัดเจน จึงไม่เดาแบบจากชื่อคู่ค้า */
+export async function syncMissingPostedJournalWhtCertificates(start: Date, end: Date, formType: "PND3" | "PND53") {
+  const accountCodes = formType === "PND53"
+    ? [SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE]
+    : [SYSTEM_ACCOUNTS.WHT_PND3_PAYABLE, SYSTEM_ACCOUNTS.WHT_PAYABLE];
+  const entries = await prisma.accJournalEntry.findMany({
+    where: {
+      status: "POSTED",
+      journalType: "PAYMENT",
+      date: { gte: start, lte: end },
+      lines: { some: { account: { code: { in: accountCodes } }, credit: { gt: 0 } } },
+    },
+    select: { id: true, postedBy: true, createdBy: true },
+  });
+  if (entries.length === 0) return;
+  const certificates = await prisma.accWhtCertificate.findMany({
+    where: { entryId: { in: entries.map((entry) => entry.id) }, voided: false },
+    select: { entryId: true },
+  });
+  const linkedEntryIds = new Set(certificates.flatMap((certificate) => certificate.entryId ? [certificate.entryId] : []));
+  for (const entry of entries) {
+    if (linkedEntryIds.has(entry.id)) continue;
+    try {
+      await syncJournalWhtCertificate(entry.id, entry.postedBy ?? entry.createdBy);
+    } catch (error) {
+      // รายการที่ข้อมูลคู่ค้า/ที่อยู่ไม่ครบยังคงแสดงในส่วนตรวจสอบของรายงาน
+      // เพื่อให้นักบัญชีแก้ข้อมูลต้นทางก่อนออกหนังสือรับรอง โดยไม่ทำให้รายงานทั้งหน้าล้ม
+      if (!(error instanceof JournalWhtError)) throw error;
+    }
+  }
+}

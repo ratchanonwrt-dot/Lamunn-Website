@@ -3,6 +3,7 @@ import type { AccWhtFormType } from "@lamunn/db-finance";
 import { toSatang } from "./money";
 import { journalOutputVatRows, journalInputVatRows, journalWhtRows, type JournalWhtRow } from "./journalTaxLines";
 import { SYSTEM_ACCOUNTS } from "./chartOfAccounts";
+import { syncMissingPostedJournalWhtCertificates } from "./journalWht";
 
 /** ตัวสร้างรายงานภาษีทั้งชุด — ภาษีขาย, ภาษีซื้อ, ภ.พ.30, ภ.ง.ด.3, ภ.ง.ด.53
  *
@@ -345,6 +346,9 @@ export interface WhtReport {
  * ภ.ง.ด.3 = จ่ายให้บุคคลธรรมดา, ภ.ง.ด.53 = จ่ายให้นิติบุคคล
  * ทั้งคู่ต้องยื่นภายในวันที่ 7 ของเดือนถัดไป (ยื่นออนไลน์ได้ขยายเวลาเพิ่ม) */
 export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFormType): Promise<WhtReport> {
+  // รายการใหม่ออก 50 ทวิทันทีเมื่อผ่าน PY ส่วนรายการเก่าจะถูกเชื่อมอัตโนมัติเมื่อเปิดรายงาน
+  // แล้วจึงอ่านหนังสือรับรองกับ GL ใหม่ เพื่อให้ ภ.ง.ด.3/53 และสมุดรายวันเป็นข้อมูลชุดเดียวกัน
+  await syncMissingPostedJournalWhtCertificates(start, end, formType);
   const [certs, glLines, journalRows] = await Promise.all([
     prisma.accWhtCertificate.findMany({
       where: { payDate: { gte: start, lte: end }, formType, voided: false },
