@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { prisma } from "@lamunn/db-finance";
 import { getBranchOptions, getEntrySuggestions, getPartnerOptions, getPostableAccounts } from "@/lib/accounting/refData";
 import { requireSectionPage } from "@/lib/permissions";
@@ -57,6 +58,12 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           <p className="text-sm text-gray-500">{entry.status === "DRAFT" ? "แก้แล้วยังเป็นร่างเหมือนเดิม จนกว่าจะกดผ่านรายการ — เดบิตต้องเท่ากับเครดิตจึงจะบันทึกได้" : entry.journalType === "SALES" ? "ดูข้อมูล SV, ภาษีขาย, การรับชำระ RV และภาษีถูกหัก ณ ที่จ่ายได้ครบทุกแท็บ โดยไม่เปลี่ยนแปลงรายการ" : "ดูข้อมูล PV, ภาษี, การชำระ PY และภาษีหัก ณ ที่จ่ายได้ครบทุกแท็บ โดยไม่เปลี่ยนแปลงรายการ"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link
+            href={`/accounting/journal?year=${entry.date.getUTCFullYear()}&month=${entry.date.getUTCMonth() + 1}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            <ArrowLeft size={16} aria-hidden="true" /> ย้อนกลับ
+          </Link>
           <Link
             href={`/print/journal/${entry.id}`}
             target="_blank"
