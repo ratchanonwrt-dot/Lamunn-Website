@@ -941,6 +941,7 @@ export default function JournalEntryForm({
                     if (selected) setWhtRatePercent(String(selected.rate * 100));
                   }} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 disabled:bg-gray-100">
                     <option value="">— เลือกประเภทเงินได้ —</option>
+                    {whtIncomeType && !WHT_INCOME_TYPES.some((item) => item.label === whtIncomeType) && <option value={whtIncomeType}>{whtIncomeType}</option>}
                     {WHT_INCOME_TYPES.map((item) => <option key={item.label} value={item.label}>{item.label}</option>)}
                   </select>
                 </label>
