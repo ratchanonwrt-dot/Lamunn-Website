@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { BadgeDollarSign, BookOpen, Plus, Printer, ReceiptText, Trash2 } from "lucide-react";
+import { BadgeDollarSign, BookOpen, CheckCircle2, Clock3, Plus, Printer, ReceiptText, Trash2 } from "lucide-react";
 import AccountCombobox from "@/components/accounting/AccountCombobox";
 import AccountingDateInput from "@/components/accounting/AccountingDateInput";
 import PartnerCombobox from "@/components/accounting/PartnerCombobox";
@@ -903,16 +903,25 @@ export default function JournalEntryForm({
           <div>
             <h2 className="font-semibold text-gray-900">{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่ายของการรับชำระ" : "ภาษีหัก ณ ที่จ่ายของการชำระ"}</h2>
             <p className="mt-1 text-xs text-gray-500">{isSalesWorkflow ? "ข้อมูลชุดนี้เชื่อมกับรายการรับชำระในแท็บ 3 และลงบัญชีภาษีถูกหัก ณ ที่จ่าย 1160" : "ข้อมูลชุดนี้เชื่อมกับรายการชำระในแท็บ 3 และใช้ชุดเดียวกับรายงาน ภ.ง.ด. เมื่อผ่านรายการ"}</p>
-            {initial?.whtCertificate && (
-              <a
-                href={`/print/wht/${initial.whtCertificate.id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-white px-3 py-1.5 text-xs font-medium text-violet-700 hover:bg-violet-50"
-              >
-                <Printer size={14} /> เปิดหนังสือรับรอง 50 ทวิ {initial.whtCertificate.docNo}
-              </a>
-            )}
+            {initial?.whtCertificate ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+                  <CheckCircle2 size={14} /> ออกหนังสือรับรองแล้ว
+                </span>
+                <a
+                  href={`/print/wht/${initial.whtCertificate.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+                >
+                  <Printer size={14} /> เปิด/พิมพ์ {initial.whtCertificate.docNo}
+                </a>
+              </div>
+            ) : readOnly && initial?.canSyncWhtCertificate ? (
+              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                <Clock3 size={14} /> ยังไม่ได้ออกหนังสือรับรอง
+              </div>
+            ) : null}
           </div>
           {!currentSettlementTarget && !selectedPurchase && !hasWhtPayable ? (
             <div className="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center">
@@ -987,9 +996,9 @@ export default function JournalEntryForm({
               router.refresh();
             });
           }}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-50"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-amber-500 bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
         >
-          <Printer size={15} /> สร้างหนังสือรับรอง 50 ทวิจาก PY นี้
+          <Printer size={15} /> ออกหนังสือรับรอง 50 ทวิจาก PY นี้
         </button>
       )}
 
