@@ -962,6 +962,11 @@ export default function JournalEntryForm({
 
       {error && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
 
+      {!readOnly && entryId && (
+        <p className="mt-4 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700">
+          หากเปลี่ยนวันที่หรือประเภทสมุดรายวัน ระบบจะรันเลขที่ใบสำคัญใหม่ตามสมุดและงวดที่แก้ไขเมื่อบันทึก
+        </p>
+      )}
       {!readOnly && <div className="mt-5 flex flex-wrap gap-2">
         {!isAutokey && <button
           type="button"

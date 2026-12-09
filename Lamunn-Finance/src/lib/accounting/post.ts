@@ -180,7 +180,7 @@ export async function createEntry(draft: DraftEntry) {
 
 /** แก้ไขใบสำคัญที่ยังเป็นร่าง — ลบบรรทัดเดิมทิ้งแล้วสร้างใหม่ทั้งหมด (ง่ายกว่า diff ทีละบรรทัด
  * และปลอดภัยเพราะร่างยังไม่เข้างบ ไม่มีอะไรอ้างอิงบรรทัดเดิมอยู่)
- * แก้ได้เฉพาะร่างเท่านั้น — ใบที่ผ่านรายการแล้วต้องยกเลิกแล้วคีย์ใหม่ กันงบย้อนหลังเพี้ยน */
+ * แก้ได้เฉพาะร่างเท่านั้น — ใบที่ผ่านรายการแล้วต้องถอนการผ่านรายการกลับมาเป็นร่างก่อน */
 export async function updateEntry(entryId: string, draft: Omit<DraftEntry, "sourceType" | "sourceKey" | "userId"> & { includeTaxReport?: boolean }) {
   const existing = await prisma.accJournalEntry.findUnique({ where: { id: entryId } });
   if (!existing) throw new AccountingError("ไม่พบใบสำคัญนี้");
@@ -193,12 +193,17 @@ export async function updateEntry(entryId: string, draft: Omit<DraftEntry, "sour
   await assertPeriodOpen(draft.date);
 
   const journalType = draft.journalType ?? existing.journalType;
+  // เลขใบสำคัญผูกกับทั้งประเภทสมุดและวันที่เอกสาร หากถอนผ่านรายการมาแก้สองส่วนนี้
+  // ต้องรันเลขใหม่เสมอ แม้เปลี่ยนวันที่ภายในเดือนเดียวกัน เพื่อคงลำดับร่องรอยการแก้ไขไว้ชัดเจน
+  const mustRenumber = existing.date.getTime() !== draft.date.getTime() || existing.journalType !== journalType;
 
   return prisma.$transaction(async (tx) => {
+    const entryNo = mustRenumber ? await nextEntryNo(tx, journalType, draft.date) : existing.entryNo;
     await tx.accJournalLine.deleteMany({ where: { entryId } });
     return tx.accJournalEntry.update({
       where: { id: entryId },
       data: {
+        entryNo,
         date: draft.date,
         journalType,
         description: draft.description,
