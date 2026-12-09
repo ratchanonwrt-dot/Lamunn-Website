@@ -1,23 +1,21 @@
 import Link from "next/link";
 import { requireSectionPage } from "@/lib/permissions";
-import { monthRange } from "@/lib/dates";
 import { thaiMonthLabel } from "@/lib/format";
 import { getAllSettings } from "@/lib/settings";
-import MonthFilterBar from "@/components/MonthFilterBar";
+import ReportPeriodFilter from "@/components/accounting/ReportPeriodFilter";
 import TaxReportTabs from "@/components/accounting/TaxReportTabs";
 import StatementShell from "@/components/accounting/StatementShell";
 import { buildPp30 } from "@/lib/accounting/taxReports";
 import { fmtSatang } from "@/lib/accounting/money";
+import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
-export default async function Pp30Page({ searchParams }: { searchParams: { year?: string; month?: string } }) {
+export default async function Pp30Page({ searchParams }: { searchParams: ReportPeriodParams }) {
   await requireSectionPage("ACCOUNTING");
 
-  const now = new Date();
-  const year = Number(searchParams.year) || now.getUTCFullYear();
-  const month = Number(searchParams.month) || now.getUTCMonth() + 1;
-  const { start, end } = monthRange(year, month - 1);
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
 
   const [settings, pp30] = await Promise.all([getAllSettings(), buildPp30(start, end)]);
 
@@ -32,7 +30,7 @@ export default async function Pp30Page({ searchParams }: { searchParams: { year?
       </p>
 
       <TaxReportTabs />
-      <MonthFilterBar basePath="/accounting/tax-reports" year={year} month={month} />
+      <ReportPeriodFilter basePath="/accounting/tax-reports" {...period} from={period.fromText} to={period.toText} />
 
       <div
         className={`mb-4 rounded-xl border px-4 py-3 text-sm ${
@@ -68,7 +66,7 @@ export default async function Pp30Page({ searchParams }: { searchParams: { year?
       <StatementShell
         companyName={settings.companyName}
         title="ภ.พ.30 — ภาษีมูลค่าเพิ่ม"
-        subtitle={`สำหรับเดือนภาษี ${thaiMonthLabel(year, month - 1)} · กำหนดยื่นภายในวันที่ 15 ${thaiMonthLabel(dueDate.getUTCFullYear(), dueDate.getUTCMonth())}`}
+        subtitle={period.mode === "month" ? `สำหรับเดือนภาษี ${thaiMonthLabel(year, month - 1)} · กำหนดยื่นภายในวันที่ 15 ${thaiMonthLabel(dueDate.getUTCFullYear(), dueDate.getUTCMonth())}` : period.label}
       >
         <table className="w-full min-w-[34rem] text-sm">
           <tbody className="tabular-nums">
@@ -104,14 +102,14 @@ export default async function Pp30Page({ searchParams }: { searchParams: { year?
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <Link
-          href={`/accounting/tax-reports/output-vat?year=${year}&month=${month}`}
+          href={`/accounting/tax-reports/output-vat?${reportPeriodQuery(period)}`}
           className="rounded-xl border border-gray-200 bg-white px-4 py-3 transition-colors hover:border-brand-300"
         >
           <p className="text-sm font-medium text-gray-800">ดูรายงานภาษีขาย →</p>
           <p className="mt-0.5 text-xs text-gray-500">รายละเอียดใบกำกับทุกใบที่ต้องแนบไปกับแบบ</p>
         </Link>
         <Link
-          href={`/accounting/tax-reports/input-vat?year=${year}&month=${month}`}
+          href={`/accounting/tax-reports/input-vat?${reportPeriodQuery(period)}`}
           className="rounded-xl border border-gray-200 bg-white px-4 py-3 transition-colors hover:border-brand-300"
         >
           <p className="text-sm font-medium text-gray-800">ดูรายงานภาษีซื้อ →</p>

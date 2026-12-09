@@ -15,6 +15,7 @@ export interface InputVatExcelOptions {
   companyAddress: string;
   year: number; // ค.ศ.
   month: number; // 1-12
+  periodLabel?: string;
 }
 
 const THAI_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
@@ -29,7 +30,7 @@ export function buildInputVatWorkbook(report: InputVatReport, opts: InputVatExce
 
   const headLines = [
     "รายงานภาษีซื้อตามเอกสาร",
-    `สำหรับงวดภาษี เดือน ${THAI_MONTHS[opts.month - 1]} ปี ${opts.year}`,
+    opts.periodLabel ?? `สำหรับงวดภาษี เดือน ${THAI_MONTHS[opts.month - 1]} ปี ${opts.year}`,
     `ชื่อผู้ประกอบการ ${opts.companyName} เลขประจำตัวผู้เสียภาษีอากร ${opts.companyTaxId}`,
     opts.companyAddress,
   ];

@@ -50,7 +50,7 @@ export default function FixedAssetRegister({ initialAssets, accounts, branches, 
   year: number;
   month: number;
   canEdit: boolean;
-  initialFilters: { query: string; category: string; status: string; branch: string };
+  initialFilters: { query: string; category: string; status: string; branch: string; from: string; to: string };
 }) {
   const [assets, setAssets] = useState(initialAssets);
   const [tab, setTab] = useState<"register" | "depreciation">("register");
@@ -58,6 +58,8 @@ export default function FixedAssetRegister({ initialAssets, accounts, branches, 
   const [category, setCategory] = useState(initialFilters.category);
   const [status, setStatus] = useState(initialFilters.status);
   const [branch, setBranch] = useState(initialFilters.branch);
+  const [from, setFrom] = useState(initialFilters.from);
+  const [to, setTo] = useState(initialFilters.to);
   const [addOpen, setAddOpen] = useState(false);
   const [selling, setSelling] = useState<FixedAssetRow | null>(null);
   const [editing, setEditing] = useState<FixedAssetRow | null>(null);
@@ -72,27 +74,34 @@ export default function FixedAssetRegister({ initialAssets, accounts, branches, 
     setCategory(initialFilters.category);
     setStatus(initialFilters.status);
     setBranch(initialFilters.branch);
-  }, [initialFilters.branch, initialFilters.category, initialFilters.query, initialFilters.status]);
+    setFrom(initialFilters.from);
+    setTo(initialFilters.to);
+  }, [initialFilters.branch, initialFilters.category, initialFilters.from, initialFilters.query, initialFilters.status, initialFilters.to]);
   const filtered = useMemo(() => assets.filter((asset) => {
     const q = query.trim().toLowerCase();
     return (!q || `${asset.code} ${asset.name} ${asset.invoiceNo ?? ""}`.toLowerCase().includes(q))
       && (category === "ALL" || asset.category === category)
       && (status === "ALL" || asset.status === status)
-      && (branch === "ALL" || asset.branchId === branch);
-  }), [assets, branch, category, query, status]);
+      && (branch === "ALL" || asset.branchId === branch)
+      && (!from || asset.purchaseDate.slice(0, 10) >= from)
+      && (!to || asset.purchaseDate.slice(0, 10) <= to);
+  }), [assets, branch, category, from, query, status, to]);
   const totals = useMemo(() => assets.reduce((sum, asset) => ({ cost: sum.cost + asset.costSatang, accumulated: sum.accumulated + asset.accumulatedSatang, incomplete: sum.incomplete + (asset.dataIncomplete ? 1 : 0) }), { cost: 0, accumulated: 0, incomplete: 0 }), [assets]);
+  const dateQuery = `${from ? `&from=${encodeURIComponent(from)}` : ""}${to ? `&to=${encodeURIComponent(to)}` : ""}`;
 
   function navigatePeriod(nextYear: number, nextMonth: number) {
     router.push(`/accounting/fixed-assets?year=${nextYear}&month=${nextMonth}`);
   }
 
-  function saveFilters(next: { query?: string; category?: string; status?: string; branch?: string }) {
-    const values = { query, category, status, branch, ...next };
+  function saveFilters(next: { query?: string; category?: string; status?: string; branch?: string; from?: string; to?: string }) {
+    const values = { query, category, status, branch, from, to, ...next };
     const params = new URLSearchParams({ year: String(year), month: String(month) });
     if (values.query) params.set("q", values.query);
     if (values.category !== "ALL") params.set("category", values.category);
     if (values.status !== "ALL") params.set("status", values.status);
     if (values.branch !== "ALL") params.set("branch", values.branch);
+    if (values.from) params.set("from", values.from);
+    if (values.to) params.set("to", values.to);
     startFiltering(() => router.replace(`/accounting/fixed-assets?${params.toString()}`));
   }
 
@@ -123,13 +132,16 @@ export default function FixedAssetRegister({ initialAssets, accounts, branches, 
     </div>
     {tab === "register" ? <>
       <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => { setFrom(""); setTo(""); saveFilters({ from: "", to: "" }); }} className={`rounded-lg px-3 py-2 text-sm font-semibold ${!from && !to ? "bg-brand-600 text-white" : "border border-gray-200 text-gray-600"}`}>ทั้งหมด</button>
+        <label className="text-xs text-gray-500">ตั้งแต่วันที่<AccountingDateInput value={from} onChange={(value) => { setFrom(value); saveFilters({ from: value }); }} className="mt-1 w-40 rounded-lg border border-gray-200 px-3 py-2 text-sm" /></label>
+        <label className="text-xs text-gray-500">ถึงวันที่<AccountingDateInput value={to} onChange={(value) => { setTo(value); saveFilters({ to: value }); }} className="mt-1 w-40 rounded-lg border border-gray-200 px-3 py-2 text-sm" /></label>
         <div className="relative min-w-[220px] flex-1"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/><input value={query} onChange={(event) => { setQuery(event.target.value); saveFilters({ query: event.target.value }); }} placeholder="ค้นหารหัส ชื่อ หรือเลขที่ใบกำกับ" className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm"/></div>
         <select value={category} onChange={(event) => { setCategory(event.target.value); saveFilters({ category: event.target.value }); }} className="rounded-lg border border-gray-200 px-3 py-2 text-sm"><option value="ALL">ทุกหมวด</option>{Object.entries(CATEGORY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
         <select value={status} onChange={(event) => { setStatus(event.target.value); saveFilters({ status: event.target.value }); }} className="rounded-lg border border-gray-200 px-3 py-2 text-sm"><option value="ALL">ทุกสถานะ</option><option value="ACTIVE">ใช้งาน</option><option value="DISPOSED">ขายแล้ว</option></select>
         <select value={branch} onChange={(event) => { setBranch(event.target.value); saveFilters({ branch: event.target.value }); }} className="rounded-lg border border-gray-200 px-3 py-2 text-sm"><option value="ALL">ทุกสาขา</option>{branches.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
         {filtering && <span className="self-center text-xs text-gray-400">กำลังกรอง…</span>}
-        <Link href={`/print/fixed-assets?year=${year}&month=${month}&report=register`} target="_blank" className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"><Printer size={15}/>PDF A4</Link>
-        <a href={`/api/accounting/fixed-assets/export?year=${year}&month=${month}`} className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"><Download size={15}/>Excel</a>
+        <Link href={`/print/fixed-assets?year=${year}&month=${month}&report=register${dateQuery}`} target="_blank" className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"><Printer size={15}/>PDF A4</Link>
+        <a href={`/api/accounting/fixed-assets/export?year=${year}&month=${month}${dateQuery}`} className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"><Download size={15}/>Excel</a>
       </div>
       <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full min-w-[1180px] text-sm"><thead className="bg-gray-50 text-xs text-gray-500"><tr><th className="px-3 py-3 text-left">รหัส/รายการ</th><th className="px-3 py-3 text-left">หมวด/สาขา</th><th className="px-3 py-3 text-left">วันที่พร้อมใช้</th><th className="px-3 py-3 text-right">จำนวนคงเหลือ</th><th className="px-3 py-3 text-right">ราคาทุน</th><th className="px-3 py-3 text-right">ค่าเสื่อมสะสม</th><th className="px-3 py-3 text-right">มูลค่าคงเหลือ</th><th className="px-3 py-3"></th></tr></thead><tbody>{filtered.map((asset) => <tr key={asset.id} className={`border-t border-gray-100 ${asset.status === "DISPOSED" ? "bg-gray-50 text-gray-400" : ""}`}><td className="px-3 py-3"><p className="font-medium text-gray-900">{asset.code} · {asset.name}</p><p className="mt-0.5 text-xs text-gray-400">{asset.invoiceNo || "ไม่มีเลขที่ใบกำกับ"}{asset.dataIncomplete && <span className="ml-2 text-amber-600">ข้อมูลไม่ครบ</span>}</p></td><td className="px-3 py-3"><p>{CATEGORY_LABELS[asset.category]}</p><p className="text-xs text-gray-400">{asset.branchName || "ยังไม่ระบุสาขา"}</p></td><td className="px-3 py-3">{dateLabel(asset.availableDate)}</td><td className="px-3 py-3 text-right">{asset.remainingQuantity}/{asset.quantity}</td><td className="px-3 py-3 text-right tabular-nums">{fmt(asset.costSatang)}</td><td className="px-3 py-3 text-right tabular-nums">{fmt(asset.accumulatedSatang)}</td><td className="px-3 py-3 text-right tabular-nums">{fmt(asset.bookValueSatang)}</td><td className="px-3 py-3"><div className="flex justify-end gap-2">{canEdit && <button onClick={() => setEditing(asset)} className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50">แก้ไข</button>}{canEdit && asset.remainingQuantity > 0 && <button onClick={() => setSelling(asset)} className="flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50"><ShoppingCart size={14}/>ขาย</button>}<Link href={`/print/fixed-assets/label/${asset.id}`} target="_blank" className="flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50"><QrCode size={14}/>ป้าย QR</Link></div></td></tr>)}</tbody></table>{filtered.length === 0 && <p className="p-8 text-center text-sm text-gray-500">ไม่พบรายการที่ตรงกับตัวกรอง</p>}</div>
     </> : <>

@@ -2,23 +2,21 @@ import Link from "next/link";
 import type { AccWhtFormType } from "@lamunn/db-finance";
 import { requireSectionPage } from "@/lib/permissions";
 import { getAllSettings } from "@/lib/settings";
-import { monthRange } from "@/lib/dates";
 import { thaiMonthLabel } from "@/lib/format";
 import { fmtSatang } from "@/lib/accounting/money";
 import { buildWhtReport } from "@/lib/accounting/taxReports";
 import { formatWhtPayeeDisplayName, WHT_FORM_SHORT } from "@/lib/accounting/whtTypes";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import PrintButton from "@/components/accounting/PrintButton";
+import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
-export default async function WhtReportPrintPage({ searchParams }: { searchParams: { year?: string; month?: string; formType?: string } }) {
+export default async function WhtReportPrintPage({ searchParams }: { searchParams: ReportPeriodParams & { formType?: string } }) {
   await requireSectionPage("ACCOUNTING");
-  const now = new Date();
-  const year = Number(searchParams.year) || now.getUTCFullYear();
-  const month = Number(searchParams.month) || now.getUTCMonth() + 1;
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
   const formType: AccWhtFormType = searchParams.formType === "PND3" ? "PND3" : "PND53";
-  const { start, end } = monthRange(year, month - 1);
   const [settings, report] = await Promise.all([getAllSettings(), buildWhtReport(start, end, formType)]);
   const reportPath = formType === "PND3" ? "pnd3" : "pnd53";
 
@@ -29,7 +27,7 @@ export default async function WhtReportPrintPage({ searchParams }: { searchParam
         @media print { html, body { background: white !important; } thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { break-inside: avoid; } }
       `}</style>
       <div className="mx-auto mb-4 flex max-w-[297mm] items-center justify-between print:hidden">
-        <Link href={`/accounting/tax-reports/${reportPath}?year=${year}&month=${month}`} className="text-sm text-gray-500 hover:text-brand-700 hover:underline">
+        <Link href={`/accounting/tax-reports/${reportPath}?${reportPeriodQuery(period)}`} className="text-sm text-gray-500 hover:text-brand-700 hover:underline">
           ← กลับรายงาน {WHT_FORM_SHORT[formType]}
         </Link>
         <PrintButton label="พิมพ์ / บันทึก PDF" />
@@ -41,7 +39,7 @@ export default async function WhtReportPrintPage({ searchParams }: { searchParam
           {settings.companyAddress && <p className="mt-1 text-[10px]">{settings.companyAddress}</p>}
           {settings.companyTaxId && <p className="mt-0.5 text-[10px]">เลขประจำตัวผู้เสียภาษี {settings.companyTaxId}</p>}
           <h2 className="mt-3 text-lg font-bold">{WHT_FORM_SHORT[formType]} — ภาษีเงินได้หัก ณ ที่จ่าย</h2>
-          <p className="mt-0.5 text-sm">สำหรับเดือน {thaiMonthLabel(year, month - 1)} · ผู้รับเงิน {report.payeeCount} ราย</p>
+          <p className="mt-0.5 text-sm">{period.mode === "month" ? `สำหรับเดือน ${thaiMonthLabel(year, month - 1)}` : period.label} · ผู้รับเงิน {report.payeeCount} ราย</p>
         </header>
 
         <table className="w-full table-fixed border-collapse text-[9px] leading-tight tabular-nums">

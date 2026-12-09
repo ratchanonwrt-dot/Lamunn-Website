@@ -1,9 +1,8 @@
 import { prisma } from "@lamunn/db-finance";
 import type { AccWhtFormType } from "@lamunn/db-finance";
-import { monthRange } from "@/lib/dates";
 import { thaiMonthLabel } from "@/lib/format";
 import { getAllSettings } from "@/lib/settings";
-import MonthFilterBar from "@/components/MonthFilterBar";
+import ReportPeriodFilter from "@/components/accounting/ReportPeriodFilter";
 import TaxReportTabs from "@/components/accounting/TaxReportTabs";
 import StatementShell from "@/components/accounting/StatementShell";
 import WhtCertificateForm from "@/components/accounting/WhtCertificateForm";
@@ -15,6 +14,7 @@ import { fmtSatang } from "@/lib/accounting/money";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { FileSpreadsheet, Printer } from "lucide-react";
 import EditWhtCertificateButton from "@/components/accounting/EditWhtCertificateButton";
+import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 /** หน้ารายงาน ภ.ง.ด.3 และ ภ.ง.ด.53 ใช้โครงเดียวกันทั้งหมด ต่างแค่แบบที่กรอง
  * แยกเป็นคอมโพเนนต์กลางเพื่อไม่ให้ต้องดูแลโค้ดซ้ำสองชุด */
@@ -27,12 +27,10 @@ export default async function WhtReportView({
   formType: AccWhtFormType;
   basePath: string;
   canEdit: boolean;
-  searchParams: { year?: string; month?: string };
+  searchParams: ReportPeriodParams;
 }) {
-  const now = new Date();
-  const year = Number(searchParams.year) || now.getUTCFullYear();
-  const month = Number(searchParams.month) || now.getUTCMonth() + 1;
-  const { start, end } = monthRange(year, month - 1);
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
 
   const [settings, report, partners, expenseAccounts, creditAccounts] = await Promise.all([
     getAllSettings(),
@@ -78,12 +76,12 @@ export default async function WhtReportView({
         <div>
           <h1 className="mb-1 text-xl font-bold text-gray-900">{WHT_FORM_LABELS[formType]}</h1>
           <p className="text-sm text-gray-500">
-            สรุปภาษีหัก ณ ที่จ่ายของเดือน — กำหนดยื่นภายในวันที่ 7 {thaiMonthLabel(dueMonth.getUTCFullYear(), dueMonth.getUTCMonth())}
+            {period.mode === "month" ? `สรุปภาษีหัก ณ ที่จ่ายของเดือน — กำหนดยื่นภายในวันที่ 7 ${thaiMonthLabel(dueMonth.getUTCFullYear(), dueMonth.getUTCMonth())}` : `สรุปภาษีหัก ณ ที่จ่าย ${period.label}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            href={`/print/wht-report?formType=${formType}&year=${year}&month=${month}`}
+            href={`/print/wht-report?formType=${formType}&${reportPeriodQuery(period)}`}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
@@ -91,7 +89,7 @@ export default async function WhtReportView({
             <Printer size={15} /> พิมพ์ / PDF
           </Link>
           <a
-            href={`/api/accounting/tax-reports/wht/export?formType=${formType}&year=${year}&month=${month}`}
+            href={`/api/accounting/tax-reports/wht/export?formType=${formType}&${reportPeriodQuery(period)}`}
             className="flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
           >
             <FileSpreadsheet size={15} /> Export Excel
@@ -108,7 +106,7 @@ export default async function WhtReportView({
       </div>
 
       <TaxReportTabs />
-      <MonthFilterBar basePath={basePath} year={year} month={month} />
+      <ReportPeriodFilter basePath={basePath} {...period} from={period.fromText} to={period.toText} />
 
       {(report.rows.length > 0 || report.journalRows.length > 0) && diff !== 0 && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -125,7 +123,7 @@ export default async function WhtReportView({
       {report.rows.length === 0 ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center">
           <p className="text-sm font-medium text-gray-700">
-            เดือน {thaiMonthLabel(year, month - 1)} ยังไม่มีรายการหัก ณ ที่จ่ายสำหรับ{short}
+            {period.mode === "month" ? `เดือน ${thaiMonthLabel(year, month - 1)}` : period.label} ยังไม่มีรายการหัก ณ ที่จ่ายสำหรับ{short}
           </p>
           {canEdit && <p className="mt-1 text-sm text-gray-500">กด &ldquo;บันทึกการหัก ณ ที่จ่าย&rdquo; ด้านบนเพื่อเริ่มบันทึก</p>}
         </div>
@@ -133,7 +131,7 @@ export default async function WhtReportView({
         <StatementShell
           companyName={settings.companyName}
           title={`${short} — ภาษีเงินได้หัก ณ ที่จ่าย`}
-          subtitle={`สำหรับเดือน ${thaiMonthLabel(year, month - 1)} · ผู้รับเงิน ${report.payeeCount} ราย`}
+          subtitle={`${period.mode === "month" ? `สำหรับเดือน ${thaiMonthLabel(year, month - 1)}` : period.label} · ผู้รับเงิน ${report.payeeCount} ราย`}
         >
           <table className="w-full min-w-[58rem] text-sm">
             <thead>

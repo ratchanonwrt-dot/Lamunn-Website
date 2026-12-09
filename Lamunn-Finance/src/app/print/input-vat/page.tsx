@@ -1,29 +1,19 @@
 import Link from "next/link";
 import { requireSectionPage } from "@/lib/permissions";
 import { getAllSettings } from "@/lib/settings";
-import { monthRange } from "@/lib/dates";
 import { thaiMonthLabel } from "@/lib/format";
 import { fmtSatang } from "@/lib/accounting/money";
 import { buildInputVatPrintRows, INPUT_VAT_PRINT_HEADERS } from "@/lib/accounting/inputVatPrint";
 import { buildInputVatReport } from "@/lib/accounting/taxReports";
 import PrintButton from "@/components/accounting/PrintButton";
+import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
-function reportPeriod(searchParams: { year?: string; month?: string }) {
-  const now = new Date();
-  const parsedYear = Number(searchParams.year);
-  const parsedMonth = Number(searchParams.month);
-  return {
-    year: Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2200 ? parsedYear : now.getUTCFullYear(),
-    month: Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12 ? parsedMonth : now.getUTCMonth() + 1,
-  };
-}
-
-export default async function InputVatPrintPage({ searchParams }: { searchParams: { year?: string; month?: string } }) {
+export default async function InputVatPrintPage({ searchParams }: { searchParams: ReportPeriodParams }) {
   await requireSectionPage("ACCOUNTING");
-  const { year, month } = reportPeriod(searchParams);
-  const { start, end } = monthRange(year, month - 1);
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
   const [settings, report] = await Promise.all([getAllSettings(), buildInputVatReport(start, end)]);
   const rows = buildInputVatPrintRows(report.rows);
 
@@ -41,7 +31,7 @@ export default async function InputVatPrintPage({ searchParams }: { searchParams
 
       <div className="mx-auto mb-4 flex max-w-[297mm] items-center justify-between gap-3 print:hidden">
         <Link
-          href={`/accounting/tax-reports/input-vat?year=${year}&month=${month}`}
+          href={`/accounting/tax-reports/input-vat?${reportPeriodQuery(period)}`}
           className="text-sm text-gray-500 hover:text-brand-700 hover:underline"
         >
           ← กลับไปรายงานภาษีซื้อ
@@ -55,7 +45,7 @@ export default async function InputVatPrintPage({ searchParams }: { searchParams
           {settings.companyAddress && <p className="mt-1 text-[11px]">{settings.companyAddress}</p>}
           {settings.companyTaxId && <p className="mt-0.5 text-[11px]">เลขประจำตัวผู้เสียภาษี {settings.companyTaxId}</p>}
           <h2 className="mt-3 text-lg font-bold">รายงานภาษีซื้อ</h2>
-          <p className="mt-0.5 text-sm">ประจำเดือน {thaiMonthLabel(year, month - 1)}</p>
+          <p className="mt-0.5 text-sm">{period.mode === "month" ? `ประจำเดือน ${thaiMonthLabel(year, month - 1)}` : period.label}</p>
         </header>
 
         <table className="w-full table-fixed border-collapse text-[10px] leading-tight tabular-nums">

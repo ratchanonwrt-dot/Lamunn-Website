@@ -1,24 +1,22 @@
 import { requireSectionPage } from "@/lib/permissions";
-import { monthRange } from "@/lib/dates";
 import { thaiMonthLabel } from "@/lib/format";
 import { getAllSettings } from "@/lib/settings";
-import MonthFilterBar from "@/components/MonthFilterBar";
+import ReportPeriodFilter from "@/components/accounting/ReportPeriodFilter";
 import TaxReportTabs from "@/components/accounting/TaxReportTabs";
 import StatementShell from "@/components/accounting/StatementShell";
 import { buildOutputVatReport } from "@/lib/accounting/taxReports";
 import { fmtSatang } from "@/lib/accounting/money";
 import { formatPartnerDisplayName } from "@/lib/accounting/partnerDisplay";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
+import { resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
-export default async function OutputVatPage({ searchParams }: { searchParams: { year?: string; month?: string } }) {
+export default async function OutputVatPage({ searchParams }: { searchParams: ReportPeriodParams }) {
   await requireSectionPage("ACCOUNTING");
 
-  const now = new Date();
-  const year = Number(searchParams.year) || now.getUTCFullYear();
-  const month = Number(searchParams.month) || now.getUTCMonth() + 1;
-  const { start, end } = monthRange(year, month - 1);
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
 
   const [settings, report] = await Promise.all([getAllSettings(), buildOutputVatReport(start, end)]);
 
@@ -30,7 +28,7 @@ export default async function OutputVatPage({ searchParams }: { searchParams: { 
       </p>
 
       <TaxReportTabs />
-      <MonthFilterBar basePath="/accounting/tax-reports/output-vat" year={year} month={month} />
+      <ReportPeriodFilter basePath="/accounting/tax-reports/output-vat" {...period} from={period.fromText} to={period.toText} />
 
       <div className="mb-4 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-600">
         ยอดขายหน้าร้านที่ไม่ได้ออกใบกำกับเต็มรูป จะรวมเป็น <b>ใบกำกับอย่างย่อ 1 บรรทัดต่อวัน</b> —
@@ -41,13 +39,13 @@ export default async function OutputVatPage({ searchParams }: { searchParams: { 
 
       {report.rows.length === 0 ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center text-sm text-gray-500">
-          ยังไม่มียอดขายที่ผ่านรายการในเดือน {thaiMonthLabel(year, month - 1)}
+          ยังไม่มียอดขายที่ผ่านรายการใน{period.mode === "month" ? `เดือน ${thaiMonthLabel(year, month - 1)}` : period.label}
         </div>
       ) : (
         <StatementShell
           companyName={settings.companyName}
           title="รายงานภาษีขาย"
-          subtitle={`สำหรับเดือนภาษี ${thaiMonthLabel(year, month - 1)}`}
+          subtitle={period.mode === "month" ? `สำหรับเดือนภาษี ${thaiMonthLabel(year, month - 1)}` : period.label}
         >
           <table className="w-full min-w-[56rem] text-sm">
             <thead>

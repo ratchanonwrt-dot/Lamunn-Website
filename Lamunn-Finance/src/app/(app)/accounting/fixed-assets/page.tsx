@@ -16,7 +16,7 @@ function period(searchParams: { year?: string; month?: string }) {
   };
 }
 
-export default async function FixedAssetsPage({ searchParams }: { searchParams: { year?: string; month?: string; q?: string; category?: string; status?: string; branch?: string } }) {
+export default async function FixedAssetsPage({ searchParams }: { searchParams: { year?: string; month?: string; q?: string; category?: string; status?: string; branch?: string; from?: string; to?: string } }) {
   const staff = await requireSectionPage("ACCOUNTING");
   const { year, month } = period(searchParams);
   // ใบสำคัญเก่าที่ผ่านรายการก่อนเปิดใช้ทะเบียนต้องถูกเติมครั้งเดียว และ sourceLineId ป้องกันการสร้างซ้ำ
@@ -68,6 +68,8 @@ export default async function FixedAssetsPage({ searchParams }: { searchParams: 
       category: searchParams.category ?? "ALL",
       status: searchParams.status ?? "ALL",
       branch: searchParams.branch ?? "ALL",
+      from: searchParams.from ?? "",
+      to: searchParams.to ?? "",
     }}
   />;
 }

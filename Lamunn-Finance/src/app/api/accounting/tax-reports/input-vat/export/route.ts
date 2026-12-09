@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSectionApi } from "@/lib/permissions";
-import { monthRange } from "@/lib/dates";
 import { getAllSettings } from "@/lib/settings";
 import { buildInputVatReport } from "@/lib/accounting/taxReports";
 import { buildInputVatWorkbook, inputVatExcelFilename } from "@/lib/accounting/inputVatExcel";
+import { resolveReportPeriod } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
@@ -12,11 +12,9 @@ export async function GET(req: NextRequest) {
   const staff = await requireSectionApi("ACCOUNTING", "view");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const now = new Date();
-  const year = Number(req.nextUrl.searchParams.get("year")) || now.getUTCFullYear();
-  const month = Number(req.nextUrl.searchParams.get("month")) || now.getUTCMonth() + 1;
+  const period = resolveReportPeriod(Object.fromEntries(req.nextUrl.searchParams.entries()));
+  const { year, month, start, end } = period;
   if (month < 1 || month > 12) return NextResponse.json({ error: "เดือนไม่ถูกต้อง" }, { status: 400 });
-  const { start, end } = monthRange(year, month - 1);
 
   const [settings, report] = await Promise.all([getAllSettings(), buildInputVatReport(start, end)]);
   const wb = buildInputVatWorkbook(report, {
@@ -25,6 +23,7 @@ export async function GET(req: NextRequest) {
     companyAddress: settings.companyAddress,
     year,
     month,
+    periodLabel: period.mode === "month" ? undefined : period.label,
   });
   const buffer = await wb.xlsx.writeBuffer();
 

@@ -11,6 +11,7 @@ export interface WhtExcelOptions {
   formType: AccWhtFormType;
   year: number;
   month: number;
+  periodLabel?: string;
 }
 
 const THAI_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
@@ -26,7 +27,7 @@ export function buildWhtWorkbook(report: WhtReport, opts: WhtExcelOptions): Exce
   const heading = [
     opts.companyName,
     `${WHT_FORM_SHORT[opts.formType]} — ภาษีเงินได้หัก ณ ที่จ่าย`,
-    `สำหรับเดือน ${THAI_MONTHS[opts.month - 1]} ${opts.year + 543}`,
+    opts.periodLabel ?? `สำหรับเดือน ${THAI_MONTHS[opts.month - 1]} ${opts.year + 543}`,
     `เลขประจำตัวผู้เสียภาษี ${opts.companyTaxId || "-"}`,
     opts.companyAddress,
   ];

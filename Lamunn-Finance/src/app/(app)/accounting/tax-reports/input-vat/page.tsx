@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { prisma } from "@lamunn/db-finance";
 import { requireSectionPage } from "@/lib/permissions";
-import { monthRange } from "@/lib/dates";
 import { thaiMonthLabel } from "@/lib/format";
 import { getAllSettings } from "@/lib/settings";
-import MonthFilterBar from "@/components/MonthFilterBar";
+import ReportPeriodFilter from "@/components/accounting/ReportPeriodFilter";
 import TaxReportTabs from "@/components/accounting/TaxReportTabs";
 import StatementShell from "@/components/accounting/StatementShell";
 import PurchaseTaxInvoiceForm from "@/components/accounting/PurchaseTaxInvoiceForm";
@@ -17,18 +16,17 @@ import { formatPartnerDisplayName } from "@/lib/accounting/partnerDisplay";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import InputVatVendorSearch from "@/components/accounting/InputVatVendorSearch";
 import { filterInputVatReportByVendor } from "@/lib/accounting/inputVatVendorSearch";
+import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
 export const dynamic = "force-dynamic";
 
-export default async function InputVatPage({ searchParams }: { searchParams: { year?: string; month?: string; q?: string } }) {
+export default async function InputVatPage({ searchParams }: { searchParams: ReportPeriodParams & { q?: string } }) {
   const { permissions } = await requireSectionPage("ACCOUNTING");
   const canEdit = permissions.ACCOUNTING.canEdit;
 
-  const now = new Date();
-  const year = Number(searchParams.year) || now.getUTCFullYear();
-  const month = Number(searchParams.month) || now.getUTCMonth() + 1;
+  const period = resolveReportPeriod(searchParams);
+  const { year, month, start, end } = period;
   const vendorQuery = String(searchParams.q ?? "").trim().slice(0, 100);
-  const { start, end } = monthRange(year, month - 1);
 
   const [settings, report, partners, expenseAccounts, paymentAccounts, searchableInvoices] = await Promise.all([
     getAllSettings(),
@@ -119,7 +117,7 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
           {report.rows.length > 0 && (
             <>
               <Link
-                href={`/print/input-vat?year=${year}&month=${month}`}
+                href={`/print/input-vat?${reportPeriodQuery(period)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
@@ -127,7 +125,7 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
                 <Printer size={15} /> พิมพ์ / PDF
               </Link>
               <a
-                href={`/api/accounting/tax-reports/input-vat/export?year=${year}&month=${month}`}
+                href={`/api/accounting/tax-reports/input-vat/export?${reportPeriodQuery(period)}`}
                 className="flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
               >
                 <FileSpreadsheet size={15} /> Export Excel
@@ -146,7 +144,7 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
       </div>
 
       <TaxReportTabs />
-      <MonthFilterBar basePath="/accounting/tax-reports/input-vat" year={year} month={month} />
+      <ReportPeriodFilter basePath="/accounting/tax-reports/input-vat" {...period} from={period.fromText} to={period.toText} extras={vendorQuery ? { q: vendorQuery } : {}} />
       <InputVatVendorSearch initialQuery={vendorQuery} resultCount={visibleReport.rows.length} totalCount={searchTotalCount} />
 
       {showingCrossPeriod && (
@@ -166,7 +164,7 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center">
           <p className="text-sm font-medium text-gray-700">
             {report.rows.length === 0
-              ? `เดือน ${thaiMonthLabel(year, month - 1)} ยังไม่มีใบกำกับภาษีซื้อ`
+              ? `${period.mode === "month" ? `เดือน ${thaiMonthLabel(year, month - 1)}` : period.label} ยังไม่มีใบกำกับภาษีซื้อ`
               : `ไม่พบรายการที่ตรงกับ “${vendorQuery}”`}
           </p>
           {report.rows.length === 0 && canEdit && <p className="mt-1 text-sm text-gray-500">กด &ldquo;บันทึกใบกำกับภาษีซื้อ&rdquo; ด้านบนเพื่อเริ่มบันทึก</p>}
@@ -177,7 +175,7 @@ export default async function InputVatPage({ searchParams }: { searchParams: { y
           title="รายงานภาษีซื้อ"
           subtitle={showingCrossPeriod
             ? `ผลค้นหาทะเบียนทุกงวด · ${vendorQuery}`
-            : `สำหรับเดือนภาษี ${thaiMonthLabel(year, month - 1)}${vendorQuery ? ` · ค้นหา ${vendorQuery}` : ""}`}
+            : `${period.mode === "month" ? `สำหรับเดือนภาษี ${thaiMonthLabel(year, month - 1)}` : period.label}${vendorQuery ? ` · ค้นหา ${vendorQuery}` : ""}`}
         >
           <table className="w-full min-w-[60rem] text-sm">
             <thead>

@@ -17,6 +17,7 @@ interface PartnerOption {
 }
 
 export interface JournalFilters {
+  scope: "month" | "range" | "all";
   year: number;
   month: number;
   /** ช่วงวันที่เจาะจง — ถ้าใส่ จะใช้แทนการดูทั้งเดือน */
@@ -59,6 +60,7 @@ export default function JournalFilterBar({
     const params = new URLSearchParams();
     params.set("year", String(merged.year));
     params.set("month", String(merged.month));
+    if (merged.scope !== "month") params.set("scope", merged.scope);
     if (merged.from) params.set("from", merged.from);
     if (merged.to) params.set("to", merged.to);
     if (merged.partnerId) params.set("partnerId", merged.partnerId);
@@ -69,17 +71,23 @@ export default function JournalFilterBar({
     startTransition(() => router.push(`/accounting/journal?${params}`));
   }
 
-  const usingRange = Boolean(filters.from || filters.to);
-  const hasAnyFilter = usingRange || filters.partnerId || filters.journalType || filters.q || filters.status || filters.accountId;
+  const usingRange = filters.scope === "range" || Boolean(filters.from || filters.to);
+  const usingAll = filters.scope === "all";
+  const hasAnyFilter = usingRange || usingAll || filters.partnerId || filters.journalType || filters.q || filters.status || filters.accountId;
 
-  const prevMonth = () => (filters.month === 1 ? go({ year: filters.year - 1, month: 12 }) : go({ month: filters.month - 1 }));
-  const nextMonth = () => (filters.month === 12 ? go({ year: filters.year + 1, month: 1 }) : go({ month: filters.month + 1 }));
+  const prevMonth = () => (filters.month === 1 ? go({ year: filters.year - 1, month: 12, scope: "month", from: "", to: "" }) : go({ month: filters.month - 1, scope: "month", from: "", to: "" }));
+  const nextMonth = () => (filters.month === 12 ? go({ year: filters.year + 1, month: 1, scope: "month", from: "", to: "" }) : go({ month: filters.month + 1, scope: "month", from: "", to: "" }));
 
   const field = "w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900";
   const label = "block text-xs text-gray-500";
 
   return (
     <div aria-busy={pending} className={`mb-4 rounded-xl border border-gray-200 bg-white p-4 transition-opacity ${pending ? "opacity-70" : ""}`}>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => go({ scope: "month", from: "", to: "" })} className={`rounded-lg px-3 py-2 text-sm font-semibold ${!usingRange && !usingAll ? "bg-brand-600 text-white" : "border border-gray-200 text-gray-600"}`}>รายเดือน</button>
+        <button type="button" onClick={() => go({ scope: "range" })} className={`rounded-lg px-3 py-2 text-sm font-semibold ${usingRange ? "bg-brand-600 text-white" : "border border-gray-200 text-gray-600"}`}>ช่วงวันที่</button>
+        <button type="button" onClick={() => go({ scope: "all", from: "", to: "" })} className={`rounded-lg px-3 py-2 text-sm font-semibold ${usingAll ? "bg-brand-600 text-white" : "border border-gray-200 text-gray-600"}`}>ทั้งหมด</button>
+      </div>
       {/* แถวบน: เลื่อนเดือน + ค้นข้อความ */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
@@ -128,11 +136,11 @@ export default function JournalFilterBar({
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div>
           <span className={label}>วันที่ลงบัญชี ตั้งแต่</span>
-          <DateField value={filters.from} onCommit={(from) => go({ from })} className={`mt-1 ${field}`} />
+          <DateField value={filters.from} onCommit={(from) => go({ from, scope: "range" })} className={`mt-1 ${field}`} />
         </div>
         <div>
           <span className={label}>ถึงวันที่</span>
-          <DateField value={filters.to} onCommit={(to) => go({ to })} className={`mt-1 ${field}`} />
+          <DateField value={filters.to} onCommit={(to) => go({ to, scope: "range" })} className={`mt-1 ${field}`} />
         </div>
         <div>
           <span className={label}>ประเภทสมุดรายวัน</span>
@@ -168,7 +176,8 @@ export default function JournalFilterBar({
         ) : (
           <span className="text-gray-500">
             พบ {resultCount.toLocaleString("th-TH")} ใบสำคัญ
-            {usingRange && <span className="ml-1 text-gray-400">(ใช้ช่วงวันที่ที่เลือก ไม่ใช่ทั้งเดือน)</span>}
+            {usingRange && <span className="ml-1 text-gray-400">(ใช้ช่วงวันที่ที่เลือก)</span>}
+            {usingAll && <span className="ml-1 text-gray-400">(ข้อมูลทั้งหมด)</span>}
           </span>
         )}
         {hasAnyFilter && (

@@ -28,6 +28,7 @@ export default async function JournalPage({
     partnerId?: string;
     journalType?: string;
     q?: string;
+    scope?: string;
   };
 }) {
   const { permissions } = await requireSectionPage("ACCOUNTING");
@@ -41,8 +42,9 @@ export default async function JournalPage({
   // ถ้ากรอกช่วงวันที่มา ให้ใช้ช่วงนั้นแทนทั้งเดือน (กรอกข้างเดียวก็ได้ อีกข้างเปิดไว้)
   const from = searchParams.from ? parseDateOnly(searchParams.from) : null;
   const to = searchParams.to ? parseDateOnly(searchParams.to) : null;
-  const usingRange = Boolean(from || to);
-  const dateFilter: Prisma.DateTimeFilter = usingRange
+  const usingAll = searchParams.scope === "all";
+  const usingRange = !usingAll && (searchParams.scope === "range" || Boolean(from || to));
+  const dateFilter: Prisma.DateTimeFilter | undefined = usingAll ? undefined : usingRange
     ? { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) }
     : { gte: start, lte: end };
 
@@ -51,7 +53,7 @@ export default async function JournalPage({
   const journalType = isJournalType(searchParams.journalType) ? searchParams.journalType : "";
 
   const where: Prisma.AccJournalEntryWhereInput = {
-    date: dateFilter,
+    ...(dateFilter ? { date: dateFilter } : {}),
     // รายการชำระที่ผูกกับ PV เป็นแท็บ 3 ของเอกสารชุดเดียวกัน ไม่ใช่ใบสำคัญอีกใบในหน้ารายการ
     // ยังคงเก็บบรรทัดไว้ภายในระบบเพื่อผ่านรายการและออกรายงานบัญชีได้ครบ
     NOT: {
@@ -125,6 +127,7 @@ export default async function JournalPage({
     if (searchParams.status) params.set("status", searchParams.status);
     if (searchParams.from) params.set("from", searchParams.from);
     if (searchParams.to) params.set("to", searchParams.to);
+    if (searchParams.scope) params.set("scope", searchParams.scope);
     if (partnerId) params.set("partnerId", partnerId);
     if (journalType) params.set("journalType", journalType);
     if (q) params.set("q", q);
@@ -137,7 +140,9 @@ export default async function JournalPage({
         <div>
           <h1 className="mb-1 text-xl font-bold text-gray-900">บันทึกบัญชี</h1>
           <p className="text-sm text-gray-500">
-            {usingRange
+            {usingAll
+              ? "ใบสำคัญทั้งหมด"
+              : usingRange
               ? `ใบสำคัญช่วง ${searchParams.from || "เริ่มแรก"} ถึง ${searchParams.to || "ปัจจุบัน"}`
               : `ใบสำคัญทั้งหมดของเดือน ${thaiMonthLabel(year, month - 1)}`}
             {focusAccount && (
@@ -177,6 +182,7 @@ export default async function JournalPage({
         filters={{
           year,
           month,
+          scope: usingAll ? "all" : usingRange ? "range" : "month",
           from: searchParams.from ?? "",
           to: searchParams.to ?? "",
           partnerId,
@@ -189,13 +195,13 @@ export default async function JournalPage({
 
       {draftCount > 0 && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          มีใบสำคัญร่างค้างอยู่ {draftCount} ใบในเดือนนี้ — ยอดพวกนี้ยังไม่เข้างบการเงิน จนกว่าจะกดผ่านรายการ
+          มีใบสำคัญร่างค้างอยู่ {draftCount} ใบในช่วงที่แสดง — ยอดพวกนี้ยังไม่เข้างบการเงิน จนกว่าจะกดผ่านรายการ
         </div>
       )}
 
       {entries.length === 0 ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center text-sm text-gray-500">
-          ยังไม่มีใบสำคัญในเดือนนี้
+          ยังไม่มีใบสำคัญตามช่วงเวลาหรือเงื่อนไขที่เลือก
         </div>
       ) : (
         <div className="space-y-3">
