@@ -45,7 +45,7 @@ interface EntryWithLines {
     docNo: string | null;
     debit: Prisma.Decimal;
     credit: Prisma.Decimal;
-    account: { vatRole: string | null; type: string };
+    account: { code: string; vatRole: string | null; type: string };
     partner: { name: string; taxId: string | null; branchTag: string | null } | null;
   }[];
 }
@@ -56,7 +56,10 @@ async function fetchEntriesTouching(start: Date, end: Date, roles: ("OUTPUT" | "
     where: {
       status: "POSTED",
       ...(useClaimPeriod ? { OR: [{ date: { gte: start, lte: end } }, { sourceType: { in: ["MANUAL_TAX", "AI_AUTOKEY"] }, date: { lte: end } }] } : { date: { gte: start, lte: end } }),
-      lines: { some: { account: { vatRole: { in: roles } } } },
+      lines: { some: { account: { OR: [
+        { vatRole: { in: roles } },
+        ...(roles.includes("WHT") ? [{ code: { in: ["27123", "27124", "2130"] } }] : []),
+      ] } } },
     },
     orderBy: [{ date: "asc" }, { entryNo: "asc" }],
     select: {
@@ -72,7 +75,7 @@ async function fetchEntriesTouching(start: Date, end: Date, roles: ("OUTPUT" | "
           docNo: true,
           debit: true,
           credit: true,
-          account: { select: { vatRole: true, type: true } },
+          account: { select: { code: true, vatRole: true, type: true } },
           partner: { select: { name: true, taxId: true, branchTag: true } },
         },
       },
@@ -261,13 +264,13 @@ export async function journalWhtRows(start: Date, end: Date): Promise<JournalWht
       const creditSide = toSatang(l.credit) - toSatang(l.debit);
       const debitSide = -creditSide;
       // เฉพาะบัญชีภาษีหัก ณ ที่จ่ายฝั่งหนี้สิน (ค้างนำส่ง) — ไม่ใช่บัญชีภาษีถูกหักที่เป็นสินทรัพย์
-      if (l.account.vatRole === "WHT" && l.account.type === "LIABILITY") wht += creditSide;
+      if (l.account.type === "LIABILITY" && (l.account.vatRole === "WHT" || ["27123", "27124", "2130"].includes(l.account.code))) wht += creditSide;
       else if (l.account.vatRole === null && l.account.type === "EXPENSE" && debitSide > 0) base += debitSide;
     }
     if (wht <= 0) continue;
 
     const p = partnerOf(e);
-    const whtLine = e.lines.find((l) => l.account.vatRole === "WHT");
+    const whtLine = e.lines.find((l) => l.account.vatRole === "WHT" || ["27123", "27124", "2130"].includes(l.account.code));
     rows.push({
       entryId: e.id,
       entryNo: e.entryNo,

@@ -45,8 +45,12 @@ export async function POST(req: NextRequest) {
   // ผูก entryId ไว้ เพื่อไม่ให้รายการเดียวกันโผล่ซ้ำในส่วน "ยังไม่ได้ออกหนังสือรับรอง"
   let entryId: string | null = null;
   if (expenseAccountId && creditAccountId) {
-    const whtAccountCode = formType === "PND53" ? SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE : SYSTEM_ACCOUNTS.WHT_PAYABLE;
-    const whtAccount = await prisma.accAccount.findUnique({ where: { code: whtAccountCode }, select: { id: true } });
+    const whtAccountCode = formType === "PND53" ? SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE : SYSTEM_ACCOUNTS.WHT_PND3_PAYABLE;
+    const whtAccount = await prisma.accAccount.findFirst({
+      where: { code: formType === "PND53" ? whtAccountCode : { in: [whtAccountCode, SYSTEM_ACCOUNTS.WHT_PAYABLE] } },
+      orderBy: formType === "PND3" ? { code: "desc" } : undefined,
+      select: { id: true },
+    });
     if (!whtAccount) {
       return NextResponse.json({ error: `ไม่พบบัญชีภาษีหัก ณ ที่จ่ายค้างนำส่ง รหัส ${whtAccountCode} ในผังบัญชี` }, { status: 400 });
     }

@@ -16,8 +16,8 @@ export class JournalWhtError extends Error {
 
 interface DraftLineLike {
   accountId: string;
-  debit?: number;
-  credit?: number;
+  debit?: number | Prisma.Decimal;
+  credit?: number | Prisma.Decimal;
   partnerId?: string | null;
 }
 
@@ -54,20 +54,46 @@ interface ValidationLine extends DraftLineLike {
   account?: { code: string; type: string; vatRole: string | null };
 }
 
+const PND3_ACCOUNT_CODES: Set<string> = new Set([SYSTEM_ACCOUNTS.WHT_PND3_PAYABLE, SYSTEM_ACCOUNTS.WHT_PAYABLE]);
+
+function isWhtLiabilityAccount(account: ValidationLine["account"]) {
+  return Boolean(account && account.type === "LIABILITY" && (account.vatRole === "WHT" || PND3_ACCOUNT_CODES.has(account.code) || account.code === SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE));
+}
+
+export function inferJournalWhtReview(entry: { date: Date; description: string; lines: Array<ValidationLine> }): JournalWhtTaxReview | null {
+  const whtLine = entry.lines.find((line) => isWhtLiabilityAccount(line.account) && toSatang(line.credit) - toSatang(line.debit) > 0);
+  if (!whtLine?.account) return null;
+  const withheld = toSatang(whtLine.credit) - toSatang(whtLine.debit);
+  const base = entry.lines.reduce((sum, line) => {
+    const debitSide = toSatang(line.debit) - toSatang(line.credit);
+    return line.account?.type === "EXPENSE" && debitSide > 0 ? sum + debitSide : sum;
+  }, 0);
+  if (base <= 0 || withheld <= 0) return null;
+  const ratePercent = Math.round((withheld / base) * 10000) / 100;
+  if (ratePercent <= 0 || ratePercent > 100) return null;
+  return {
+    formType: whtLine.account.code === SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE ? "PND53" : "PND3",
+    payDate: entry.date.toISOString().slice(0, 10),
+    incomeType: entry.description.trim() || "ค่าบริการอื่น ๆ ม.40(8)",
+    ratePercent,
+    baseAmountSatang: base,
+  };
+}
+
 function validateAmounts(lines: ValidationLine[], wht: JournalWhtTaxReview | null) {
   let derivedBase = 0;
   let withheld = 0;
   for (const line of lines) {
     const debitSide = toSatang(line.debit) - toSatang(line.credit);
-    if (line.account?.vatRole === "WHT" && line.account.type === "LIABILITY") withheld += -debitSide;
+    if (isWhtLiabilityAccount(line.account)) withheld += -debitSide;
     else if (!line.account?.vatRole && debitSide > 0) derivedBase += debitSide;
   }
   if (withheld <= 0) return { metadata: {} as JournalTaxMetadata, base: 0, withheld: 0 };
   if (!wht) throw new JournalWhtError("กรอกแบบ ภ.ง.ด. วันที่จ่าย ประเภทเงินได้ และอัตราหัก ณ ที่จ่ายให้ครบ");
   const base = wht.baseAmountSatang ?? derivedBase;
-  const requiredAccount = wht.formType === "PND53" ? SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE : SYSTEM_ACCOUNTS.WHT_PAYABLE;
-  const hasCorrectAccount = lines.some((line) => line.account?.code === requiredAccount && toSatang(line.credit) - toSatang(line.debit) > 0);
-  if (!hasCorrectAccount) throw new JournalWhtError(`แบบ ${wht.formType === "PND53" ? "ภ.ง.ด.53" : "ภ.ง.ด.3"} ต้องใช้บัญชีภาษีหัก ณ ที่จ่ายรหัส ${requiredAccount}`);
+  const requiredAccounts: string[] = wht.formType === "PND53" ? [SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE] : [...PND3_ACCOUNT_CODES];
+  const hasCorrectAccount = lines.some((line) => requiredAccounts.includes(line.account?.code ?? "") && toSatang(line.credit) - toSatang(line.debit) > 0);
+  if (!hasCorrectAccount) throw new JournalWhtError(`แบบ ${wht.formType === "PND53" ? "ภ.ง.ด.53" : "ภ.ง.ด.3"} ต้องใช้บัญชีภาษีหัก ณ ที่จ่ายรหัส ${requiredAccounts.join(" หรือ ")}`);
   const expected = withholdingFromPercent(base, wht.ratePercent).amount;
   if (base <= 0) throw new JournalWhtError("ไม่พบฐานภาษีสำหรับคำนวณภาษีหัก ณ ที่จ่าย");
   if (expected !== withheld) {
@@ -107,7 +133,7 @@ export async function assertJournalWhtEntryReady(entryId: string) {
   ]);
   if (!entry) throw new JournalWhtError("ไม่พบใบสำคัญนี้");
   const metadata = parseJournalTaxMetadata(entry.taxMetadata);
-  const wht = metadata.wht ?? journalWhtReviewFromCertificate(certificate);
+  const wht = metadata.wht ?? journalWhtReviewFromCertificate(certificate) ?? inferJournalWhtReview(entry);
   const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), wht);
   if (result.withheld > 0) validatePartner(wht, entry.lines.find((line) => line.partner)?.partner ?? null);
   return result;
@@ -125,7 +151,7 @@ export async function syncJournalWhtCertificate(entryId: string, userId?: string
     return;
   }
   const metadata = parseJournalTaxMetadata(entry.taxMetadata);
-  const wht = metadata.wht ?? journalWhtReviewFromCertificate(existing);
+  const wht = metadata.wht ?? journalWhtReviewFromCertificate(existing) ?? inferJournalWhtReview(entry);
   const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), wht);
   if (!wht || result.withheld <= 0) {
     if (existing && !existing.voided) await prisma.accWhtCertificate.update({ where: { id: existing.id }, data: { voided: true } });

@@ -4,7 +4,7 @@ import { prisma } from "@lamunn/db-finance";
 import { getBranchOptions, getEntrySuggestions, getPartnerOptions, getPostableAccounts } from "@/lib/accounting/refData";
 import { requireSectionPage } from "@/lib/permissions";
 import JournalEntryForm from "@/components/accounting/JournalEntryForm";
-import { journalWhtReviewFromCertificate, parseJournalTaxMetadata } from "@/lib/accounting/journalWht";
+import { inferJournalWhtReview, journalWhtReviewFromCertificate, parseJournalTaxMetadata } from "@/lib/accounting/journalWht";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
   const [entry, accounts, branches, partners, suggestions] = await Promise.all([
     prisma.accJournalEntry.findUnique({
       where: { id: params.id },
-      include: { lines: { orderBy: { sortOrder: "asc" } } },
+      include: { lines: { orderBy: { sortOrder: "asc" }, include: { account: { select: { code: true, type: true, vatRole: true } } } } },
     }),
     getPostableAccounts(),
     getBranchOptions(),
@@ -35,7 +35,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
 
   const linkedPayment = entry.journalType === "PURCHASE" || entry.journalType === "SALES" ? await prisma.accJournalEntry.findFirst({
     where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] }, sourceKey: entry.id, status: { not: "VOID" } },
-    include: { lines: { orderBy: { sortOrder: "asc" } } },
+    include: { lines: { orderBy: { sortOrder: "asc" }, include: { account: { select: { code: true, type: true, vatRole: true } } } } },
   }) : null;
 
   const descSuggestions = suggestions.descriptions;
@@ -52,6 +52,8 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
   ]);
   const entryCertificateReview = journalWhtReviewFromCertificate(entryCertificate);
   const linkedCertificateReview = journalWhtReviewFromCertificate(linkedCertificate);
+  const inferredEntryReview = inferJournalWhtReview(entry);
+  const inferredLinkedReview = linkedPayment ? inferJournalWhtReview(linkedPayment) : null;
 
   return (
     <div>
@@ -104,12 +106,13 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           description: entry.description,
           includeTaxReport: Boolean(linkedPurchaseInvoice) || entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
           taxReportLocked: Boolean(linkedPurchaseInvoice),
-          whtTaxReview: taxMetadata.wht ?? entryCertificateReview ?? null,
+          whtTaxReview: taxMetadata.wht ?? entryCertificateReview ?? inferredEntryReview ?? null,
           whtCertificate: linkedCertificate
             ? { id: linkedCertificate.id, docNo: linkedCertificate.docNo, formType: linkedCertificate.formType }
             : entryCertificate
               ? { id: entryCertificate.id, docNo: entryCertificate.docNo, formType: entryCertificate.formType }
               : null,
+          canSyncWhtCertificate: entry.status === "POSTED" && Boolean(inferredEntryReview || inferredLinkedReview),
           claimPeriod: linkedPurchaseInvoice?.claimPeriod?.toISOString().slice(0, 7) ?? taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
           settlesEntryId: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(entry.sourceType ?? "") ? entry.sourceKey : null,
           linkedPayment: linkedPayment ? {
@@ -117,7 +120,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
             entryNo: linkedPayment.entryNo,
             date: linkedPayment.date.toISOString().slice(0, 10),
             status: linkedPayment.status,
-            whtTaxReview: linkedPaymentTaxMetadata.wht ?? linkedPaymentTaxMetadata.receivedWht ?? linkedCertificateReview ?? null,
+            whtTaxReview: linkedPaymentTaxMetadata.wht ?? linkedPaymentTaxMetadata.receivedWht ?? linkedCertificateReview ?? inferredLinkedReview ?? null,
             lines: linkedPayment.lines.map((line) => ({
               accountId: line.accountId,
               debit: Number(line.debit) ? String(Number(line.debit)) : "",

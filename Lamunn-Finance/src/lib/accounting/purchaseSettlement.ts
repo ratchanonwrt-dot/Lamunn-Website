@@ -37,7 +37,11 @@ export async function buildPurchaseSettlementLines(purchaseLines: DraftLine[], p
     return account?.code !== "2110" && !account?.vatRole && debitSide > 0 ? sum + debitSide : sum;
   }, 0);
   const whtSatang = formType ? withholdingFromPercent(baseSatang, Number(whtTaxReview?.ratePercent)).amount : 0;
-  const whtAccount = formType ? await prisma.accAccount.findFirst({ where: { code: formType === "PND53" ? "27124" : "2130" }, select: { id: true } }) : null;
+  const whtAccount = formType ? await prisma.accAccount.findFirst({
+    where: { code: formType === "PND53" ? "27124" : { in: ["27123", "2130"] } },
+    orderBy: formType === "PND3" ? { code: "desc" } : undefined,
+    select: { id: true },
+  }) : null;
   if (formType && !whtAccount) throw new AccountingError("ไม่พบบัญชีภาษีหัก ณ ที่จ่ายที่กำหนด");
   if (payableSatang - whtSatang <= 0) throw new AccountingError("ยอดจ่ายสุทธิต้องมากกว่าศูนย์");
 

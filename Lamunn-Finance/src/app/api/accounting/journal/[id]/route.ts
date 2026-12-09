@@ -4,7 +4,7 @@ import { requireSectionApi } from "@/lib/permissions";
 import { revalidateAccountingRef, ACC_JOURNAL_TAG } from "@/lib/accounting/refData";
 import { parseDateOnly } from "@/lib/dates";
 import { createEntry, postEntry, voidEntry, unpostEntry, restoreEntry, updateEntry, AccountingError } from "@/lib/accounting/post";
-import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
+import { JournalWhtError, syncJournalWhtCertificate, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
@@ -128,6 +128,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const { action } = await req.json();
   try {
+    if (action === "syncWht") {
+      await syncJournalWhtCertificate(params.id, staff.staffId);
+      const certificate = await prisma.accWhtCertificate.findFirst({ where: { entryId: params.id, voided: false }, orderBy: { createdAt: "desc" } });
+      if (!certificate) throw new JournalWhtError("ไม่สามารถสร้างหนังสือรับรองได้ กรุณาตรวจคู่ค้า ที่อยู่ ฐานภาษี และบัญชี ภ.ง.ด. ในรายการนี้");
+      return NextResponse.json({ certificate });
+    }
     const linkedPayment = await prisma.accJournalEntry.findFirst({
       where: {
         sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] },
@@ -161,7 +167,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (linkedPayment) await restoreEntry(linkedPayment.id, staff.staffId);
       return NextResponse.json({ entry });
     }
-    return NextResponse.json({ error: "action ต้องเป็น post, unpost, restore หรือ void" }, { status: 400 });
+    return NextResponse.json({ error: "action ต้องเป็น post, unpost, restore, syncWht หรือ void" }, { status: 400 });
   } catch (e) {
     if (e instanceof AccountingError || e instanceof JournalWhtError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;

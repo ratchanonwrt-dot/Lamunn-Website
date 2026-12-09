@@ -55,6 +55,7 @@ export interface JournalEntryInitial {
   taxReportLocked?: boolean;
   whtTaxReview?: JournalWhtTaxReview | null;
   whtCertificate?: { id: string; docNo: string; formType: "PND3" | "PND53" } | null;
+  canSyncWhtCertificate?: boolean;
   settlesEntryId?: string | null;
   claimPeriod?: string | null;
   linkedPayment?: {
@@ -189,11 +190,11 @@ export default function JournalEntryForm({
   const isAutokey = Boolean(autokeyDocumentId || autokeyDraftId);
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const taxLines = useMemo(
-    () => lines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter((item) => Boolean(item.account?.vatRole)),
+    () => lines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter((item) => Boolean(item.account?.vatRole || ["27123", "27124", "2130"].includes(item.account?.code ?? ""))),
     [accountById, lines],
   );
   const paymentTaxLines = useMemo(
-    () => paymentDraftLines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter((item) => Boolean(item.account?.vatRole)),
+    () => paymentDraftLines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter((item) => Boolean(item.account?.vatRole || ["27123", "27124", "2130"].includes(item.account?.code ?? ""))),
     [accountById, paymentDraftLines],
   );
   const vatLines = taxLines.filter(({ account }) => account?.vatRole === "INPUT" || account?.vatRole === "OUTPUT");
@@ -237,8 +238,8 @@ export default function JournalEntryForm({
     return account && !account.vatRole && account.code !== "2110" && debitSide > 0 ? sum + debitSide : sum;
   }, 0), [accountById, lines]);
   const missingTaxDocNo = includeTaxReport && taxLines.some(({ line, account }) => (account?.vatRole === "INPUT" || account?.vatRole === "OUTPUT") && !line.docNo.trim());
-  const primaryWhtPayableAmount = useMemo(() => taxLines.reduce((sum, { line, account }) => account?.vatRole === "WHT" && account.type === "LIABILITY" ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [taxLines]);
-  const paymentWhtPayableAmount = useMemo(() => paymentTaxLines.reduce((sum, { line, account }) => account?.vatRole === "WHT" && account.type === "LIABILITY" ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [paymentTaxLines]);
+  const primaryWhtPayableAmount = useMemo(() => taxLines.reduce((sum, { line, account }) => account?.type === "LIABILITY" && (account.vatRole === "WHT" || ["27123", "27124", "2130"].includes(account.code)) ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [taxLines]);
+  const paymentWhtPayableAmount = useMemo(() => paymentTaxLines.reduce((sum, { line, account }) => account?.type === "LIABILITY" && (account.vatRole === "WHT" || ["27123", "27124", "2130"].includes(account.code)) ? sum + satang(line.credit) - satang(line.debit) : sum, 0), [paymentTaxLines]);
   const paymentWhtReceivableAmount = useMemo(() => paymentTaxLines.reduce((sum, { line, account }) => account?.code === "1160" && account.type === "ASSET" ? sum + satang(line.debit) - satang(line.credit) : sum, 0), [paymentTaxLines]);
   const whtPayableAmount = isSalesWorkflow ? paymentWhtReceivableAmount : paymentWhtPayableAmount > 0 ? paymentWhtPayableAmount : primaryWhtPayableAmount;
   const derivedWhtBaseAmount = useMemo(() => lines.reduce((sum, line) => {
@@ -249,12 +250,13 @@ export default function JournalEntryForm({
   const whtBaseAmount = whtBaseText.trim() ? Math.abs(satang(whtBaseText)) : derivedWhtBaseAmount;
   const expectedWhtAmount = withholdingFromPercent(whtBaseAmount, whtRatePercent).amount;
   const hasWhtPayable = whtPayableAmount > 0;
-  const requiredWhtAccountCode = isSalesWorkflow ? "1160" : whtFormType === "PND53" ? "27124" : "2130";
+  const requiredWhtAccountCode = isSalesWorkflow ? "1160" : whtFormType === "PND53" ? "27124" : "27123";
+  const acceptedWhtAccountCodes = whtFormType === "PND3" ? ["27123", "2130"] : [requiredWhtAccountCode];
   const createsCurrentWht = Boolean(currentSettlementTarget && whtFormType && expectedWhtAmount > 0);
   const effectiveWhtPayableAmount = hasWhtPayable ? whtPayableAmount : createsCurrentWht ? expectedWhtAmount : 0;
   const whtAccountMatches = !whtFormType
-    || [...taxLines, ...paymentTaxLines].some(({ line, account }) => account?.code === requiredWhtAccountCode && (isSalesWorkflow ? satang(line.debit) - satang(line.credit) : satang(line.credit) - satang(line.debit)) > 0)
-    || Boolean(currentSettlementTarget && accounts.some((account) => account.code === requiredWhtAccountCode));
+    || [...taxLines, ...paymentTaxLines].some(({ line, account }) => acceptedWhtAccountCodes.includes(account?.code ?? "") && (isSalesWorkflow ? satang(line.debit) - satang(line.credit) : satang(line.credit) - satang(line.debit)) > 0)
+    || Boolean(currentSettlementTarget && accounts.some((account) => acceptedWhtAccountCodes.includes(account.code)));
   const whtReviewReady = !whtFormType
     ? !hasWhtPayable
     : Boolean(whtPayDate && whtIncomeType.trim()) && Number(whtRatePercent) > 0 && effectiveWhtPayableAmount > 0 && expectedWhtAmount === effectiveWhtPayableAmount && whtAccountMatches;
@@ -307,7 +309,7 @@ export default function JournalEntryForm({
     const readyForWht = Boolean(whtFormType && whtIncomeType.trim() && Number(whtRatePercent) > 0);
     const base = whtBaseText.trim() ? Math.abs(satang(whtBaseText)) : purchase.baseAmountSatang;
     const whtAmount = readyForWht ? withholdingFromPercent(base, whtRatePercent).amount : 0;
-    const whtAccount = readyForWht ? accounts.find((account) => account.code === (whtFormType === "PND53" ? "27124" : "2130")) : null;
+    const whtAccount = readyForWht ? accounts.find((account) => account.code === (whtFormType === "PND53" ? "27124" : "27123")) ?? accounts.find((account) => account.code === "2130") : null;
     const netPayment = purchase.amountSatang - (whtAccount ? whtAmount : 0);
     if (netPayment <= 0) return;
     setLines([
@@ -970,6 +972,25 @@ export default function JournalEntryForm({
         </div>
       )}
       </fieldset>
+
+      {activeSheet === "WHT" && readOnly && entryId && initial?.canSyncWhtCertificate && !initial.whtCertificate && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            startTransition(async () => {
+              setError("");
+              const response = await fetch(`/api/accounting/journal/${entryId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "syncWht" }) });
+              const data = await response.json();
+              if (!response.ok) { setError(data.error || "สร้างหนังสือรับรองไม่สำเร็จ"); return; }
+              router.refresh();
+            });
+          }}
+          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-50"
+        >
+          <Printer size={15} /> สร้างหนังสือรับรอง 50 ทวิจาก PY นี้
+        </button>
+      )}
 
       {error && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
 

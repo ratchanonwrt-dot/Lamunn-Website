@@ -355,7 +355,7 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
       where: {
         status: "POSTED",
         date: { gte: start, lte: end },
-        account: { code: formType === "PND53" ? SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE : SYSTEM_ACCOUNTS.WHT_PAYABLE },
+        account: { code: formType === "PND53" ? SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE : { in: [SYSTEM_ACCOUNTS.WHT_PND3_PAYABLE, SYSTEM_ACCOUNTS.WHT_PAYABLE] } },
       },
       _sum: { debit: true, credit: true },
     }),
