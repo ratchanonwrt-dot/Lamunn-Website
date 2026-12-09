@@ -163,6 +163,15 @@ export default async function WhtReportView({
                       {r.docNo}
                       <span className="ml-1 font-sans text-[10px] text-gray-400">พิมพ์ 50 ทวิ</span>
                     </Link>
+                    {r.entryId && r.entryNo && (
+                      <Link
+                        href={`/accounting/journal/${r.entryId}/edit`}
+                        className="mt-0.5 block font-sans text-[10px] text-gray-500 hover:text-brand-700 hover:underline"
+                        title="เปิดสมุดรายวันจ่ายที่เชื่อมกับหนังสือรับรอง"
+                      >
+                        สมุดรายวันจ่าย {r.entryNo}{r.entryStatus === "DRAFT" ? " · ร่าง" : ""}
+                      </Link>
+                    )}
                   </td>
                   <td className="py-1.5 px-2 text-gray-800">
                     {formatWhtPayeeDisplayName(formType, r.payeeName, r.payeeBranchTag)}

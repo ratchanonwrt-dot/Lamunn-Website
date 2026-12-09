@@ -45,20 +45,30 @@ export async function POST(req: NextRequest) {
   // ผูก entryId ไว้ เพื่อไม่ให้รายการเดียวกันโผล่ซ้ำในส่วน "ยังไม่ได้ออกหนังสือรับรอง"
   let entryId: string | null = null;
   if (expenseAccountId && creditAccountId) {
-    const whtAccount = await prisma.accAccount.findUnique({ where: { code: SYSTEM_ACCOUNTS.WHT_PAYABLE }, select: { id: true } });
+    const whtAccountCode = formType === "PND53" ? SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE : SYSTEM_ACCOUNTS.WHT_PAYABLE;
+    const whtAccount = await prisma.accAccount.findUnique({ where: { code: whtAccountCode }, select: { id: true } });
     if (!whtAccount) {
-      return NextResponse.json({ error: `ไม่พบบัญชีภาษีหัก ณ ที่จ่ายค้างนำส่ง รหัส ${SYSTEM_ACCOUNTS.WHT_PAYABLE} ในผังบัญชี` }, { status: 400 });
+      return NextResponse.json({ error: `ไม่พบบัญชีภาษีหัก ณ ที่จ่ายค้างนำส่ง รหัส ${whtAccountCode} ในผังบัญชี` }, { status: 400 });
     }
     try {
       const entry = await createEntry({
         date,
         journalType: "PAYMENT",
         description: `จ่าย ${String(payeeName).trim()} หัก ณ ที่จ่าย ${(rate * 100).toFixed(2)}%`,
+        taxMetadata: {
+          wht: {
+            formType,
+            payDate: date.toISOString().slice(0, 10),
+            incomeType: String(incomeType).trim(),
+            ratePercent: rate * 100,
+            baseAmountSatang: base,
+          },
+        },
         userId: staff.staffId,
         lines: [
           { accountId: expenseAccountId, debit: toBaht(base), partnerId: partnerId || null, memo: String(incomeType).trim() },
           { accountId: creditAccountId, credit: toBaht(base - whtAmount), partnerId: partnerId || null },
-          { accountId: whtAccount.id, credit: toBaht(whtAmount), memo: "ภาษีหัก ณ ที่จ่าย" },
+          { accountId: whtAccount.id, credit: toBaht(whtAmount), partnerId: partnerId || null, memo: `ภาษีหัก ณ ที่จ่าย ${formType}` },
         ],
       });
       entryId = entry.id;

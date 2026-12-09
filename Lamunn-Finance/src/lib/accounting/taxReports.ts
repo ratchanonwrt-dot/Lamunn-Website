@@ -322,6 +322,9 @@ export interface WhtRow {
   base: number;
   rate: number;
   wht: number;
+  entryId?: string | null;
+  entryNo?: string | null;
+  entryStatus?: string | null;
 }
 
 export interface WhtReport {
@@ -359,6 +362,12 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
     journalWhtRows(start, end),
   ]);
 
+  const certificateEntries = await prisma.accJournalEntry.findMany({
+    where: { id: { in: certs.flatMap((certificate) => certificate.entryId ? [certificate.entryId] : []) } },
+    select: { id: true, entryNo: true, status: true },
+  });
+  const certificateEntryById = new Map(certificateEntries.map((entry) => [entry.id, entry]));
+
   const rows: WhtRow[] = certs.map((c) => ({
     id: c.id,
     docNo: c.docNo,
@@ -370,6 +379,9 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
     base: toSatang(c.baseAmount),
     rate: c.whtRate,
     wht: toSatang(c.whtAmount),
+    entryId: c.entryId,
+    entryNo: c.entryId ? certificateEntryById.get(c.entryId)?.entryNo ?? null : null,
+    entryStatus: c.entryId ? certificateEntryById.get(c.entryId)?.status ?? null : null,
   }));
 
   let glWhtPayable = 0;

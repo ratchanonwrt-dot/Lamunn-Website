@@ -132,6 +132,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       where: {
         sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] },
         sourceKey: params.id,
+        status: { not: "VOID" },
       },
       select: { id: true },
     });

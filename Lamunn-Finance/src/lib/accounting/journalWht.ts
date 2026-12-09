@@ -40,7 +40,7 @@ export function parseJournalTaxMetadata(raw: unknown): JournalTaxMetadata {
   return { wht: readWht(source.wht), receivedWht: readWht(source.receivedWht), ...(claimPeriod ? { claimPeriod } : {}) };
 }
 
-function reviewFromCertificate(certificate: { formType: "PND3" | "PND53"; payDate: Date; incomeType: string; whtRate: number; baseAmount: Prisma.Decimal } | null) {
+export function journalWhtReviewFromCertificate(certificate: { formType: "PND3" | "PND53"; payDate: Date; incomeType: string; whtRate: number; baseAmount: Prisma.Decimal } | null | undefined) {
   return certificate ? {
     formType: certificate.formType,
     payDate: certificate.payDate.toISOString().slice(0, 10),
@@ -107,7 +107,7 @@ export async function assertJournalWhtEntryReady(entryId: string) {
   ]);
   if (!entry) throw new JournalWhtError("ไม่พบใบสำคัญนี้");
   const metadata = parseJournalTaxMetadata(entry.taxMetadata);
-  const wht = metadata.wht ?? reviewFromCertificate(certificate);
+  const wht = metadata.wht ?? journalWhtReviewFromCertificate(certificate);
   const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), wht);
   if (result.withheld > 0) validatePartner(wht, entry.lines.find((line) => line.partner)?.partner ?? null);
   return result;
@@ -125,7 +125,7 @@ export async function syncJournalWhtCertificate(entryId: string, userId?: string
     return;
   }
   const metadata = parseJournalTaxMetadata(entry.taxMetadata);
-  const wht = metadata.wht ?? reviewFromCertificate(existing);
+  const wht = metadata.wht ?? journalWhtReviewFromCertificate(existing);
   const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), wht);
   if (!wht || result.withheld <= 0) {
     if (existing && !existing.voided) await prisma.accWhtCertificate.update({ where: { id: existing.id }, data: { voided: true } });

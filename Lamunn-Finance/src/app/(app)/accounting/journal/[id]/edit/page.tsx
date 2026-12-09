@@ -4,7 +4,7 @@ import { prisma } from "@lamunn/db-finance";
 import { getBranchOptions, getEntrySuggestions, getPartnerOptions, getPostableAccounts } from "@/lib/accounting/refData";
 import { requireSectionPage } from "@/lib/permissions";
 import JournalEntryForm from "@/components/accounting/JournalEntryForm";
-import { parseJournalTaxMetadata } from "@/lib/accounting/journalWht";
+import { journalWhtReviewFromCertificate, parseJournalTaxMetadata } from "@/lib/accounting/journalWht";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +46,12 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
     select: { id: true, claimPeriod: true },
   }) : null;
   const linkedPaymentTaxMetadata = parseJournalTaxMetadata(linkedPayment?.taxMetadata);
+  const [entryCertificate, linkedCertificate] = await Promise.all([
+    prisma.accWhtCertificate.findFirst({ where: { entryId: entry.id, voided: false }, orderBy: { createdAt: "desc" } }),
+    linkedPayment ? prisma.accWhtCertificate.findFirst({ where: { entryId: linkedPayment.id, voided: false }, orderBy: { createdAt: "desc" } }) : null,
+  ]);
+  const entryCertificateReview = journalWhtReviewFromCertificate(entryCertificate);
+  const linkedCertificateReview = journalWhtReviewFromCertificate(linkedCertificate);
 
   return (
     <div>
@@ -98,7 +104,12 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           description: entry.description,
           includeTaxReport: Boolean(linkedPurchaseInvoice) || entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
           taxReportLocked: Boolean(linkedPurchaseInvoice),
-          whtTaxReview: taxMetadata.wht ?? null,
+          whtTaxReview: taxMetadata.wht ?? entryCertificateReview ?? null,
+          whtCertificate: linkedCertificate
+            ? { id: linkedCertificate.id, docNo: linkedCertificate.docNo, formType: linkedCertificate.formType }
+            : entryCertificate
+              ? { id: entryCertificate.id, docNo: entryCertificate.docNo, formType: entryCertificate.formType }
+              : null,
           claimPeriod: linkedPurchaseInvoice?.claimPeriod?.toISOString().slice(0, 7) ?? taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
           settlesEntryId: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(entry.sourceType ?? "") ? entry.sourceKey : null,
           linkedPayment: linkedPayment ? {
@@ -106,7 +117,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
             entryNo: linkedPayment.entryNo,
             date: linkedPayment.date.toISOString().slice(0, 10),
             status: linkedPayment.status,
-            whtTaxReview: linkedPaymentTaxMetadata.wht ?? linkedPaymentTaxMetadata.receivedWht ?? null,
+            whtTaxReview: linkedPaymentTaxMetadata.wht ?? linkedPaymentTaxMetadata.receivedWht ?? linkedCertificateReview ?? null,
             lines: linkedPayment.lines.map((line) => ({
               accountId: line.accountId,
               debit: Number(line.debit) ? String(Number(line.debit)) : "",

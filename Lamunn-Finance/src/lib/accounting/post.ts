@@ -237,7 +237,13 @@ export async function updateEntry(entryId: string, draft: Omit<DraftEntry, "sour
 export async function postEntry(entryId: string, userId?: string | null) {
   const entry = await prisma.accJournalEntry.findUnique({ where: { id: entryId }, include: { lines: true } });
   if (!entry) throw new AccountingError("ไม่พบใบสำคัญนี้");
-  if (entry.status === "POSTED") return entry;
+  if (entry.status === "POSTED") {
+    // รองรับรายการเดิมที่ผ่านรายการแล้วแต่หนังสือรับรองยังไม่ถูกสร้าง/เคยหลุดการเชื่อมโยง
+    // การเรียกผ่านรายการซ้ำต้องซิงก์ 50 ทวิกลับจากข้อมูลแท็บ 4 โดยไม่สร้างใบสำคัญซ้ำ
+    await assertJournalWhtEntryReady(entryId);
+    await syncJournalWhtCertificate(entryId, userId);
+    return entry;
+  }
   if (entry.status === "VOID") throw new AccountingError("ใบสำคัญนี้ถูกยกเลิกไปแล้ว ผ่านรายการไม่ได้");
 
   validateLines(entry.lines.map((l) => ({ accountId: l.accountId, debit: Number(l.debit), credit: Number(l.credit) })));

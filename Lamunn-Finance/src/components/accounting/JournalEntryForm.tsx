@@ -54,6 +54,7 @@ export interface JournalEntryInitial {
   includeTaxReport?: boolean;
   taxReportLocked?: boolean;
   whtTaxReview?: JournalWhtTaxReview | null;
+  whtCertificate?: { id: string; docNo: string; formType: "PND3" | "PND53" } | null;
   settlesEntryId?: string | null;
   claimPeriod?: string | null;
   linkedPayment?: {
@@ -900,6 +901,16 @@ export default function JournalEntryForm({
           <div>
             <h2 className="font-semibold text-gray-900">{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่ายของการรับชำระ" : "ภาษีหัก ณ ที่จ่ายของการชำระ"}</h2>
             <p className="mt-1 text-xs text-gray-500">{isSalesWorkflow ? "ข้อมูลชุดนี้เชื่อมกับรายการรับชำระในแท็บ 3 และลงบัญชีภาษีถูกหัก ณ ที่จ่าย 1160" : "ข้อมูลชุดนี้เชื่อมกับรายการชำระในแท็บ 3 และใช้ชุดเดียวกับรายงาน ภ.ง.ด. เมื่อผ่านรายการ"}</p>
+            {initial?.whtCertificate && (
+              <a
+                href={`/print/wht/${initial.whtCertificate.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-white px-3 py-1.5 text-xs font-medium text-violet-700 hover:bg-violet-50"
+              >
+                <Printer size={14} /> เปิดหนังสือรับรอง 50 ทวิ {initial.whtCertificate.docNo}
+              </a>
+            )}
           </div>
           {!currentSettlementTarget && !selectedPurchase && !hasWhtPayable ? (
             <div className="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center">
