@@ -167,41 +167,29 @@ export async function syncJournalWhtCertificate(entryId: string, userId?: string
     incomeType: wht.incomeType, baseAmount: toBaht(result.base), whtRate: wht.ratePercent / 100,
     whtAmount: toBaht(result.withheld), entryId, voided: false, createdBy: userId ?? entry.createdBy,
   } satisfies Omit<Prisma.AccWhtCertificateUncheckedCreateInput, "docNo">;
-  if (existing) await prisma.accWhtCertificate.update({ where: { id: existing.id }, data });
-  else await prisma.accWhtCertificate.create({ data: { ...data, docNo: await nextWhtDocNo(data.payDate) } });
-}
-
-/** ซ่อมรายการเก่าที่ผ่านสมุดรายวันจ่ายแล้ว แต่ยังไม่มีหนังสือรับรองผูกกับ PY
- *
- * รายการใหม่ถูกสร้าง 50 ทวิจาก postEntry อยู่แล้ว ฟังก์ชันนี้มีไว้รองรับข้อมูลก่อนปรับระบบ
- * และทำงานเฉพาะรายการที่ระบุบัญชี ภ.ง.ด.3/53 ชัดเจน จึงไม่เดาแบบจากชื่อคู่ค้า */
-export async function syncMissingPostedJournalWhtCertificates(start: Date, end: Date, formType: "PND3" | "PND53") {
-  const accountCodes = formType === "PND53"
-    ? [SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE]
-    : [SYSTEM_ACCOUNTS.WHT_PND3_PAYABLE, SYSTEM_ACCOUNTS.WHT_PAYABLE];
-  const entries = await prisma.accJournalEntry.findMany({
-    where: {
-      status: "POSTED",
-      journalType: "PAYMENT",
-      date: { gte: start, lte: end },
-      lines: { some: { account: { code: { in: accountCodes } }, credit: { gt: 0 } } },
-    },
-    select: { id: true, postedBy: true, createdBy: true },
-  });
-  if (entries.length === 0) return;
-  const certificates = await prisma.accWhtCertificate.findMany({
-    where: { entryId: { in: entries.map((entry) => entry.id) }, voided: false },
-    select: { entryId: true },
-  });
-  const linkedEntryIds = new Set(certificates.flatMap((certificate) => certificate.entryId ? [certificate.entryId] : []));
-  for (const entry of entries) {
-    if (linkedEntryIds.has(entry.id)) continue;
-    try {
-      await syncJournalWhtCertificate(entry.id, entry.postedBy ?? entry.createdBy);
-    } catch (error) {
-      // รายการที่ข้อมูลคู่ค้า/ที่อยู่ไม่ครบยังคงแสดงในส่วนตรวจสอบของรายงาน
-      // เพื่อให้นักบัญชีแก้ข้อมูลต้นทางก่อนออกหนังสือรับรอง โดยไม่ทำให้รายงานทั้งหน้าล้ม
-      if (!(error instanceof JournalWhtError)) throw error;
-    }
+  if (existing) {
+    await prisma.accWhtCertificate.update({ where: { id: existing.id }, data });
+    return;
   }
+
+  // อาจมี 50 ทวิที่บันทึกจากหน้ารายงานไว้ก่อนแล้วแต่ยังไม่ผูก PY
+  // ใช้เอกสารเดิมได้เฉพาะเมื่อข้อมูลสำคัญตรงกันทุกช่องและพบเพียงใบเดียว เพื่อป้องกันเลขเอกสารซ้ำ
+  const reusable = await prisma.accWhtCertificate.findMany({
+    where: {
+      entryId: null,
+      voided: false,
+      formType: data.formType,
+      payDate: data.payDate,
+      partnerId: data.partnerId,
+      baseAmount: data.baseAmount,
+      whtAmount: data.whtAmount,
+    },
+    select: { id: true },
+    take: 2,
+  });
+  if (reusable.length === 1) {
+    await prisma.accWhtCertificate.update({ where: { id: reusable[0].id }, data });
+    return;
+  }
+  await prisma.accWhtCertificate.create({ data: { ...data, docNo: await nextWhtDocNo(data.payDate) } });
 }
