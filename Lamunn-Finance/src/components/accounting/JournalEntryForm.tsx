@@ -339,6 +339,28 @@ export default function JournalEntryForm({
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   }
 
+  function addPurchaseTaxLine() {
+    const source = vatLines.find(({ account }) => account?.vatRole === "INPUT");
+    if (!source) return;
+    // หนึ่งบรรทัดภาษีซื้อเท่ากับหนึ่งใบกำกับในรายงาน จึงคัดลอกเฉพาะบัญชี/คู่ค้า
+    // แต่เว้นเลขที่และยอดภาษีไว้ให้กรอกตามเอกสารใบใหม่ ไม่คัดลอกยอดเดิมจนเกิดภาษีซ้ำ
+    setLines((prev) => [...prev, {
+      ...emptyLine(),
+      accountId: source.line.accountId,
+      branchId: source.line.branchId,
+      partnerId: source.line.partnerId,
+      memo: "ภาษีซื้อ",
+    }]);
+  }
+
+  function updateVatAmount(i: number, role: "INPUT" | "OUTPUT", value: string) {
+    const normalized = value.trimStart();
+    const isNegative = normalized.startsWith("-") || normalized.startsWith("(");
+    const unsigned = isNegative ? normalized.replace(/^-/, "").replace(/^\(/, "") : value;
+    const debitSide = role === "INPUT" ? !isNegative : isNegative;
+    update(i, debitSide ? { debit: unsigned, credit: "" } : { debit: "", credit: unsigned });
+  }
+
   function updatePaymentLine(i: number, patch: Partial<Line>) {
     setPaymentDraftLines((prev) => prev.map((line, index) => index === i ? { ...line, ...patch } : line));
     if (patch.accountId && i === 1) setSettlementPaymentAccountId(patch.accountId);
@@ -734,7 +756,20 @@ export default function JournalEntryForm({
               <button type="button" onClick={() => setActiveSheet("ACCOUNTING")} className="mt-3 text-sm font-medium text-brand-700 underline">ไปแท็บลงบัญชี</button>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-gray-500">{isSalesWorkflow ? "แต่ละบรรทัดจะแสดงแยกในรายงานภาษีขาย" : "ใบสำคัญเดียวเพิ่มใบกำกับภาษีซื้อได้หลายรายการ แต่ละบรรทัดจะแสดงแยกในรายงานภาษีซื้อ"}</p>
+                {includeTaxReport && !isSalesWorkflow && !taxReportLocked && vatLines.some(({ account }) => account?.vatRole === "INPUT") && (
+                  <button
+                    type="button"
+                    onClick={addPurchaseTaxLine}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50"
+                  >
+                    <Plus size={15} /> เพิ่มรายการใบกำกับภาษี
+                  </button>
+                )}
+              </div>
+              <div className="overflow-x-auto">
               <table className="w-full min-w-[58rem] text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 text-xs text-gray-400">
@@ -742,12 +777,18 @@ export default function JournalEntryForm({
                     <th className="py-2 px-2 text-left font-medium">บัญชีภาษี</th>
                     <th className="py-2 px-2 text-left font-medium">คู่ค้า</th>
                     <th className="py-2 px-2 text-left font-medium">เลขที่ใบกำกับ/เอกสาร</th>
-                    <th className="py-2 pl-2 text-right font-medium">จำนวนภาษี</th>
+                    <th className="py-2 px-2 text-right font-medium">จำนวนภาษี</th>
+                    <th className="w-10 py-2 pl-2"><span className="sr-only">จัดการ</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {vatLines.map(({ line, index, account }) => {
                     const roleLabel = account?.vatRole === "INPUT" ? "ภาษีซื้อ" : account?.vatRole === "OUTPUT" ? "ภาษีขาย" : "ภาษีหัก ณ ที่จ่าย";
+                    const role = account?.vatRole === "OUTPUT" ? "OUTPUT" : "INPUT";
+                    const amountValue = role === "INPUT"
+                      ? line.credit.trim() ? `-${line.credit}` : line.debit
+                      : line.debit.trim() ? `-${line.debit}` : line.credit;
+                    const sameRoleCount = vatLines.filter(({ account: itemAccount }) => itemAccount?.vatRole === account?.vatRole).length;
                     return (
                       <tr key={index} className="border-b border-gray-100">
                         <td className="py-3 pr-2"><span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-700">{roleLabel}</span></td>
@@ -761,12 +802,33 @@ export default function JournalEntryForm({
                             className={`w-full rounded-lg border px-2 py-1.5 font-mono text-sm text-gray-900 placeholder:font-sans ${includeTaxReport && account?.vatRole !== "WHT" && !line.docNo.trim() ? "border-amber-400 bg-amber-50" : "border-gray-200"}`}
                           />
                         </td>
-                        <td className="py-3 pl-2 text-right font-semibold tabular-nums text-gray-900">{fmt(Math.abs(satang(line.debit) - satang(line.credit)))}</td>
+                        <td className="py-2 px-2">
+                          <input
+                            inputMode="decimal"
+                            value={amountValue}
+                            onChange={(event) => updateVatAmount(index, role, event.target.value)}
+                            placeholder="0.00"
+                            className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-right font-mono text-sm text-gray-900"
+                          />
+                        </td>
+                        <td className="py-2 pl-2 text-right">
+                          {!taxReportLocked && sameRoleCount > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setLines((prev) => prev.filter((_, lineIndex) => lineIndex !== index))}
+                              className="rounded p-1 text-gray-300 hover:bg-rose-50 hover:text-rose-500"
+                              aria-label="ลบรายการใบกำกับภาษี"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
           {false && hasWhtPayable && (
