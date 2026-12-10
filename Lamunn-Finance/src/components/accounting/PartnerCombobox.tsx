@@ -9,6 +9,7 @@ interface PartnerOption {
   type: "DEBTOR" | "CREDITOR";
   phone: string | null;
   branchTag?: string | null;
+  address?: string | null;
 }
 
 /** ช่องเลือกคู่ค้า (ซัพพลายเออร์/ลูกหนี้) แบบพิมพ์ค้นหาได้ — โครงเดียวกับ AccountCombobox
@@ -18,12 +19,15 @@ export default function PartnerCombobox({
   value,
   onChange,
   showBranch = true,
+  showAddress = false,
 }: {
   partners: PartnerOption[];
   value: string;
   onChange: (partnerId: string) => void;
   /** หน้าบันทึกบัญชีต้องแยกคู่ค้าชื่อเดียวกันที่อยู่คนละสาขาให้เห็นชัด */
   showBranch?: boolean;
+  /** แท็บภาษีหัก ณ ที่จ่ายต้องเห็นที่อยู่ก่อนเลือก เพราะชื่อตรงกันอาจเป็นคนละสาขา */
+  showAddress?: boolean;
 }) {
   const selected = partners.find((p) => p.id === value) ?? null;
   const [open, setOpen] = useState(false);
@@ -38,7 +42,7 @@ export default function PartnerCombobox({
   };
   const q = query.trim().toLowerCase();
   const filtered = q
-    ? partners.filter((p) => partnerLabel(p).toLowerCase().includes(q) || p.phone?.includes(q))
+    ? partners.filter((p) => partnerLabel(p).toLowerCase().includes(q) || p.phone?.includes(q) || (showAddress && p.address?.toLowerCase().includes(q)))
     : partners;
 
   function measure() {
@@ -158,6 +162,7 @@ export default function PartnerCombobox({
                 {p.type === "CREDITOR" ? "จ่าย" : "รับ"}
               </span>
               {partnerLabel(p)}
+              {showAddress && p.address?.trim() && <span className="mt-0.5 block pl-12 text-xs font-normal text-gray-500">{p.address}</span>}
             </button>
           ))}
         </div>

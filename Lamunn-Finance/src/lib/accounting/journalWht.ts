@@ -29,25 +29,65 @@ function readWht(raw: unknown): JournalWhtTaxReview | null {
   const incomeType = String(source.incomeType ?? "").trim().slice(0, 160);
   const ratePercent = Number(source.ratePercent);
   const baseAmountSatang = Number(source.baseAmountSatang);
+  const partnerId = String(source.partnerId ?? "").trim();
   if (!formType || !payDate || !incomeType || !Number.isFinite(ratePercent) || ratePercent <= 0 || ratePercent > 100) return null;
-  return { formType, payDate, incomeType, ratePercent, ...(Number.isSafeInteger(baseAmountSatang) && baseAmountSatang > 0 ? { baseAmountSatang } : {}) };
+  return { formType, payDate, incomeType, ratePercent, ...(partnerId ? { partnerId } : {}), ...(Number.isSafeInteger(baseAmountSatang) && baseAmountSatang > 0 ? { baseAmountSatang } : {}) };
+}
+
+function readWhtItems(raw: unknown): JournalWhtTaxReview[] {
+  if (Array.isArray(raw)) return raw.map(readWht).filter((item): item is JournalWhtTaxReview => Boolean(item));
+  if (!raw || typeof raw !== "object") return [];
+  const source = raw as { whtItems?: unknown; wht?: unknown };
+  if (Array.isArray(source.whtItems)) {
+    const items = source.whtItems.map(readWht).filter((item): item is JournalWhtTaxReview => Boolean(item));
+    if (items.length) return items;
+  }
+  const one = readWht(source.wht ?? raw);
+  return one ? [one] : [];
 }
 
 export function parseJournalTaxMetadata(raw: unknown): JournalTaxMetadata {
   if (!raw || typeof raw !== "object") return {};
-  const source = raw as { wht?: unknown; receivedWht?: unknown; claimPeriod?: unknown };
+  const source = raw as { wht?: unknown; whtItems?: unknown; receivedWht?: unknown; claimPeriod?: unknown };
   const claimPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(source.claimPeriod ?? "")) ? String(source.claimPeriod) : null;
-  return { wht: readWht(source.wht), receivedWht: readWht(source.receivedWht), ...(claimPeriod ? { claimPeriod } : {}) };
+  const whtItems = readWhtItems(source);
+  return { wht: whtItems[0] ?? null, ...(whtItems.length ? { whtItems } : {}), receivedWht: readWht(source.receivedWht), ...(claimPeriod ? { claimPeriod } : {}) };
 }
 
-export function journalWhtReviewFromCertificate(certificate: { formType: "PND3" | "PND53"; payDate: Date; incomeType: string; whtRate: number; baseAmount: Prisma.Decimal } | null | undefined) {
+export function journalWhtReviewFromCertificate(certificate: { formType: "PND3" | "PND53"; payDate: Date; incomeType: string; whtRate: number; baseAmount: Prisma.Decimal; partnerId?: string | null } | null | undefined) {
   return certificate ? {
     formType: certificate.formType,
     payDate: certificate.payDate.toISOString().slice(0, 10),
     incomeType: certificate.incomeType,
     ratePercent: certificate.whtRate * 100,
+    ...(certificate.partnerId ? { partnerId: certificate.partnerId } : {}),
     baseAmountSatang: toSatang(certificate.baseAmount),
   } satisfies JournalWhtTaxReview : null;
+}
+
+function validateManyAmounts(lines: ValidationLine[], items: JournalWhtTaxReview[]) {
+  const whtLines = lines.filter((line) => isWhtLiabilityAccount(line.account) && toSatang(line.credit) - toSatang(line.debit) > 0);
+  const withheld = whtLines.reduce((sum, line) => sum + toSatang(line.credit) - toSatang(line.debit), 0);
+  if (withheld <= 0) return { metadata: {} as JournalTaxMetadata, base: 0, withheld: 0, itemAmounts: [] as number[] };
+  if (items.length === 0) throw new JournalWhtError("กรอกรายการภาษีหัก ณ ที่จ่ายให้ครบ");
+  const unmatchedLines = [...whtLines];
+  const itemAmounts = items.map((item) => {
+    const base = Number(item.baseAmountSatang) || 0;
+    if (base <= 0) throw new JournalWhtError("กรอกฐานภาษีของรายการหัก ณ ที่จ่ายให้ครบ");
+    const expected = withholdingFromPercent(base, item.ratePercent).amount;
+    const requiredAccounts = item.formType === "PND53" ? [SYSTEM_ACCOUNTS.WHT_PND53_PAYABLE] : [...PND3_ACCOUNT_CODES];
+    const matchedLineIndex = unmatchedLines.findIndex((line) =>
+      requiredAccounts.includes(line.account?.code ?? "")
+      && (!item.partnerId || line.partnerId === item.partnerId)
+      && toSatang(line.credit) - toSatang(line.debit) === expected,
+    );
+    if (matchedLineIndex < 0) throw new JournalWhtError(`ยอดหักของซัพพลายเออร์แต่ละรายการต้องตรงกับฐานและอัตราภาษี — ควรเป็น ${toBaht(expected).toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท`);
+    unmatchedLines.splice(matchedLineIndex, 1);
+    return expected;
+  });
+  const expectedTotal = itemAmounts.reduce((sum, amount) => sum + amount, 0);
+  if (expectedTotal !== withheld) throw new JournalWhtError("ยอดภาษีหัก ณ ที่จ่ายรวมในบัญชีไม่ตรงกับรายการในแท็บ 4");
+  return { metadata: { wht: items[0], whtItems: items }, base: items.reduce((sum, item) => sum + (item.baseAmountSatang ?? 0), 0), withheld, itemAmounts };
 }
 
 interface ValidationLine extends DraftLineLike {
@@ -113,30 +153,35 @@ export async function validateJournalWhtDraft(raw: unknown, lines: DraftLineLike
   const accountIds = [...new Set(lines.map((line) => line.accountId).filter(Boolean))];
   const accounts = await prisma.accAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, code: true, type: true, vatRole: true } });
   const accountById = new Map(accounts.map((account) => [account.id, account]));
-  const wht = readWht(raw);
-  const result = validateAmounts(lines.map((line) => ({ ...line, account: accountById.get(line.accountId) })), wht);
+  const items = readWhtItems(raw);
+  const enrichedLines = lines.map((line) => ({ ...line, account: accountById.get(line.accountId) }));
+  const result = items.length > 1 ? validateManyAmounts(enrichedLines, items) : validateAmounts(enrichedLines, items[0] ?? null);
   if (result.withheld > 0) {
-    const partnerId = lines.find((line) => line.partnerId)?.partnerId;
-    const partner = partnerId ? await prisma.accPartner.findUnique({ where: { id: partnerId }, select: { address: true, branchTag: true } }) : null;
-    validatePartner(wht, partner);
+    for (const item of items.length ? items : [null]) {
+      const partnerId = item?.partnerId ?? lines.find((line) => line.partnerId)?.partnerId;
+      const partner = partnerId ? await prisma.accPartner.findUnique({ where: { id: partnerId }, select: { address: true, branchTag: true } }) : null;
+      validatePartner(item, partner);
+    }
   }
   return result;
 }
 
 export async function assertJournalWhtEntryReady(entryId: string) {
-  const [entry, certificate] = await Promise.all([
+  const [entry, certificates] = await Promise.all([
     prisma.accJournalEntry.findUnique({
       where: { id: entryId },
       include: { lines: { include: { account: { select: { code: true, type: true, vatRole: true } }, partner: { select: { address: true, branchTag: true } } } } },
     }),
-    prisma.accWhtCertificate.findFirst({ where: { entryId, voided: false } }),
+    prisma.accWhtCertificate.findMany({ where: { entryId, voided: false }, orderBy: { createdAt: "asc" } }),
   ]);
   if (!entry) throw new JournalWhtError("ไม่พบใบสำคัญนี้");
   const metadata = parseJournalTaxMetadata(entry.taxMetadata);
-  const wht = metadata.wht ?? journalWhtReviewFromCertificate(certificate) ?? inferJournalWhtReview(entry);
-  const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), wht);
-  if (result.withheld > 0) validatePartner(wht, entry.lines.find((line) => line.partner)?.partner ?? null);
-  return result;
+  const items = metadata.whtItems?.length
+    ? metadata.whtItems
+    : certificates.length
+      ? certificates.map((certificate) => journalWhtReviewFromCertificate(certificate)!).filter(Boolean)
+      : [inferJournalWhtReview(entry)].filter((item): item is JournalWhtTaxReview => Boolean(item));
+  return validateJournalWhtDraft(items, entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })));
 }
 
 export async function syncJournalWhtCertificate(entryId: string, userId?: string | null) {
@@ -145,51 +190,52 @@ export async function syncJournalWhtCertificate(entryId: string, userId?: string
     include: { lines: { include: { account: true, partner: true } } },
   });
   if (!entry) throw new JournalWhtError("ไม่พบใบสำคัญนี้");
-  const existing = await prisma.accWhtCertificate.findFirst({ where: { entryId } });
+  const existing = await prisma.accWhtCertificate.findMany({ where: { entryId }, orderBy: { createdAt: "asc" } });
   if (entry.status !== "POSTED") {
-    if (existing && !existing.voided) await prisma.accWhtCertificate.update({ where: { id: existing.id }, data: { voided: true } });
+    for (const certificate of existing) if (!certificate.voided) await prisma.accWhtCertificate.update({ where: { id: certificate.id }, data: { voided: true } });
     return;
   }
   const metadata = parseJournalTaxMetadata(entry.taxMetadata);
-  const wht = metadata.wht ?? journalWhtReviewFromCertificate(existing) ?? inferJournalWhtReview(entry);
-  const result = validateAmounts(entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })), wht);
-  if (!wht || result.withheld <= 0) {
-    if (existing && !existing.voided) await prisma.accWhtCertificate.update({ where: { id: existing.id }, data: { voided: true } });
+  const items = metadata.whtItems?.length
+    ? metadata.whtItems
+    : metadata.wht
+      ? [metadata.wht]
+      : existing.filter((certificate) => !certificate.voided).map((certificate) => journalWhtReviewFromCertificate(certificate)!).filter(Boolean);
+  const fallback = items.length ? items : [inferJournalWhtReview(entry)].filter((item): item is JournalWhtTaxReview => Boolean(item));
+  const result = await validateJournalWhtDraft(fallback, entry.lines.map((line) => ({ ...line, debit: Number(line.debit), credit: Number(line.credit) })));
+  if (fallback.length === 0 || result.withheld <= 0) {
+    for (const certificate of existing) if (!certificate.voided) await prisma.accWhtCertificate.update({ where: { id: certificate.id }, data: { voided: true } });
     return;
   }
-  const partner = entry.lines.find((line) => line.partner)?.partner;
-  validatePartner(wht, partner ?? null);
-  if (!partner) throw new JournalWhtError("กรุณาเลือกคู่ค้าของรายการภาษีหัก ณ ที่จ่าย");
-  const data = {
-    payDate: parseDateOnly(wht.payDate), formType: wht.formType, partnerId: partner.id,
-    payeeName: partner.name, payeeTaxId: partner.taxId, payeeAddress: partner.address,
-    payeeBranchTag: wht.formType === "PND53" ? partner.branchTag : null,
-    incomeType: wht.incomeType, baseAmount: toBaht(result.base), whtRate: wht.ratePercent / 100,
-    whtAmount: toBaht(result.withheld), entryId, voided: false, createdBy: userId ?? entry.createdBy,
-  } satisfies Omit<Prisma.AccWhtCertificateUncheckedCreateInput, "docNo">;
-  if (existing) {
-    await prisma.accWhtCertificate.update({ where: { id: existing.id }, data });
-    return;
+  const unused = new Map(existing.map((certificate) => [certificate.id, certificate]));
+  for (const item of fallback) {
+    const partner = item.partnerId
+      ? entry.lines.find((line) => line.partnerId === item.partnerId)?.partner ?? await prisma.accPartner.findUnique({ where: { id: item.partnerId } })
+      : entry.lines.find((line) => line.partner)?.partner;
+    validatePartner(item, partner ?? null);
+    if (!partner) throw new JournalWhtError("กรุณาเลือกซัพพลายเออร์ของรายการภาษีหัก ณ ที่จ่าย");
+    const base = item.baseAmountSatang ?? 0;
+    const amount = withholdingFromPercent(base, item.ratePercent).amount;
+    const data = {
+      payDate: parseDateOnly(item.payDate), formType: item.formType, partnerId: partner.id,
+      payeeName: partner.name, payeeTaxId: partner.taxId, payeeAddress: partner.address,
+      payeeBranchTag: item.formType === "PND53" ? partner.branchTag : null,
+      incomeType: item.incomeType, baseAmount: toBaht(base), whtRate: item.ratePercent / 100,
+      whtAmount: toBaht(amount), entryId, voided: false, createdBy: userId ?? entry.createdBy,
+    } satisfies Omit<Prisma.AccWhtCertificateUncheckedCreateInput, "docNo">;
+    const matched = [...unused.values()].find((certificate) => certificate.partnerId === partner.id && certificate.formType === item.formType)
+      ?? unused.values().next().value;
+    if (matched) {
+      await prisma.accWhtCertificate.update({ where: { id: matched.id }, data });
+      unused.delete(matched.id);
+      continue;
+    }
+    const reusable = await prisma.accWhtCertificate.findMany({
+      where: { entryId: null, voided: false, formType: data.formType, payDate: data.payDate, partnerId: data.partnerId, baseAmount: data.baseAmount, whtAmount: data.whtAmount },
+      select: { id: true }, take: 2,
+    });
+    if (reusable.length === 1) await prisma.accWhtCertificate.update({ where: { id: reusable[0].id }, data });
+    else await prisma.accWhtCertificate.create({ data: { ...data, docNo: await nextWhtDocNo(data.payDate) } });
   }
-
-  // อาจมี 50 ทวิที่บันทึกจากหน้ารายงานไว้ก่อนแล้วแต่ยังไม่ผูก PY
-  // ใช้เอกสารเดิมได้เฉพาะเมื่อข้อมูลสำคัญตรงกันทุกช่องและพบเพียงใบเดียว เพื่อป้องกันเลขเอกสารซ้ำ
-  const reusable = await prisma.accWhtCertificate.findMany({
-    where: {
-      entryId: null,
-      voided: false,
-      formType: data.formType,
-      payDate: data.payDate,
-      partnerId: data.partnerId,
-      baseAmount: data.baseAmount,
-      whtAmount: data.whtAmount,
-    },
-    select: { id: true },
-    take: 2,
-  });
-  if (reusable.length === 1) {
-    await prisma.accWhtCertificate.update({ where: { id: reusable[0].id }, data });
-    return;
-  }
-  await prisma.accWhtCertificate.create({ data: { ...data, docNo: await nextWhtDocNo(data.payDate) } });
+  for (const certificate of unused.values()) if (!certificate.voided) await prisma.accWhtCertificate.update({ where: { id: certificate.id }, data: { voided: true } });
 }

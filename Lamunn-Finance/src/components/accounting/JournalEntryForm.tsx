@@ -31,7 +31,9 @@ interface PartnerOption {
   name: string;
   type: "DEBTOR" | "CREDITOR";
   phone: string | null;
+  taxId?: string | null;
   branchTag: string | null;
+  address?: string | null;
 }
 
 interface Line {
@@ -54,7 +56,9 @@ export interface JournalEntryInitial {
   includeTaxReport?: boolean;
   taxReportLocked?: boolean;
   whtTaxReview?: JournalWhtTaxReview | null;
+  whtTaxReviews?: JournalWhtTaxReview[];
   whtCertificate?: { id: string; docNo: string; formType: "PND3" | "PND53" } | null;
+  whtCertificates?: { id: string; docNo: string; formType: "PND3" | "PND53" }[];
   canSyncWhtCertificate?: boolean;
   settlesEntryId?: string | null;
   claimPeriod?: string | null;
@@ -64,6 +68,7 @@ export interface JournalEntryInitial {
     date: string;
     status: string;
     whtTaxReview?: JournalWhtTaxReview | null;
+    whtTaxReviews?: JournalWhtTaxReview[];
     lines: Line[];
   } | null;
 }
@@ -148,7 +153,12 @@ export default function JournalEntryForm({
   const [includeTaxReport, setIncludeTaxReport] = useState(initial?.includeTaxReport ?? Boolean(autokeyDocumentId || autokeyDraftId));
   const taxReportLocked = Boolean(initial?.taxReportLocked);
   const [claimPeriod, setClaimPeriod] = useState(initial?.claimPeriod ?? (initial?.date ?? defaultDate).slice(0, 7));
-  const initialWht = initial?.linkedPayment?.whtTaxReview ?? initial?.whtTaxReview ?? (autokeyTaxReview?.whtFormType ? {
+  const initialWhtItems = initial?.linkedPayment?.whtTaxReviews?.length
+    ? initial.linkedPayment.whtTaxReviews
+    : initial?.whtTaxReviews?.length
+      ? initial.whtTaxReviews
+      : [];
+  const initialWht = initialWhtItems[0] ?? initial?.linkedPayment?.whtTaxReview ?? initial?.whtTaxReview ?? (autokeyTaxReview?.whtFormType ? {
     formType: autokeyTaxReview.whtFormType,
     payDate: initial?.date ?? defaultDate,
     incomeType: autokeyTaxReview.incomeType ?? "",
@@ -160,6 +170,8 @@ export default function JournalEntryForm({
   const [whtIncomeType, setWhtIncomeType] = useState(initialWht?.incomeType ?? "");
   const [whtRatePercent, setWhtRatePercent] = useState(initialWht?.ratePercent ? String(initialWht.ratePercent) : "");
   const [whtBaseText, setWhtBaseText] = useState(initialWht?.baseAmountSatang ? inputMoney(initialWht.baseAmountSatang) : "");
+  const [whtPartnerId, setWhtPartnerId] = useState(initialWht?.partnerId ?? initial?.linkedPayment?.lines.find((line) => line.partnerId)?.partnerId ?? initial?.lines.find((line) => line.partnerId)?.partnerId ?? "");
+  const [extraWhtItems, setExtraWhtItems] = useState<JournalWhtTaxReview[]>(initialWhtItems.slice(1));
   const [settlesEntryId, setSettlesEntryId] = useState(initial?.settlesEntryId ?? "");
   const [outstandingPurchases, setOutstandingPurchases] = useState<OutstandingPurchase[]>([]);
   const [loadingPurchases, setLoadingPurchases] = useState(false);
@@ -249,17 +261,30 @@ export default function JournalEntryForm({
   }, 0), [accountById, isSalesWorkflow, lines]);
   const whtBaseAmount = whtBaseText.trim() ? Math.abs(satang(whtBaseText)) : derivedWhtBaseAmount;
   const expectedWhtAmount = withholdingFromPercent(whtBaseAmount, whtRatePercent).amount;
+  const primaryWhtItem: JournalWhtTaxReview | null = useMemo(() => whtFormType ? {
+    formType: whtFormType,
+    payDate: whtPayDate,
+    incomeType: whtIncomeType.trim(),
+    ratePercent: Number(whtRatePercent),
+    baseAmountSatang: whtBaseAmount,
+    ...(whtPartnerId ? { partnerId: whtPartnerId } : {}),
+  } : null, [whtBaseAmount, whtFormType, whtIncomeType, whtPartnerId, whtPayDate, whtRatePercent]);
+  const currentWhtItems = useMemo(() => [...(primaryWhtItem ? [primaryWhtItem] : []), ...(!isSalesWorkflow ? extraWhtItems : [])], [extraWhtItems, isSalesWorkflow, primaryWhtItem]);
+  const totalExpectedWhtAmount = currentWhtItems.reduce((sum, item) => sum + withholdingFromPercent(item.baseAmountSatang ?? 0, item.ratePercent).amount, 0);
   const hasWhtPayable = whtPayableAmount > 0;
   const requiredWhtAccountCode = isSalesWorkflow ? "1160" : whtFormType === "PND53" ? "27124" : "27123";
   const acceptedWhtAccountCodes = whtFormType === "PND3" ? ["27123", "2130"] : [requiredWhtAccountCode];
-  const createsCurrentWht = Boolean(currentSettlementTarget && whtFormType && expectedWhtAmount > 0);
-  const effectiveWhtPayableAmount = hasWhtPayable ? whtPayableAmount : createsCurrentWht ? expectedWhtAmount : 0;
-  const whtAccountMatches = !whtFormType
-    || [...taxLines, ...paymentTaxLines].some(({ line, account }) => acceptedWhtAccountCodes.includes(account?.code ?? "") && (isSalesWorkflow ? satang(line.debit) - satang(line.credit) : satang(line.credit) - satang(line.debit)) > 0)
-    || Boolean(currentSettlementTarget && accounts.some((account) => acceptedWhtAccountCodes.includes(account.code)));
-  const whtReviewReady = !whtFormType
+  const createsCurrentWht = Boolean(currentSettlementTarget && currentWhtItems.length && totalExpectedWhtAmount > 0);
+  const effectiveWhtPayableAmount = hasWhtPayable ? whtPayableAmount : createsCurrentWht ? totalExpectedWhtAmount : 0;
+  const whtAccountMatches = currentWhtItems.every((item) => {
+    const acceptedCodes = item.formType === "PND53" ? ["27124"] : ["27123", "2130"];
+    return [...taxLines, ...paymentTaxLines].some(({ line, account }) => acceptedCodes.includes(account?.code ?? "") && (!item.partnerId || line.partnerId === item.partnerId) && (isSalesWorkflow ? satang(line.debit) - satang(line.credit) : satang(line.credit) - satang(line.debit)) > 0)
+      || Boolean(currentSettlementTarget && accounts.some((account) => acceptedCodes.includes(account.code)));
+  });
+  const whtReviewReady = currentWhtItems.length === 0
     ? !hasWhtPayable
-    : Boolean(whtPayDate && whtIncomeType.trim()) && Number(whtRatePercent) > 0 && effectiveWhtPayableAmount > 0 && expectedWhtAmount === effectiveWhtPayableAmount && whtAccountMatches;
+    : currentWhtItems.every((item) => Boolean(item.payDate && item.incomeType.trim() && item.partnerId) && item.ratePercent > 0 && (item.baseAmountSatang ?? 0) > 0)
+      && effectiveWhtPayableAmount > 0 && totalExpectedWhtAmount === effectiveWhtPayableAmount && whtAccountMatches;
   const taxReviewReady = !autokeyTaxReview?.whtFormType || ((autokeyTaxReview.whtRatePercent ?? 0) > 0 && Boolean(autokeyTaxReview.incomeType?.trim()));
   const requiresPurchasePair = (journalType === "PURCHASE" || journalType === "SALES") && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
   const purchasePairReady = !requiresPurchasePair || Boolean(currentSettlementTarget && settlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) || satang(line.credit))).length >= 2);
@@ -306,34 +331,40 @@ export default function JournalEntryForm({
     if (!settlesEntryId || !settlementPaymentAccountId) return;
     const purchase = outstandingPurchases.find((item) => item.id === settlesEntryId);
     if (!purchase) return;
-    const readyForWht = Boolean(whtFormType && whtIncomeType.trim() && Number(whtRatePercent) > 0);
-    const base = whtBaseText.trim() ? Math.abs(satang(whtBaseText)) : purchase.baseAmountSatang;
-    const whtAmount = readyForWht ? withholdingFromPercent(base, whtRatePercent).amount : 0;
-    const whtAccount = readyForWht ? accounts.find((account) => account.code === (whtFormType === "PND53" ? "27124" : "27123")) ?? accounts.find((account) => account.code === "2130") : null;
-    const netPayment = purchase.amountSatang - (whtAccount ? whtAmount : 0);
+    const generatedWht = currentWhtItems.map((item) => {
+      const amount = withholdingFromPercent(item.baseAmountSatang ?? 0, item.ratePercent).amount;
+      const account = accounts.find((candidate) => candidate.code === (item.formType === "PND53" ? "27124" : "27123")) ?? (item.formType === "PND3" ? accounts.find((candidate) => candidate.code === "2130") : undefined);
+      return { item, amount, account };
+    }).filter((item) => item.amount > 0 && item.account);
+    const totalWht = generatedWht.reduce((sum, item) => sum + item.amount, 0);
+    const netPayment = purchase.amountSatang - totalWht;
     if (netPayment <= 0) return;
     setLines([
       { ...emptyLine(), accountId: purchase.payableAccountId, debit: inputMoney(purchase.amountSatang), partnerId: purchase.partnerId, memo: `ตัดเจ้าหนี้ ${purchase.entryNo}` },
-      { ...emptyLine(), accountId: settlementPaymentAccountId, credit: inputMoney(netPayment), partnerId: purchase.partnerId, memo: whtAccount ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้" },
-      ...(whtAccount ? [{ ...emptyLine(), accountId: whtAccount.id, credit: inputMoney(whtAmount), partnerId: purchase.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${whtFormType}` }] : []),
+      { ...emptyLine(), accountId: settlementPaymentAccountId, credit: inputMoney(netPayment), partnerId: purchase.partnerId, memo: generatedWht.length ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้" },
+      ...generatedWht.map(({ item, amount, account }) => ({ ...emptyLine(), accountId: account!.id, credit: inputMoney(amount), partnerId: item.partnerId || purchase.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${item.formType}` })),
     ]);
-  }, [accounts, outstandingPurchases, settlesEntryId, settlementPaymentAccountId, whtBaseText, whtFormType, whtIncomeType, whtRatePercent]);
+  }, [accounts, currentWhtItems, outstandingPurchases, settlesEntryId, settlementPaymentAccountId]);
 
   useEffect(() => {
     if (!currentSettlementTarget || !settlementPaymentAccountId) return;
-    const readyForWht = Boolean(whtFormType && whtIncomeType.trim() && Number(whtRatePercent) > 0);
-    const whtAmount = readyForWht ? expectedWhtAmount : 0;
-    const whtAccount = readyForWht ? accounts.find((account) => account.code === requiredWhtAccountCode) : null;
+    const generatedWht = currentWhtItems.map((item) => {
+      const amount = withholdingFromPercent(item.baseAmountSatang ?? 0, item.ratePercent).amount;
+      const accountCode = isSalesWorkflow ? "1160" : item.formType === "PND53" ? "27124" : "27123";
+      const account = accounts.find((candidate) => candidate.code === accountCode) ?? (!isSalesWorkflow && item.formType === "PND3" ? accounts.find((candidate) => candidate.code === "2130") : undefined);
+      return { item, amount, account };
+    }).filter((item) => item.amount > 0 && item.account);
+    const totalWht = generatedWht.reduce((sum, item) => sum + item.amount, 0);
     setPaymentDraftLines(isSalesWorkflow ? [
-      { ...emptyLine(), accountId: settlementPaymentAccountId, debit: inputMoney(currentSettlementTarget.amountSatang - (whtAccount ? whtAmount : 0)), partnerId: currentSettlementTarget.line.partnerId, memo: whtAccount ? "รับเงินสุทธิหลังถูกหักภาษี ณ ที่จ่าย" : "รับชำระลูกหนี้", docNo: currentSettlementTarget.line.docNo },
-      ...(whtAccount ? [{ ...emptyLine(), accountId: whtAccount.id, debit: inputMoney(whtAmount), partnerId: currentSettlementTarget.line.partnerId, memo: "ภาษีถูกหัก ณ ที่จ่าย", docNo: currentSettlementTarget.line.docNo }] : []),
+      { ...emptyLine(), accountId: settlementPaymentAccountId, debit: inputMoney(currentSettlementTarget.amountSatang - totalWht), partnerId: currentSettlementTarget.line.partnerId, memo: generatedWht.length ? "รับเงินสุทธิหลังถูกหักภาษี ณ ที่จ่าย" : "รับชำระลูกหนี้", docNo: currentSettlementTarget.line.docNo },
+      ...generatedWht.map(({ item, amount, account }) => ({ ...emptyLine(), accountId: account!.id, debit: inputMoney(amount), partnerId: item.partnerId || currentSettlementTarget.line.partnerId, memo: "ภาษีถูกหัก ณ ที่จ่าย", docNo: currentSettlementTarget.line.docNo })),
       { ...emptyLine(), accountId: currentSettlementTarget.line.accountId, credit: inputMoney(currentSettlementTarget.amountSatang), partnerId: currentSettlementTarget.line.partnerId, memo: "ตัดลูกหนี้จากแท็บ 1", docNo: currentSettlementTarget.line.docNo },
     ] : [
       { ...emptyLine(), accountId: currentSettlementTarget.line.accountId, debit: inputMoney(currentSettlementTarget.amountSatang), partnerId: currentSettlementTarget.line.partnerId, memo: "กลับรายการตั้งหนี้จากแท็บ 1", docNo: currentSettlementTarget.line.docNo },
-      { ...emptyLine(), accountId: settlementPaymentAccountId, credit: inputMoney(currentSettlementTarget.amountSatang - (whtAccount ? whtAmount : 0)), partnerId: currentSettlementTarget.line.partnerId, memo: whtAccount ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้", docNo: currentSettlementTarget.line.docNo },
-      ...(whtAccount ? [{ ...emptyLine(), accountId: whtAccount.id, credit: inputMoney(whtAmount), partnerId: currentSettlementTarget.line.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${whtFormType}`, docNo: currentSettlementTarget.line.docNo }] : []),
+      { ...emptyLine(), accountId: settlementPaymentAccountId, credit: inputMoney(currentSettlementTarget.amountSatang - totalWht), partnerId: currentSettlementTarget.line.partnerId, memo: generatedWht.length ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้", docNo: currentSettlementTarget.line.docNo },
+      ...generatedWht.map(({ item, amount, account }) => ({ ...emptyLine(), accountId: account!.id, credit: inputMoney(amount), partnerId: item.partnerId || currentSettlementTarget.line.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${item.formType}`, docNo: currentSettlementTarget.line.docNo })),
     ]);
-  }, [accounts, currentSettlementTarget, expectedWhtAmount, isSalesWorkflow, requiredWhtAccountCode, settlementPaymentAccountId, whtFormType, whtIncomeType, whtRatePercent]);
+  }, [accounts, currentSettlementTarget, currentWhtItems, isSalesWorkflow, settlementPaymentAccountId]);
 
   function update(i: number, patch: Partial<Line>) {
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -380,7 +411,25 @@ export default function JournalEntryForm({
   function selectWhtForm(formType: "PND3" | "PND53" | "") {
     setWhtFormType(formType);
     setShowWhtTab(true);
+    if (formType && !whtPartnerId) setWhtPartnerId(currentSettlementTarget?.line.partnerId ?? selectedPurchase?.partnerId ?? "");
     if (formType && !whtBaseText.trim()) setWhtBaseText(inputMoney(selectedPurchase?.baseAmountSatang ?? (isSalesWorkflow ? derivedWhtBaseAmount : currentPurchaseBase)));
+  }
+
+  function addWhtItem() {
+    const partnerId = currentSettlementTarget?.line.partnerId ?? selectedPurchase?.partnerId ?? "";
+    setExtraWhtItems((items) => [...items, {
+      formType: "PND53",
+      payDate: whtPayDate || date,
+      incomeType: "",
+      ratePercent: 3,
+      baseAmountSatang: 0,
+      ...(partnerId ? { partnerId } : {}),
+    }]);
+    setShowWhtTab(true);
+  }
+
+  function updateExtraWhtItem(index: number, patch: Partial<JournalWhtTaxReview>) {
+    setExtraWhtItems((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
   }
 
   function updatePartner(i: number, partnerId: string) {
@@ -423,7 +472,7 @@ export default function JournalEntryForm({
         paymentDate,
         paymentLines: saveStandalonePayment ? [] : filledPaymentDraftLines,
         autokeyDocumentId, autokeyDraftId, autokeyTaxReview,
-        whtTaxReview: hasWhtPayable || createsCurrentWht ? { formType: whtFormType, payDate: whtPayDate, incomeType: whtIncomeType.trim(), ratePercent: Number(whtRatePercent), baseAmountSatang: whtBaseAmount } : null,
+        whtTaxReview: hasWhtPayable || createsCurrentWht ? (isSalesWorkflow ? primaryWhtItem : currentWhtItems) : null,
       }),
     });
     const data = await res.json();
@@ -965,19 +1014,22 @@ export default function JournalEntryForm({
           <div>
             <h2 className="font-semibold text-gray-900">{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่ายของการรับชำระ" : "ภาษีหัก ณ ที่จ่ายของการชำระ"}</h2>
             <p className="mt-1 text-xs text-gray-500">{isSalesWorkflow ? "ข้อมูลชุดนี้เชื่อมกับรายการรับชำระในแท็บ 3 และลงบัญชีภาษีถูกหัก ณ ที่จ่าย 1160" : "ข้อมูลชุดนี้เชื่อมกับรายการชำระในแท็บ 3 และใช้ชุดเดียวกับรายงาน ภ.ง.ด. เมื่อผ่านรายการ"}</p>
-            {initial?.whtCertificate ? (
+            {(initial?.whtCertificates?.length || initial?.whtCertificate) ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800">
                   <CheckCircle2 size={14} /> ออกหนังสือรับรองแล้ว
                 </span>
-                <a
-                  href={`/print/wht/${initial.whtCertificate.id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
-                >
-                  <Printer size={14} /> เปิด/พิมพ์ {initial.whtCertificate.docNo}
-                </a>
+                {(initial.whtCertificates?.length ? initial.whtCertificates : initial.whtCertificate ? [initial.whtCertificate] : []).map((certificate) => (
+                  <a
+                    key={certificate.id}
+                    href={`/print/wht/${certificate.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+                  >
+                    <Printer size={14} /> เปิด/พิมพ์ {certificate.docNo}
+                  </a>
+                ))}
               </div>
             ) : readOnly && initial?.canSyncWhtCertificate ? (
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
@@ -993,7 +1045,18 @@ export default function JournalEntryForm({
             </div>
           ) : (
             <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-4">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                {!isSalesWorkflow && (
+                  <>
+                    <label className="text-xs text-gray-600 lg:col-span-2">ซัพพลายเออร์
+                      <div className="mt-1"><PartnerCombobox partners={partners.filter((partner) => partner.type === "CREDITOR")} value={whtPartnerId} onChange={setWhtPartnerId} showBranch showAddress /></div>
+                    </label>
+                    <div className="rounded-lg border border-violet-100 bg-white px-3 py-2 text-xs text-gray-600 lg:col-span-4">
+                      <span className="font-medium text-gray-700">ที่อยู่ในหนังสือรับรอง</span>
+                      <p className="mt-1 text-sm text-gray-900">{partners.find((partner) => partner.id === whtPartnerId)?.address?.trim() || "— ยังไม่มีที่อยู่ กรุณาแก้ไขข้อมูลคู่ค้า —"}</p>
+                    </div>
+                  </>
+                )}
                 <label className="text-xs text-gray-600">{isSalesWorkflow ? "หนังสือรับรองที่ได้รับ" : "การหักภาษี"}
                   <select value={whtFormType} onChange={(event) => selectWhtForm(event.target.value as "PND3" | "PND53" | "")} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900">
                     <option value="">{isSalesWorkflow ? "ไม่มีภาษีถูกหัก ณ ที่จ่าย" : "ไม่หักภาษี ณ ที่จ่าย"}</option>
@@ -1030,6 +1093,33 @@ export default function JournalEntryForm({
                   <div>{isSalesWorkflow ? "รับสุทธิ" : "จ่ายสุทธิ"} <strong className="block text-emerald-700">{fmt(Math.max(0, (selectedPurchase?.amountSatang ?? currentSettlementTarget?.amountSatang ?? totals.debit) - expectedWhtAmount))} บาท</strong></div>
                 </div>
               ) : <p className="mt-3 text-sm text-gray-600">รายการนี้จะ{isSalesWorkflow ? "รับ" : "จ่าย"}เต็มจำนวนโดยไม่มีภาษี{isSalesWorkflow ? "ถูก" : ""}หัก ณ ที่จ่าย</p>}
+              {!isSalesWorkflow && extraWhtItems.map((item, index) => {
+                const itemPartner = partners.find((partner) => partner.id === item.partnerId);
+                const itemAmount = withholdingFromPercent(item.baseAmountSatang ?? 0, item.ratePercent).amount;
+                return (
+                  <div key={index} className="mt-4 rounded-xl border border-violet-200 bg-white p-4">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <h3 className="font-semibold text-gray-900">รายการหัก ณ ที่จ่ายลำดับ {index + 2}</h3>
+                      <button type="button" onClick={() => setExtraWhtItems((items) => items.filter((_, itemIndex) => itemIndex !== index))} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"><Trash2 size={14} /> ลบรายการ</button>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                      <label className="text-xs text-gray-600 lg:col-span-2">ซัพพลายเออร์
+                        <div className="mt-1"><PartnerCombobox partners={partners.filter((partner) => partner.type === "CREDITOR")} value={item.partnerId ?? ""} onChange={(partnerId) => updateExtraWhtItem(index, { partnerId })} showBranch showAddress /></div>
+                      </label>
+                      <div className="rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-600 lg:col-span-4"><span className="font-medium text-gray-700">ที่อยู่ในหนังสือรับรอง</span><p className="mt-1 text-sm text-gray-900">{itemPartner?.address?.trim() || "— ยังไม่มีที่อยู่ กรุณาแก้ไขข้อมูลคู่ค้า —"}</p></div>
+                      <label className="text-xs text-gray-600">การหักภาษี<select value={item.formType} onChange={(event) => updateExtraWhtItem(index, { formType: event.target.value as "PND3" | "PND53" })} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm"><option value="PND3">{WHT_FORM_LABELS.PND3}</option><option value="PND53">{WHT_FORM_LABELS.PND53}</option></select></label>
+                      <label className="text-xs text-gray-600">วันที่จ่าย<AccountingDateInput value={item.payDate} onChange={(payDate) => updateExtraWhtItem(index, { payDate })} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm" /></label>
+                      <label className="text-xs text-gray-600 lg:col-span-2">ประเภทเงินได้<select value={item.incomeType} onChange={(event) => { const incomeType = event.target.value; const selected = WHT_INCOME_TYPES.find((option) => option.label === incomeType); updateExtraWhtItem(index, { incomeType, ...(selected ? { ratePercent: selected.rate * 100 } : {}) }); }} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm"><option value="">— เลือกประเภทเงินได้ —</option>{WHT_INCOME_TYPES.map((option) => <option key={option.label} value={option.label}>{option.label}</option>)}</select></label>
+                      <label className="text-xs text-gray-600">ฐานภาษี (บาท)<input key={`${index}-${item.partnerId ?? ""}`} inputMode="decimal" defaultValue={item.baseAmountSatang ? inputMoney(item.baseAmountSatang) : ""} onChange={(event) => updateExtraWhtItem(index, { baseAmountSatang: Math.abs(satang(event.target.value)) })} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-right text-sm" /></label>
+                      <label className="text-xs text-gray-600">อัตราหัก (%)<input inputMode="decimal" value={item.ratePercent || ""} onChange={(event) => updateExtraWhtItem(index, { ratePercent: Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-right text-sm" /></label>
+                    </div>
+                    <div className="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-sm">ภาษีหัก ณ ที่จ่าย <strong className="text-violet-700">{fmt(itemAmount)} บาท</strong></div>
+                  </div>
+                );
+              })}
+              {!isSalesWorkflow && whtFormType && (
+                <button type="button" onClick={addWhtItem} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-medium text-violet-700 hover:bg-violet-50"><Plus size={15} /> เพิ่มรายการหัก ณ ที่จ่าย</button>
+              )}
               {!whtReviewReady && (
                 <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
                   {!whtFormType || !whtIncomeType || !whtRatePercent
@@ -1045,7 +1135,7 @@ export default function JournalEntryForm({
       )}
       </fieldset>
 
-      {activeSheet === "WHT" && readOnly && entryId && initial?.canSyncWhtCertificate && !initial.whtCertificate && (
+      {activeSheet === "WHT" && readOnly && entryId && initial?.canSyncWhtCertificate && !(initial.whtCertificates?.length || initial.whtCertificate) && (
         <button
           type="button"
           disabled={busy}

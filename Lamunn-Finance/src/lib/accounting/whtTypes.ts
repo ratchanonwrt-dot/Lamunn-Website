@@ -22,12 +22,16 @@ export interface JournalWhtTaxReview {
   payDate: string;
   incomeType: string;
   ratePercent: number;
+  /** คู่ค้าที่ถูกหักภาษี — จำเป็นเมื่อใบสำคัญเดียวจ่ายหลายซัพพลายเออร์ */
+  partnerId?: string;
   /** ฐานหัก ณ ที่จ่ายเป็นสตางค์ — จำเป็นเมื่อใบจ่ายตัดเจ้าหนี้ซึ่งยอดรวม VAT อยู่ในบรรทัดเดบิต */
   baseAmountSatang?: number;
 }
 
 export interface JournalTaxMetadata {
   wht?: JournalWhtTaxReview | null;
+  /** รายการหักหลายใบใน PY เดียว; wht ด้านบนยังเก็บรายการแรกเพื่ออ่านข้อมูลเก่าได้ */
+  whtItems?: JournalWhtTaxReview[];
   /** ภาษีที่ลูกค้าหักจากเราในวันรับชำระ ใช้กระทบยอดบัญชี 1160 และหลักฐานที่ได้รับ */
   receivedWht?: JournalWhtTaxReview | null;
   /** งวดที่นำภาษีซื้อไปเคลม รูปแบบ yyyy-mm */
