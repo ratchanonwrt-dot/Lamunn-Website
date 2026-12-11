@@ -6,7 +6,7 @@ import { withholdingFromPercent } from "./withholdingMath";
 import type { JournalWhtTaxReview } from "./whtTypes";
 
 /** สร้างบรรทัด PY จากบรรทัดตั้งหนี้ใน PV โดยไม่บันทึกฐานข้อมูล */
-export async function buildPurchaseSettlementLines(purchaseLines: DraftLine[], paymentAccountId: string, whtTaxReview: JournalWhtTaxReview | null | undefined, requestedLines?: DraftLine[]) {
+export async function buildPurchaseSettlementLines(purchaseLines: DraftLine[], paymentAccountId: string, whtTaxReview: JournalWhtTaxReview | JournalWhtTaxReview[] | null | undefined, requestedLines?: DraftLine[]) {
   const accountIds = [...new Set([...purchaseLines.map((line) => line.accountId), paymentAccountId, ...(requestedLines ?? []).map((line) => line.accountId)].filter(Boolean))];
   const accounts = await prisma.accAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, code: true, vatRole: true } });
   const accountById = new Map(accounts.map((account) => [account.id, account]));
@@ -30,25 +30,31 @@ export async function buildPurchaseSettlementLines(purchaseLines: DraftLine[], p
     const validation = await validateJournalWhtDraft(whtTaxReview, requestedLines);
     return { lines: requestedLines, metadata: validation.metadata, payableSatang };
   }
-  const formType = whtTaxReview?.formType === "PND3" || whtTaxReview?.formType === "PND53" ? whtTaxReview.formType : null;
-  const baseSatang = Number(whtTaxReview?.baseAmountSatang) || purchaseLines.reduce((sum, line) => {
+  const whtItems = (Array.isArray(whtTaxReview) ? whtTaxReview : whtTaxReview ? [whtTaxReview] : []).filter((item) => item.formType === "PND3" || item.formType === "PND53");
+  const fallbackBaseSatang = purchaseLines.reduce((sum, line) => {
     const account = accountById.get(line.accountId);
     const debitSide = toSatang(line.debit) - toSatang(line.credit);
     return account?.code !== "2110" && !account?.vatRole && debitSide > 0 ? sum + debitSide : sum;
   }, 0);
-  const whtSatang = formType ? withholdingFromPercent(baseSatang, Number(whtTaxReview?.ratePercent)).amount : 0;
-  const whtAccount = formType ? await prisma.accAccount.findFirst({
-    where: { code: formType === "PND53" ? "27124" : { in: ["27123", "2130"] } },
-    orderBy: formType === "PND3" ? { code: "desc" } : undefined,
-    select: { id: true },
-  }) : null;
-  if (formType && !whtAccount) throw new AccountingError("ไม่พบบัญชีภาษีหัก ณ ที่จ่ายที่กำหนด");
+  const generatedWht = await Promise.all(whtItems.map(async (item, index) => {
+    const baseSatang = Number(item.baseAmountSatang) || (whtItems.length === 1 ? fallbackBaseSatang : 0);
+    if (baseSatang <= 0) throw new AccountingError(`กรอกฐานภาษีของรายการหัก ณ ที่จ่ายลำดับ ${index + 1}`);
+    const amountSatang = withholdingFromPercent(baseSatang, Number(item.ratePercent)).amount;
+    const account = await prisma.accAccount.findFirst({
+      where: { code: item.formType === "PND53" ? "27124" : { in: ["27123", "2130"] } },
+      orderBy: item.formType === "PND3" ? { code: "desc" } : undefined,
+      select: { id: true },
+    });
+    if (!account) throw new AccountingError("ไม่พบบัญชีภาษีหัก ณ ที่จ่ายที่กำหนด");
+    return { item, account, amountSatang };
+  }));
+  const whtSatang = generatedWht.reduce((sum, item) => sum + item.amountSatang, 0);
   if (payableSatang - whtSatang <= 0) throw new AccountingError("ยอดจ่ายสุทธิต้องมากกว่าศูนย์");
 
   const lines: DraftLine[] = [
     { accountId: payableLine.accountId, debit: toBaht(payableSatang), credit: 0, branchId: payableLine.branchId, partnerId: payableLine.partnerId, memo: "กลับรายการเจ้าหนี้จาก PV", docNo: payableLine.docNo },
     { accountId: paymentAccount.id, debit: 0, credit: toBaht(payableSatang - whtSatang), branchId: payableLine.branchId, partnerId: payableLine.partnerId, memo: whtSatang ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้", docNo: payableLine.docNo },
-    ...(whtAccount ? [{ accountId: whtAccount.id, debit: 0, credit: toBaht(whtSatang), branchId: payableLine.branchId, partnerId: payableLine.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${formType}`, docNo: payableLine.docNo }] : []),
+    ...generatedWht.map(({ item, account, amountSatang }) => ({ accountId: account.id, debit: 0, credit: toBaht(amountSatang), branchId: payableLine.branchId, partnerId: item.partnerId || payableLine.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${item.formType}`, docNo: payableLine.docNo })),
   ];
   const validation = await validateJournalWhtDraft(whtTaxReview, lines);
   return { lines, metadata: validation.metadata, payableSatang };

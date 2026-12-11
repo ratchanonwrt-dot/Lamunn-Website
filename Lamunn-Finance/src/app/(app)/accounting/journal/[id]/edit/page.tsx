@@ -46,12 +46,12 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
     select: { id: true, claimPeriod: true },
   }) : null;
   const linkedPaymentTaxMetadata = parseJournalTaxMetadata(linkedPayment?.taxMetadata);
-  const [entryCertificate, linkedCertificate] = await Promise.all([
-    prisma.accWhtCertificate.findFirst({ where: { entryId: entry.id, voided: false }, orderBy: { createdAt: "desc" } }),
-    linkedPayment ? prisma.accWhtCertificate.findFirst({ where: { entryId: linkedPayment.id, voided: false }, orderBy: { createdAt: "desc" } }) : null,
+  const [entryCertificates, linkedCertificates] = await Promise.all([
+    prisma.accWhtCertificate.findMany({ where: { entryId: entry.id, voided: false }, orderBy: { createdAt: "asc" } }),
+    linkedPayment ? prisma.accWhtCertificate.findMany({ where: { entryId: linkedPayment.id, voided: false }, orderBy: { createdAt: "asc" } }) : [],
   ]);
-  const entryCertificateReview = journalWhtReviewFromCertificate(entryCertificate);
-  const linkedCertificateReview = journalWhtReviewFromCertificate(linkedCertificate);
+  const entryCertificateReviews = entryCertificates.map(journalWhtReviewFromCertificate).filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const linkedCertificateReviews = linkedCertificates.map(journalWhtReviewFromCertificate).filter((item): item is NonNullable<typeof item> => Boolean(item));
   const inferredEntryReview = inferJournalWhtReview(entry);
   const inferredLinkedReview = linkedPayment ? inferJournalWhtReview(linkedPayment) : null;
 
@@ -106,12 +106,10 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           description: entry.description,
           includeTaxReport: Boolean(linkedPurchaseInvoice) || entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
           taxReportLocked: Boolean(linkedPurchaseInvoice),
-          whtTaxReview: taxMetadata.wht ?? entryCertificateReview ?? inferredEntryReview ?? null,
-          whtCertificate: linkedCertificate
-            ? { id: linkedCertificate.id, docNo: linkedCertificate.docNo, formType: linkedCertificate.formType }
-            : entryCertificate
-              ? { id: entryCertificate.id, docNo: entryCertificate.docNo, formType: entryCertificate.formType }
-              : null,
+          whtTaxReviews: taxMetadata.whtItems?.length ? taxMetadata.whtItems : entryCertificateReviews.length ? entryCertificateReviews : inferredEntryReview ? [inferredEntryReview] : [],
+          whtTaxReview: taxMetadata.wht ?? entryCertificateReviews[0] ?? inferredEntryReview ?? null,
+          whtCertificates: (linkedCertificates.length ? linkedCertificates : entryCertificates).map((certificate) => ({ id: certificate.id, docNo: certificate.docNo, formType: certificate.formType })),
+          whtCertificate: (linkedCertificates[0] ?? entryCertificates[0]) ? { id: (linkedCertificates[0] ?? entryCertificates[0]).id, docNo: (linkedCertificates[0] ?? entryCertificates[0]).docNo, formType: (linkedCertificates[0] ?? entryCertificates[0]).formType } : null,
           canSyncWhtCertificate: entry.status === "POSTED" && Boolean(inferredEntryReview || inferredLinkedReview),
           claimPeriod: linkedPurchaseInvoice?.claimPeriod?.toISOString().slice(0, 7) ?? taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
           settlesEntryId: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(entry.sourceType ?? "") ? entry.sourceKey : null,
@@ -120,7 +118,8 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
             entryNo: linkedPayment.entryNo,
             date: linkedPayment.date.toISOString().slice(0, 10),
             status: linkedPayment.status,
-            whtTaxReview: linkedPaymentTaxMetadata.wht ?? linkedPaymentTaxMetadata.receivedWht ?? linkedCertificateReview ?? inferredLinkedReview ?? null,
+            whtTaxReviews: linkedPaymentTaxMetadata.whtItems?.length ? linkedPaymentTaxMetadata.whtItems : linkedCertificateReviews.length ? linkedCertificateReviews : inferredLinkedReview ? [inferredLinkedReview] : [],
+            whtTaxReview: linkedPaymentTaxMetadata.wht ?? linkedPaymentTaxMetadata.receivedWht ?? linkedCertificateReviews[0] ?? inferredLinkedReview ?? null,
             lines: linkedPayment.lines.map((line) => ({
               accountId: line.accountId,
               debit: Number(line.debit) ? String(Number(line.debit)) : "",
