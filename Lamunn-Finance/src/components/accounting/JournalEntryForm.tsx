@@ -517,7 +517,9 @@ export default function JournalEntryForm({
         paymentDate,
         paymentLines: saveStandalonePayment ? [] : filledPaymentDraftLines,
         autokeyDocumentId, autokeyDraftId, autokeyTaxReview,
-        whtTaxReview: hasWhtPayable || createsCurrentWht ? (isSalesWorkflow ? primaryWhtItem : currentWhtItems) : null,
+        // บันทึกร่างต้องส่งบรรทัดแท็บ 4 แม้ยังกรอกไม่ครบหรือแท็บ 3 ยังไม่พร้อม
+        // เซิร์ฟเวอร์จะเก็บเป็น pending และย้ายไป PY/RV เมื่อเอกสารชำระสมบูรณ์
+        whtTaxReview: currentWhtItems.length ? (isSalesWorkflow ? primaryWhtItem : currentWhtItems) : null,
       }),
     });
     const data = await res.json();

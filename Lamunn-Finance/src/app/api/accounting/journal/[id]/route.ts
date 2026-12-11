@@ -4,7 +4,7 @@ import { requireSectionApi } from "@/lib/permissions";
 import { revalidateAccountingRef, ACC_JOURNAL_TAG } from "@/lib/accounting/refData";
 import { parseDateOnly } from "@/lib/dates";
 import { createEntry, postEntry, voidEntry, unpostEntry, restoreEntry, updateEntry, AccountingError } from "@/lib/accounting/post";
-import { JournalWhtError, syncJournalWhtCertificate, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
+import { JournalWhtError, normalizePendingJournalWhtItems, syncJournalWhtCertificate, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
@@ -26,7 +26,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, paymentLines, paymentDate, includeTaxReport, taxClaimPeriod, createPaymentFromCurrent, paymentAccountId, whtTaxReview } = await req.json();
+  const { date, journalType, description, lines, paymentLines, paymentDate, postNow, includeTaxReport, taxClaimPeriod, createPaymentFromCurrent, paymentAccountId, whtTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -44,10 +44,21 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       accountId: l.accountId, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0,
       branchId: l.branchId || null, partnerId: l.partnerId || null, memo: l.memo || null, docNo: l.docNo || null,
     })) : [];
-    const syncLinkedPayment = Boolean(createPaymentFromCurrent && (journalType === "PURCHASE" || journalType === "SALES"));
+    const existingPayment = journalType === "PURCHASE" || journalType === "SALES" ? await prisma.accJournalEntry.findFirst({
+      where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] }, sourceKey: params.id, status: { not: "VOID" } },
+    }) : null;
+    // เมื่อเอกสารเป็นชุด PV/PY หรือ SV/RV แล้ว ต้องบันทึกสองฝั่งพร้อมกันเสมอ
+    // ไม่เช่นนั้นข้อมูลแท็บ 4 ที่แก้ล่าสุดจะถูกแทนด้วยค่าของ PY/RV เก่าเมื่อเปิดใหม่
+    const syncLinkedPayment = Boolean((createPaymentFromCurrent || existingPayment) && (journalType === "PURCHASE" || journalType === "SALES"));
     const syncLinkedReceipt = syncLinkedPayment && journalType === "SALES";
     const paymentDateValue = parseDateOnly(paymentDate || date);
+    const normalizedWhtItems = normalizePendingJournalWhtItems(whtTaxReview);
     const whtValidation = await validateJournalWhtDraft(syncLinkedPayment ? null : whtTaxReview, normalizedLines);
+    const validatedWhtItemCount = whtValidation.metadata.whtItems?.length ?? (whtValidation.metadata.wht ? 1 : 0);
+    const shouldKeepPendingWht = !syncLinkedPayment
+      && (journalType === "PURCHASE" || journalType === "SALES")
+      && normalizedWhtItems.length > validatedWhtItemCount;
+    const persistedWhtMetadata = shouldKeepPendingWht ? { pendingWhtItems: normalizedWhtItems } : whtValidation.metadata;
     const claimPeriod = includeTaxReport && taxClaimPeriod
       ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), parseDateOnly(date)).toISOString().slice(0, 7)
       : null;
@@ -66,7 +77,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       journalType: journalType || "GENERAL",
       description: String(description).trim(),
       includeTaxReport: Boolean(includeTaxReport),
-      taxMetadata: { ...whtValidation.metadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}) },
+      taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}) },
       lines: normalizedLines,
     });
     if (linkedPurchaseInvoice) {
@@ -101,10 +112,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (syncLinkedPayment) {
       const generated = syncLinkedReceipt
         ? await buildSalesReceiptLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
-        : await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines);
-      const existingPayment = await prisma.accJournalEntry.findFirst({
-        where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] }, sourceKey: params.id, status: { not: "VOID" } },
-      });
+        : await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines, { allowIncompleteWhtDraft: !postNow });
       if (existingPayment?.status === "POSTED") throw new AccountingError(`รายการตัดหนี้ ${existingPayment.entryNo} ผ่านรายการแล้ว จึงแก้จาก PV ไม่ได้`);
       paymentEntry = existingPayment ? await updateEntry(existingPayment.id, {
         date: paymentDateValue, journalType: syncLinkedReceipt ? "RECEIPT" : "PAYMENT", description: `${syncLinkedReceipt ? "รับชำระ" : "จ่ายชำระ"} ${entry.entryNo} · ${String(description).trim()}`,
