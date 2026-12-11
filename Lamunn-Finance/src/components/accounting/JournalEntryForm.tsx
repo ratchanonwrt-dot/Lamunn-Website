@@ -196,6 +196,7 @@ export default function JournalEntryForm({
   const busy = submitting || navigating || refreshing || issuingWhtCertificate;
   const [error, setError] = useState<string | null>(null);
   const isSalesWorkflow = journalType === "SALES" || journalType === "RECEIPT";
+  const isStandaloneCashVoucher = journalType === "PAYMENT" || journalType === "RECEIPT";
 
   const totals = useMemo(() => {
     let debit = 0;
@@ -708,15 +709,15 @@ export default function JournalEntryForm({
             <h2 className="font-semibold text-gray-900">{isSalesWorkflow ? "รายการขายและตั้งลูกหนี้" : "รายการลงบัญชี"}</h2>
             <p className="text-xs text-gray-500">บันทึกบัญชีเดบิตและเครดิต ส่วนข้อมูลใบกำกับให้กรอกที่แท็บข้อมูลภาษี</p>
           </div>
-          {entryId ? (
+          {!isStandaloneCashVoucher && entryId ? (
             <a href={`/print/journal/${entryId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
               <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "SV" : "PV"}
             </a>
-          ) : (
+          ) : !isStandaloneCashVoucher ? (
             <button type="button" disabled className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-400 opacity-60">
               <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "SV" : "PV"} หลังบันทึก
             </button>
-          )}
+          ) : null}
         </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[74rem] text-sm">
@@ -994,7 +995,7 @@ export default function JournalEntryForm({
 
       {activeSheet === "PAYMENT" && (
         <div role="tabpanel" className="space-y-4">
-          <div className="flex justify-end">
+          {!isStandaloneCashVoucher && <div className="flex justify-end">
             {initial?.linkedPayment?.id ? (
               <a href={`/print/journal/${initial.linkedPayment.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                 <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "RV" : "PY"}
@@ -1004,7 +1005,7 @@ export default function JournalEntryForm({
                 <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "RV" : "PY"} หลังบันทึก
               </button>
             )}
-          </div>
+          </div>}
           {paymentDraftLines.length >= 0 ? (
             <div className="overflow-x-auto rounded-xl border border-gray-200">
               <table className="w-full min-w-[72rem] text-sm">
