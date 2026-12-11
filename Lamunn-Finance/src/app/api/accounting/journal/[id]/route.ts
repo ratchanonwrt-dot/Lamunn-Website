@@ -8,6 +8,7 @@ import { JournalWhtError, normalizePendingJournalWhtItems, syncJournalWhtCertifi
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
+import { primaryJournalTypeForPair } from "@/lib/accounting/journalPairing";
 import { buildSalesReceiptLines } from "@/lib/accounting/salesReceipt";
 import { toBaht } from "@/lib/accounting/money";
 
@@ -44,13 +45,14 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       accountId: l.accountId, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0,
       branchId: l.branchId || null, partnerId: l.partnerId || null, memo: l.memo || null, docNo: l.docNo || null,
     })) : [];
-    const existingPayment = journalType === "PURCHASE" || journalType === "SALES" ? await prisma.accJournalEntry.findFirst({
+    const existingPayment = journalType === "PURCHASE" || journalType === "SALES" || journalType === "PAYMENT" ? await prisma.accJournalEntry.findFirst({
       where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] }, sourceKey: params.id, status: { not: "VOID" } },
     }) : null;
     // เมื่อเอกสารเป็นชุด PV/PY หรือ SV/RV แล้ว ต้องบันทึกสองฝั่งพร้อมกันเสมอ
     // ไม่เช่นนั้นข้อมูลแท็บ 4 ที่แก้ล่าสุดจะถูกแทนด้วยค่าของ PY/RV เก่าเมื่อเปิดใหม่
-    const syncLinkedPayment = Boolean((createPaymentFromCurrent || existingPayment) && (journalType === "PURCHASE" || journalType === "SALES"));
+    const syncLinkedPayment = Boolean((createPaymentFromCurrent || existingPayment) && (journalType === "PURCHASE" || journalType === "SALES" || journalType === "PAYMENT"));
     const syncLinkedReceipt = syncLinkedPayment && journalType === "SALES";
+    const primaryJournalType = primaryJournalTypeForPair(journalType, syncLinkedPayment);
     const paymentDateValue = parseDateOnly(paymentDate || date);
     const normalizedWhtItems = normalizePendingJournalWhtItems(whtTaxReview);
     const whtValidation = await validateJournalWhtDraft(syncLinkedPayment ? null : whtTaxReview, normalizedLines);
@@ -74,7 +76,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
     const entry = await updateEntry(params.id, {
       date: parseDateOnly(date),
-      journalType: journalType || "GENERAL",
+      journalType: primaryJournalType || "GENERAL",
       description: String(description).trim(),
       includeTaxReport: Boolean(includeTaxReport),
       taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}) },

@@ -4,6 +4,7 @@ import { JournalWhtError, normalizePendingJournalWhtItems, validateJournalWhtDra
 import { toBaht, toSatang } from "./money";
 import { withholdingFromPercent } from "./withholdingMath";
 import type { JournalWhtTaxReview } from "./whtTypes";
+import { findSettlementLiabilityLine } from "./journalPairing";
 
 /** สร้างบรรทัด PY จากบรรทัดตั้งหนี้ใน PV โดยไม่บันทึกฐานข้อมูล */
 export async function buildPurchaseSettlementLines(
@@ -14,10 +15,10 @@ export async function buildPurchaseSettlementLines(
   options: { allowIncompleteWhtDraft?: boolean } = {},
 ) {
   const accountIds = [...new Set([...purchaseLines.map((line) => line.accountId), paymentAccountId, ...(requestedLines ?? []).map((line) => line.accountId)].filter(Boolean))];
-  const accounts = await prisma.accAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, code: true, vatRole: true } });
+  const accounts = await prisma.accAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, code: true, type: true, vatRole: true } });
   const accountById = new Map(accounts.map((account) => [account.id, account]));
-  const payableLine = purchaseLines.find((line) => accountById.get(line.accountId)?.code === "2110" && toSatang(line.credit) - toSatang(line.debit) > 0 && line.partnerId);
-  if (!payableLine?.partnerId) throw new AccountingError("แท็บ 1 ต้องมีบรรทัดเครดิตเจ้าหนี้ 2110 และระบุคู่ค้าก่อนสร้างรายการจ่าย");
+  const payableLine = findSettlementLiabilityLine(purchaseLines, requestedLines, accounts);
+  if (!payableLine?.partnerId) throw new AccountingError("แท็บ 1 ต้องมีบรรทัดเครดิตเจ้าหนี้หรือหนี้สิน และแท็บ 3 ต้องเดบิตบัญชีเดียวกันพร้อมระบุคู่ค้า");
 
   const paymentAccount = accountById.get(paymentAccountId);
   if (!paymentAccount || (!paymentAccount.code.startsWith("111") && !paymentAccount.code.startsWith("112"))) {
@@ -26,8 +27,13 @@ export async function buildPurchaseSettlementLines(
 
   const payableSatang = toSatang(payableLine.credit) - toSatang(payableLine.debit);
   if (requestedLines?.length) {
-    const settlement = requestedLines.reduce((sum, line) => line.accountId === payableLine.accountId && line.partnerId === payableLine.partnerId ? sum + toSatang(line.debit) - toSatang(line.credit) : sum, 0);
-    if (settlement !== payableSatang) throw new AccountingError(`ยอดเดบิตเจ้าหนี้ 2110 ต้องเท่ากับยอดตั้งหนี้ ${(payableSatang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท`);
+    const payableAccount = accountById.get(payableLine.accountId);
+    const settlement = requestedLines.reduce((sum, line) => {
+      const sameLiability = line.accountId === payableLine.accountId;
+      const sameTradePartner = payableAccount?.code !== "2110" || line.partnerId === payableLine.partnerId;
+      return sameLiability && sameTradePartner ? sum + toSatang(line.debit) - toSatang(line.credit) : sum;
+    }, 0);
+    if (settlement !== payableSatang) throw new AccountingError(`ยอดเดบิตบัญชีหนี้สินในแท็บ 3 ต้องเท่ากับยอดตั้งหนี้ ${(payableSatang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท`);
     const hasPaymentCredit = requestedLines.some((line) => {
       const account = accountById.get(line.accountId);
       return Boolean(account && (account.code.startsWith("111") || account.code.startsWith("112")) && toSatang(line.credit) > 0);

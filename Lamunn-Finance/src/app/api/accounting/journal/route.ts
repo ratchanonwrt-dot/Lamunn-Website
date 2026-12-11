@@ -8,6 +8,7 @@ import { JournalWhtError, normalizePendingJournalWhtItems, validateJournalWhtDra
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
+import { primaryJournalTypeForPair } from "@/lib/accounting/journalPairing";
 import { buildSalesReceiptLines } from "@/lib/accounting/salesReceipt";
 
 interface LineInput {
@@ -82,8 +83,11 @@ export async function POST(req: NextRequest) {
       incomeType: normalizedTaxReview.incomeType,
       ratePercent: normalizedTaxReview.whtRatePercent,
     } : null;
-    const createLinkedPayment = Boolean(createPaymentFromCurrent && (journalType === "PURCHASE" || journalType === "SALES") && !autokeySource);
+    const createLinkedPayment = Boolean(createPaymentFromCurrent && (journalType === "PURCHASE" || journalType === "SALES" || journalType === "PAYMENT") && !autokeySource);
     const createLinkedReceipt = createLinkedPayment && journalType === "SALES";
+    // ถ้าผู้ใช้เลือกสมุดรายวันจ่าย แต่คีย์ทั้งตั้งหนี้ในแท็บ 1 และตัดหนี้ในแท็บ 3
+    // ต้องสร้างเป็นเอกสารคู่ PV/PY ไม่ใช่นำบรรทัดแท็บ 1 ไปออกเลข PY แล้วทิ้งแท็บ 3
+    const primaryJournalType = primaryJournalTypeForPair(journalType, createLinkedPayment);
     const normalizedWhtItems = normalizePendingJournalWhtItems(whtTaxReview ?? fallbackWhtReview);
     const whtValidation = await validateJournalWhtDraft(createLinkedPayment ? null : whtTaxReview ?? fallbackWhtReview, normalizedLines);
     // ผู้ใช้ต้องบันทึกร่าง PV/SV ได้ก่อนแท็บชำระสมบูรณ์ โดยข้อมูลแท็บ 4 ต้องไม่หาย
@@ -112,7 +116,7 @@ export async function POST(req: NextRequest) {
     const paymentDateValue = parseDateOnly(paymentDate || date);
     let entry = await createEntry({
       date: parseDateOnly(date),
-      journalType: journalType || "GENERAL",
+      journalType: primaryJournalType || "GENERAL",
       description: String(description).trim(),
       // เอกสารจาก AI ต้องเริ่มเป็นร่างเสมอ ต่อให้ client ส่ง postNow ผิดมาก็ห้ามข้ามการตรวจของคน
       status: autokeySource || createLinkedPayment ? "DRAFT" : postNow ? "POSTED" : "DRAFT",
