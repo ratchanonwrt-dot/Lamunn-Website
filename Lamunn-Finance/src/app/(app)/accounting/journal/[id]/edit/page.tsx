@@ -112,6 +112,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
         </div>
       </div>
       <JournalEntryForm
+        key={`${entry.id}:${entry.updatedAt.toISOString()}:${entry.journalType}`}
         mode="edit"
         entryId={entry.id}
         accounts={accounts.map((a) => ({ id: a.id, code: a.code, nameTh: a.nameTh, type: a.type, vatRole: a.vatRole }))}

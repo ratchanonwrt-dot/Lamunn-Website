@@ -230,17 +230,22 @@ export default function JournalEntryForm({
   const selectedPurchase = outstandingPurchases.find((item) => item.id === settlesEntryId) ?? null;
   const paymentAccounts = accounts.filter((account) => account.code.startsWith("111") || account.code.startsWith("112"));
   const currentPurchasePayable = useMemo(() => {
-    if (journalType !== "PURCHASE" || isAutokey || initial?.sourceType === "AI_AUTOKEY") return null;
+    if (!["PURCHASE", "PAYMENT"].includes(journalType) || isAutokey || initial?.sourceType === "AI_AUTOKEY") return null;
+    const paymentDebitAccountIds = new Set(paymentDraftLines
+      .filter((line) => satang(line.debit) - satang(line.credit) > 0)
+      .map((line) => line.accountId));
     for (const [index, line] of lines.entries()) {
       const account = accountById.get(line.accountId);
       const amountSatang = satang(line.credit) - satang(line.debit);
-      if (account?.code === "2110" && line.partnerId && amountSatang > 0) {
+      const isSettlementLiability = account?.code === "2110"
+        || (journalType === "PAYMENT" && account?.type === "LIABILITY" && paymentDebitAccountIds.has(line.accountId));
+      if (isSettlementLiability && line.partnerId && amountSatang > 0) {
         const partner = partners.find((item) => item.id === line.partnerId);
         return { index, line, account, amountSatang, partnerName: partner?.name ?? "คู่ค้า" };
       }
     }
     return null;
-  }, [accountById, initial?.sourceType, isAutokey, journalType, lines, partners]);
+  }, [accountById, initial?.sourceType, isAutokey, journalType, lines, partners, paymentDraftLines]);
   const currentSalesReceivable = useMemo(() => {
     if (journalType !== "SALES" || isAutokey) return null;
     for (const [index, line] of lines.entries()) {
@@ -296,7 +301,7 @@ export default function JournalEntryForm({
     : currentWhtItems.every((item) => Boolean(item.payDate && item.incomeType.trim() && item.partnerId) && item.ratePercent > 0 && (item.baseAmountSatang ?? 0) > 0)
       && effectiveWhtPayableAmount > 0 && totalExpectedWhtAmount === effectiveWhtPayableAmount && whtAccountMatches;
   const taxReviewReady = !autokeyTaxReview?.whtFormType || ((autokeyTaxReview.whtRatePercent ?? 0) > 0 && Boolean(autokeyTaxReview.incomeType?.trim()));
-  const requiresPurchasePair = (journalType === "PURCHASE" || journalType === "SALES") && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
+  const requiresPurchasePair = (journalType === "PURCHASE" || journalType === "SALES" || (journalType === "PAYMENT" && Boolean(currentPurchasePayable))) && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
   const purchasePairReady = !requiresPurchasePair || Boolean(currentSettlementTarget && settlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) || satang(line.credit))).length >= 2);
   const filledPaymentDraftLines = paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) !== 0 || satang(line.credit) !== 0));
   const standalonePaymentDescription = description.trim() || filledPaymentDraftLines.find((line) => line.memo.trim())?.memo.trim() || "";
