@@ -301,8 +301,12 @@ export default function JournalEntryForm({
     : currentWhtItems.every((item) => Boolean(item.payDate && item.incomeType.trim() && item.partnerId) && item.ratePercent > 0 && (item.baseAmountSatang ?? 0) > 0)
       && effectiveWhtPayableAmount > 0 && totalExpectedWhtAmount === effectiveWhtPayableAmount && whtAccountMatches;
   const taxReviewReady = !autokeyTaxReview?.whtFormType || ((autokeyTaxReview.whtRatePercent ?? 0) > 0 && Boolean(autokeyTaxReview.incomeType?.trim()));
+  const effectiveSettlementPaymentAccountId = paymentDraftLines.find((line) => {
+    const account = accountById.get(line.accountId);
+    return Boolean(account && (account.code.startsWith("111") || account.code.startsWith("112")) && (satang(line.debit) !== 0 || satang(line.credit) !== 0));
+  })?.accountId ?? settlementPaymentAccountId;
   const requiresPurchasePair = (journalType === "PURCHASE" || journalType === "SALES" || (journalType === "PAYMENT" && Boolean(currentPurchasePayable))) && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
-  const purchasePairReady = !requiresPurchasePair || Boolean(currentSettlementTarget && settlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) || satang(line.credit))).length >= 2);
+  const purchasePairReady = !requiresPurchasePair || Boolean(currentSettlementTarget && effectiveSettlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) || satang(line.credit))).length >= 2);
   const filledPaymentDraftLines = paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) !== 0 || satang(line.credit) !== 0));
   const standalonePaymentDescription = description.trim() || filledPaymentDraftLines.find((line) => line.memo.trim())?.memo.trim() || "";
   // แท็บ 3 ใช้คีย์ PY โดยตรงได้เมื่อแท็บ 1 ยังว่าง เช่น ค่าใช้จ่ายที่จ่ายทันทีโดยไม่ตั้งเจ้าหนี้
@@ -541,8 +545,8 @@ export default function JournalEntryForm({
         includeTaxReport: saveStandalonePayment ? false : includeTaxReport,
         taxClaimPeriod: claimPeriod,
         settlesEntryId: saveStandalonePayment ? null : settlesEntryId || null,
-        createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(currentSettlementTarget && settlementPaymentAccountId && purchasePairReady),
-        paymentAccountId: saveStandalonePayment ? null : settlementPaymentAccountId || null,
+        createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(currentSettlementTarget && effectiveSettlementPaymentAccountId && purchasePairReady),
+        paymentAccountId: saveStandalonePayment ? null : effectiveSettlementPaymentAccountId || null,
         paymentDate,
         paymentLines: saveStandalonePayment ? [] : filledPaymentDraftLines,
         autokeyDocumentId, autokeyDraftId, autokeyTaxReview,
