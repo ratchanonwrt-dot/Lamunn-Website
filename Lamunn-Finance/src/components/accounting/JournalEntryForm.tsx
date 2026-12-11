@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeDollarSign, BookOpen, CheckCircle2, Clock3, Plus, Printer, ReceiptText, Trash2 } from "lucide-react";
 import AccountCombobox from "@/components/accounting/AccountCombobox";
@@ -324,6 +324,7 @@ export default function JournalEntryForm({
   const canSaveDraft = canSaveDraftPrimary || standalonePaymentDraftReady;
   const canSave = canSavePrimary || standalonePaymentReady;
   const documentPartnerId = lines.find((line) => line.partnerId && partners.some((partner) => partner.id === line.partnerId && partner.type === "CREDITOR"))?.partnerId ?? "";
+  const autoPaymentSignatureRef = useRef<string | null>(null);
 
   useEffect(() => {
     // เมื่อแท็บ 3 มีบัญชีภาษีหัก ณ ที่จ่าย ต้องแสดงแท็บ 4 เพื่อบังคับตรวจรายละเอียด ภ.ง.ด. ชุดเดียวกัน
@@ -371,6 +372,24 @@ export default function JournalEntryForm({
       return { item, amount, account };
     }).filter((item) => item.amount > 0 && item.account);
     const totalWht = generatedWht.reduce((sum, item) => sum + item.amount, 0);
+    // สร้างรายการชำระอัตโนมัติเฉพาะตอนที่ต้นทาง/บัญชีจ่าย/ภาษีเปลี่ยนจริง
+    // ห้ามรันซ้ำจากการแก้บรรทัดในแท็บ 3 เพราะจะเขียนทับรายการที่นักบัญชีกรอกเอง
+    const autoPaymentSignature = JSON.stringify({
+      accountId: currentSettlementTarget.line.accountId,
+      amountSatang: currentSettlementTarget.amountSatang,
+      partnerId: currentSettlementTarget.line.partnerId,
+      docNo: currentSettlementTarget.line.docNo,
+      settlementPaymentAccountId,
+      isSalesWorkflow,
+      wht: generatedWht.map(({ item, amount, account }) => ({
+        accountId: account!.id,
+        amount,
+        formType: item.formType,
+        partnerId: item.partnerId,
+      })),
+    });
+    if (autoPaymentSignatureRef.current === autoPaymentSignature) return;
+    autoPaymentSignatureRef.current = autoPaymentSignature;
     setPaymentDraftLines(isSalesWorkflow ? [
       { ...emptyLine(), accountId: settlementPaymentAccountId, debit: inputMoney(currentSettlementTarget.amountSatang - totalWht), partnerId: currentSettlementTarget.line.partnerId, memo: generatedWht.length ? "รับเงินสุทธิหลังถูกหักภาษี ณ ที่จ่าย" : "รับชำระลูกหนี้", docNo: currentSettlementTarget.line.docNo },
       ...generatedWht.map(({ item, amount, account }) => ({ ...emptyLine(), accountId: account!.id, debit: inputMoney(amount), partnerId: item.partnerId || currentSettlementTarget.line.partnerId, memo: "ภาษีถูกหัก ณ ที่จ่าย", docNo: currentSettlementTarget.line.docNo })),
