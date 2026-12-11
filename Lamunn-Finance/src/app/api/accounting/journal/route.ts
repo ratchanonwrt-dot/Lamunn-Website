@@ -4,7 +4,7 @@ import { requireSectionApi } from "@/lib/permissions";
 import { revalidateAccountingRef, ACC_JOURNAL_TAG } from "@/lib/accounting/refData";
 import { parseDateOnly } from "@/lib/dates";
 import { createEntry, postEntry, AccountingError } from "@/lib/accounting/post";
-import { JournalWhtError, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
+import { JournalWhtError, normalizePendingJournalWhtItems, validateJournalWhtDraft } from "@/lib/accounting/journalWht";
 import { validatePvSettlement } from "@/lib/accounting/journalSettlement";
 import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPeriod";
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
@@ -84,7 +84,18 @@ export async function POST(req: NextRequest) {
     } : null;
     const createLinkedPayment = Boolean(createPaymentFromCurrent && (journalType === "PURCHASE" || journalType === "SALES") && !autokeySource);
     const createLinkedReceipt = createLinkedPayment && journalType === "SALES";
+    const normalizedWhtItems = normalizePendingJournalWhtItems(whtTaxReview ?? fallbackWhtReview);
     const whtValidation = await validateJournalWhtDraft(createLinkedPayment ? null : whtTaxReview ?? fallbackWhtReview, normalizedLines);
+    // ผู้ใช้ต้องบันทึกร่าง PV/SV ได้ก่อนแท็บชำระสมบูรณ์ โดยข้อมูลแท็บ 4 ต้องไม่หาย
+    // แต่ pending ยังไม่ใช่รายการ ภ.ง.ด. จนกว่าจะย้ายไป PY/RV และผ่านรายการ
+    const validatedWhtItemCount = whtValidation.metadata.whtItems?.length ?? (whtValidation.metadata.wht ? 1 : 0);
+    const shouldKeepPendingWht = !createLinkedPayment
+      && (journalType === "PURCHASE" || journalType === "SALES")
+      && normalizedWhtItems.length > validatedWhtItemCount;
+    const persistedWhtMetadata = shouldKeepPendingWht ? { pendingWhtItems: normalizedWhtItems } : whtValidation.metadata;
+    if (postNow && shouldKeepPendingWht) {
+      throw new JournalWhtError("กรุณาตรวจแท็บ 3 การชำระให้สมบูรณ์ก่อนผ่านรายการ เพื่อย้ายข้อมูลแท็บ 4 ไปผูกกับ PY/RV");
+    }
     const claimPeriod = includeTaxReport && taxClaimPeriod
       ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), parseDateOnly(date)).toISOString().slice(0, 7)
       : null;
@@ -96,7 +107,7 @@ export async function POST(req: NextRequest) {
     const generatedPayment = createLinkedPayment
       ? createLinkedReceipt
         ? await buildSalesReceiptLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
-        : await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
+        : await buildPurchaseSettlementLines(normalizedLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines, { allowIncompleteWhtDraft: !postNow })
       : null;
     const paymentDateValue = parseDateOnly(paymentDate || date);
     let entry = await createEntry({
@@ -107,7 +118,7 @@ export async function POST(req: NextRequest) {
       status: autokeySource || createLinkedPayment ? "DRAFT" : postNow ? "POSTED" : "DRAFT",
       sourceType: settlesEntryId ? "PV_SETTLEMENT" : autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
       sourceKey: settlesEntryId ? String(settlesEntryId) : autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
-      taxMetadata: { ...whtValidation.metadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}) },
+      taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}) },
       userId: staff.staffId,
       lines: normalizedLines,
     });

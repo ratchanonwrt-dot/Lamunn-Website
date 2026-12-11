@@ -1,12 +1,18 @@
 import { prisma } from "@lamunn/db-finance";
 import { AccountingError, type DraftLine } from "./post";
-import { validateJournalWhtDraft } from "./journalWht";
+import { JournalWhtError, normalizePendingJournalWhtItems, validateJournalWhtDraft } from "./journalWht";
 import { toBaht, toSatang } from "./money";
 import { withholdingFromPercent } from "./withholdingMath";
 import type { JournalWhtTaxReview } from "./whtTypes";
 
 /** สร้างบรรทัด PY จากบรรทัดตั้งหนี้ใน PV โดยไม่บันทึกฐานข้อมูล */
-export async function buildPurchaseSettlementLines(purchaseLines: DraftLine[], paymentAccountId: string, whtTaxReview: JournalWhtTaxReview | JournalWhtTaxReview[] | null | undefined, requestedLines?: DraftLine[]) {
+export async function buildPurchaseSettlementLines(
+  purchaseLines: DraftLine[],
+  paymentAccountId: string,
+  whtTaxReview: JournalWhtTaxReview | JournalWhtTaxReview[] | null | undefined,
+  requestedLines?: DraftLine[],
+  options: { allowIncompleteWhtDraft?: boolean } = {},
+) {
   const accountIds = [...new Set([...purchaseLines.map((line) => line.accountId), paymentAccountId, ...(requestedLines ?? []).map((line) => line.accountId)].filter(Boolean))];
   const accounts = await prisma.accAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, code: true, vatRole: true } });
   const accountById = new Map(accounts.map((account) => [account.id, account]));
@@ -27,8 +33,19 @@ export async function buildPurchaseSettlementLines(purchaseLines: DraftLine[], p
       return Boolean(account && (account.code.startsWith("111") || account.code.startsWith("112")) && toSatang(line.credit) > 0);
     });
     if (!hasPaymentCredit) throw new AccountingError("รายการชำระต้องมีเครดิตบัญชีเงินสดหรือธนาคาร");
-    const validation = await validateJournalWhtDraft(whtTaxReview, requestedLines);
-    return { lines: requestedLines, metadata: validation.metadata, payableSatang };
+    try {
+      const validation = await validateJournalWhtDraft(whtTaxReview, requestedLines);
+      const pendingWhtItems = normalizePendingJournalWhtItems(whtTaxReview);
+      const validatedItemCount = validation.metadata.whtItems?.length ?? (validation.metadata.wht ? 1 : 0);
+      const metadata = options.allowIncompleteWhtDraft && pendingWhtItems.length > validatedItemCount
+        ? { pendingWhtItems }
+        : validation.metadata;
+      return { lines: requestedLines, metadata, payableSatang };
+    } catch (error) {
+      const pendingWhtItems = normalizePendingJournalWhtItems(whtTaxReview);
+      if (!options.allowIncompleteWhtDraft || !(error instanceof JournalWhtError) || !pendingWhtItems.length) throw error;
+      return { lines: requestedLines, metadata: { pendingWhtItems }, payableSatang };
+    }
   }
   const whtItems = (Array.isArray(whtTaxReview) ? whtTaxReview : whtTaxReview ? [whtTaxReview] : []).filter((item) => item.formType === "PND3" || item.formType === "PND53");
   const fallbackBaseSatang = purchaseLines.reduce((sum, line) => {

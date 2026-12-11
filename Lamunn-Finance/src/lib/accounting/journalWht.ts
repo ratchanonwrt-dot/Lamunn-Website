@@ -34,6 +34,26 @@ function readWht(raw: unknown): JournalWhtTaxReview | null {
   return { formType, payDate, incomeType, ratePercent, ...(partnerId ? { partnerId } : {}), ...(Number.isSafeInteger(baseAmountSatang) && baseAmountSatang > 0 ? { baseAmountSatang } : {}) };
 }
 
+function readPendingWht(raw: unknown): JournalWhtTaxReview | null {
+  if (!raw || typeof raw !== "object") return null;
+  const source = raw as Partial<JournalWhtTaxReview>;
+  const formType = source.formType === "PND3" || source.formType === "PND53" ? source.formType : null;
+  if (!formType) return null;
+  const payDate = String(source.payDate ?? "").trim();
+  const incomeType = String(source.incomeType ?? "").trim().slice(0, 160);
+  const ratePercent = Number(source.ratePercent);
+  const baseAmountSatang = Number(source.baseAmountSatang);
+  const partnerId = String(source.partnerId ?? "").trim();
+  return {
+    formType,
+    payDate,
+    incomeType,
+    ratePercent: Number.isFinite(ratePercent) ? ratePercent : 0,
+    ...(partnerId ? { partnerId } : {}),
+    ...(Number.isSafeInteger(baseAmountSatang) && baseAmountSatang >= 0 ? { baseAmountSatang } : {}),
+  };
+}
+
 function readWhtItems(raw: unknown): JournalWhtTaxReview[] {
   if (Array.isArray(raw)) return raw.map(readWht).filter((item): item is JournalWhtTaxReview => Boolean(item));
   if (!raw || typeof raw !== "object") return [];
@@ -46,12 +66,36 @@ function readWhtItems(raw: unknown): JournalWhtTaxReview[] {
   return one ? [one] : [];
 }
 
+/** เก็บค่าที่ผู้ใช้กรอกในแท็บ 4 แม้ PY ยังไม่พร้อม โดยทำความสะอาดรูปแบบเดียวกับตอนตรวจรายการจริง */
+export function normalizeJournalWhtItems(raw: unknown): JournalWhtTaxReview[] {
+  return readWhtItems(raw);
+}
+
+/** ร่างต้องเก็บบรรทัดที่ยังกรอกไม่ครบด้วย ไม่เช่นนั้นกดบันทึกร่างแล้วบรรทัดจะหาย */
+export function normalizePendingJournalWhtItems(raw: unknown): JournalWhtTaxReview[] {
+  const values = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && Array.isArray((raw as { pendingWhtItems?: unknown }).pendingWhtItems)
+      ? (raw as { pendingWhtItems: unknown[] }).pendingWhtItems
+      : raw
+        ? [raw]
+        : [];
+  return values.map(readPendingWht).filter((item): item is JournalWhtTaxReview => Boolean(item));
+}
+
 export function parseJournalTaxMetadata(raw: unknown): JournalTaxMetadata {
   if (!raw || typeof raw !== "object") return {};
-  const source = raw as { wht?: unknown; whtItems?: unknown; receivedWht?: unknown; claimPeriod?: unknown };
+  const source = raw as { wht?: unknown; whtItems?: unknown; pendingWhtItems?: unknown; receivedWht?: unknown; claimPeriod?: unknown };
   const claimPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(source.claimPeriod ?? "")) ? String(source.claimPeriod) : null;
   const whtItems = readWhtItems(source);
-  return { wht: whtItems[0] ?? null, ...(whtItems.length ? { whtItems } : {}), receivedWht: readWht(source.receivedWht), ...(claimPeriod ? { claimPeriod } : {}) };
+  const pendingWhtItems = normalizePendingJournalWhtItems(source.pendingWhtItems);
+  return {
+    wht: whtItems[0] ?? null,
+    ...(whtItems.length ? { whtItems } : {}),
+    ...(pendingWhtItems.length ? { pendingWhtItems } : {}),
+    receivedWht: readWht(source.receivedWht),
+    ...(claimPeriod ? { claimPeriod } : {}),
+  };
 }
 
 export function journalWhtReviewFromCertificate(certificate: { formType: "PND3" | "PND53"; payDate: Date; incomeType: string; whtRate: number; baseAmount: Prisma.Decimal; partnerId?: string | null } | null | undefined) {

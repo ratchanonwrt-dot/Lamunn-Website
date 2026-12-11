@@ -54,6 +54,27 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
   const linkedCertificateReviews = linkedCertificates.map(journalWhtReviewFromCertificate).filter((item): item is NonNullable<typeof item> => Boolean(item));
   const inferredEntryReview = inferJournalWhtReview(entry);
   const inferredLinkedReview = linkedPayment ? inferJournalWhtReview(linkedPayment) : null;
+  const entryWhtReviews = taxMetadata.whtItems?.length
+    ? taxMetadata.whtItems
+    : taxMetadata.pendingWhtItems?.length
+      ? taxMetadata.pendingWhtItems
+      : entryCertificateReviews.length
+        ? entryCertificateReviews
+        : inferredEntryReview
+          ? [inferredEntryReview]
+          : [];
+  const linkedWhtReviews = linkedPaymentTaxMetadata.whtItems?.length
+    ? linkedPaymentTaxMetadata.whtItems
+    : linkedPaymentTaxMetadata.pendingWhtItems?.length
+      ? linkedPaymentTaxMetadata.pendingWhtItems
+    : linkedCertificateReviews.length
+        ? linkedCertificateReviews
+        : inferredLinkedReview
+          ? [inferredLinkedReview]
+          : [];
+  const certificateEntry = linkedPayment ?? entry;
+  const canSyncWhtCertificate = certificateEntry.status === "POSTED"
+    && Boolean((linkedPayment ? linkedWhtReviews : entryWhtReviews).length);
 
   return (
     <div>
@@ -106,12 +127,12 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           description: entry.description,
           includeTaxReport: Boolean(linkedPurchaseInvoice) || entry.sourceType === "AI_AUTOKEY" || entry.sourceType === "MANUAL_TAX",
           taxReportLocked: Boolean(linkedPurchaseInvoice),
-          whtTaxReviews: taxMetadata.whtItems?.length ? taxMetadata.whtItems : entryCertificateReviews.length ? entryCertificateReviews : inferredEntryReview ? [inferredEntryReview] : [],
-          whtTaxReview: taxMetadata.wht ?? entryCertificateReviews[0] ?? inferredEntryReview ?? null,
+          whtTaxReviews: entryWhtReviews,
+          whtTaxReview: entryWhtReviews[0] ?? null,
           whtCertificates: (linkedCertificates.length ? linkedCertificates : entryCertificates).map((certificate) => ({ id: certificate.id, docNo: certificate.docNo, formType: certificate.formType })),
           whtCertificate: (linkedCertificates[0] ?? entryCertificates[0]) ? { id: (linkedCertificates[0] ?? entryCertificates[0]).id, docNo: (linkedCertificates[0] ?? entryCertificates[0]).docNo, formType: (linkedCertificates[0] ?? entryCertificates[0]).formType } : null,
           whtCertificateEntryId: linkedPayment?.id ?? entry.id,
-          canSyncWhtCertificate: entry.status === "POSTED" && Boolean(inferredEntryReview || inferredLinkedReview),
+          canSyncWhtCertificate,
           claimPeriod: linkedPurchaseInvoice?.claimPeriod?.toISOString().slice(0, 7) ?? taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
           settlesEntryId: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(entry.sourceType ?? "") ? entry.sourceKey : null,
           linkedPayment: linkedPayment ? {
@@ -119,8 +140,8 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
             entryNo: linkedPayment.entryNo,
             date: linkedPayment.date.toISOString().slice(0, 10),
             status: linkedPayment.status,
-            whtTaxReviews: linkedPaymentTaxMetadata.whtItems?.length ? linkedPaymentTaxMetadata.whtItems : linkedCertificateReviews.length ? linkedCertificateReviews : inferredLinkedReview ? [inferredLinkedReview] : [],
-            whtTaxReview: linkedPaymentTaxMetadata.wht ?? linkedPaymentTaxMetadata.receivedWht ?? linkedCertificateReviews[0] ?? inferredLinkedReview ?? null,
+            whtTaxReviews: linkedWhtReviews,
+            whtTaxReview: linkedWhtReviews[0] ?? linkedPaymentTaxMetadata.receivedWht ?? null,
             lines: linkedPayment.lines.map((line) => ({
               accountId: line.accountId,
               debit: Number(line.debit) ? String(Number(line.debit)) : "",

@@ -32,6 +32,9 @@ export interface JournalTaxMetadata {
   wht?: JournalWhtTaxReview | null;
   /** รายการหักหลายใบใน PY เดียว; wht ด้านบนยังเก็บรายการแรกเพื่ออ่านข้อมูลเก่าได้ */
   whtItems?: JournalWhtTaxReview[];
+  /** รายการที่กรอกในแท็บ 4 ระหว่าง PV/SV ยังเป็นร่างและแท็บชำระยังไม่สมบูรณ์
+   * เมื่อสร้าง PY/RV แล้วต้องย้ายไปเป็น whtItems ของเอกสารชำระ ไม่ใช้ชุดนี้ออกรายงานโดยตรง */
+  pendingWhtItems?: JournalWhtTaxReview[];
   /** ภาษีที่ลูกค้าหักจากเราในวันรับชำระ ใช้กระทบยอดบัญชี 1160 และหลักฐานที่ได้รับ */
   receivedWht?: JournalWhtTaxReview | null;
   /** งวดที่นำภาษีซื้อไปเคลม รูปแบบ yyyy-mm */
