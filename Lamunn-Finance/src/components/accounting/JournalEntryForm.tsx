@@ -59,6 +59,8 @@ export interface JournalEntryInitial {
   whtTaxReviews?: JournalWhtTaxReview[];
   whtCertificate?: { id: string; docNo: string; formType: "PND3" | "PND53" } | null;
   whtCertificates?: { id: string; docNo: string; formType: "PND3" | "PND53" }[];
+  /** ใบสำคัญที่เก็บรายการ WHT จริง — PV ที่มี PY ผูกอยู่ต้องออกหนังสือจาก PY */
+  whtCertificateEntryId?: string | null;
   canSyncWhtCertificate?: boolean;
   settlesEntryId?: string | null;
   claimPeriod?: string | null;
@@ -172,6 +174,14 @@ export default function JournalEntryForm({
   const [whtBaseText, setWhtBaseText] = useState(initialWht?.baseAmountSatang ? inputMoney(initialWht.baseAmountSatang) : "");
   const [whtPartnerId, setWhtPartnerId] = useState(initialWht?.partnerId ?? initial?.linkedPayment?.lines.find((line) => line.partnerId)?.partnerId ?? initial?.lines.find((line) => line.partnerId)?.partnerId ?? "");
   const [extraWhtItems, setExtraWhtItems] = useState<JournalWhtTaxReview[]>(initialWhtItems.slice(1));
+  const [issuedWhtCertificates, setIssuedWhtCertificates] = useState(
+    initial?.whtCertificates?.length
+      ? initial.whtCertificates
+      : initial?.whtCertificate
+        ? [initial.whtCertificate]
+        : [],
+  );
+  const [issuingWhtCertificate, setIssuingWhtCertificate] = useState(false);
   const [settlesEntryId, setSettlesEntryId] = useState(initial?.settlesEntryId ?? "");
   const [outstandingPurchases, setOutstandingPurchases] = useState<OutstandingPurchase[]>([]);
   const [loadingPurchases, setLoadingPurchases] = useState(false);
@@ -183,7 +193,7 @@ export default function JournalEntryForm({
   const [submitting, setSubmitting] = useState(false);
   // ค้างสถานะ "กำลังบันทึก" ไว้จนหน้าสมุดรายวันขึ้นจอจริง — ของเดิมปุ่มกลับมากดได้ทั้งที่ยังไม่ไปไหน
   const [navigating, startTransition] = useTransition();
-  const busy = submitting || navigating || refreshing;
+  const busy = submitting || navigating || refreshing || issuingWhtCertificate;
   const [error, setError] = useState<string | null>(null);
   const isSalesWorkflow = journalType === "SALES" || journalType === "RECEIPT";
 
@@ -431,6 +441,34 @@ export default function JournalEntryForm({
 
   function updateExtraWhtItem(index: number, patch: Partial<JournalWhtTaxReview>) {
     setExtraWhtItems((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
+  }
+
+  async function issueWhtCertificate() {
+    const targetEntryId = initial?.whtCertificateEntryId ?? entryId;
+    if (!targetEntryId) return;
+    setIssuingWhtCertificate(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/accounting/journal/${targetEntryId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "syncWht" }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || "สร้างหนังสือรับรองไม่สำเร็จ");
+        return;
+      }
+      const certificates = Array.isArray(data.certificates)
+        ? data.certificates
+        : data.certificate
+          ? [data.certificate]
+          : [];
+      setIssuedWhtCertificates(certificates);
+      refresh();
+    } finally {
+      setIssuingWhtCertificate(false);
+    }
   }
 
   function updatePartner(i: number, partnerId: string) {
@@ -1033,12 +1071,12 @@ export default function JournalEntryForm({
           <div>
             <h2 className="font-semibold text-gray-900">{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่ายของการรับชำระ" : "ภาษีหัก ณ ที่จ่ายของการชำระ"}</h2>
             <p className="mt-1 text-xs text-gray-500">{isSalesWorkflow ? "ข้อมูลชุดนี้เชื่อมกับรายการรับชำระในแท็บ 3 และลงบัญชีภาษีถูกหัก ณ ที่จ่าย 1160" : "ข้อมูลชุดนี้เชื่อมกับรายการชำระในแท็บ 3 และใช้ชุดเดียวกับรายงาน ภ.ง.ด. เมื่อผ่านรายการ"}</p>
-            {(initial?.whtCertificates?.length || initial?.whtCertificate) ? (
+            {issuedWhtCertificates.length ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800">
                   <CheckCircle2 size={14} /> ออกหนังสือรับรองแล้ว
                 </span>
-                {(initial.whtCertificates?.length ? initial.whtCertificates : initial.whtCertificate ? [initial.whtCertificate] : []).map((certificate) => (
+                {issuedWhtCertificates.map((certificate) => (
                   <a
                     key={certificate.id}
                     href={`/print/wht/${certificate.id}`}
@@ -1051,8 +1089,18 @@ export default function JournalEntryForm({
                 ))}
               </div>
             ) : readOnly && initial?.canSyncWhtCertificate ? (
-              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
-                <Clock3 size={14} /> ยังไม่ได้ออกหนังสือรับรอง
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                  <Clock3 size={14} /> ยังไม่ได้ออกหนังสือรับรอง
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void issueWhtCertificate()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500 bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
+                >
+                  <Printer size={15} /> {issuingWhtCertificate ? "กำลังออกเอกสาร..." : "ออกหนังสือรับรองหัก ณ ที่จ่าย"}
+                </button>
               </div>
             ) : null}
           </div>
@@ -1153,25 +1201,6 @@ export default function JournalEntryForm({
         </div>
       )}
       </fieldset>
-
-      {activeSheet === "WHT" && readOnly && entryId && initial?.canSyncWhtCertificate && !(initial.whtCertificates?.length || initial.whtCertificate) && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            startTransition(async () => {
-              setError("");
-              const response = await fetch(`/api/accounting/journal/${entryId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "syncWht" }) });
-              const data = await response.json();
-              if (!response.ok) { setError(data.error || "สร้างหนังสือรับรองไม่สำเร็จ"); return; }
-              router.refresh();
-            });
-          }}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-amber-500 bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
-        >
-          <Printer size={15} /> ออกหนังสือรับรอง 50 ทวิจาก PY นี้
-        </button>
-      )}
 
       {error && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
 

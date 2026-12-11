@@ -130,9 +130,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   try {
     if (action === "syncWht") {
       await syncJournalWhtCertificate(params.id, staff.staffId);
-      const certificate = await prisma.accWhtCertificate.findFirst({ where: { entryId: params.id, voided: false }, orderBy: { createdAt: "desc" } });
-      if (!certificate) throw new JournalWhtError("ไม่สามารถสร้างหนังสือรับรองได้ กรุณาตรวจคู่ค้า ที่อยู่ ฐานภาษี และบัญชี ภ.ง.ด. ในรายการนี้");
-      return NextResponse.json({ certificate });
+      const certificates = await prisma.accWhtCertificate.findMany({ where: { entryId: params.id, voided: false }, orderBy: { createdAt: "asc" } });
+      if (!certificates.length) throw new JournalWhtError("ไม่สามารถสร้างหนังสือรับรองได้ กรุณาตรวจคู่ค้า ที่อยู่ ฐานภาษี และบัญชี ภ.ง.ด. ในรายการนี้");
+      return NextResponse.json({ certificate: certificates[0], certificates });
     }
     const linkedPayment = await prisma.accJournalEntry.findFirst({
       where: {

@@ -110,6 +110,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           whtTaxReview: taxMetadata.wht ?? entryCertificateReviews[0] ?? inferredEntryReview ?? null,
           whtCertificates: (linkedCertificates.length ? linkedCertificates : entryCertificates).map((certificate) => ({ id: certificate.id, docNo: certificate.docNo, formType: certificate.formType })),
           whtCertificate: (linkedCertificates[0] ?? entryCertificates[0]) ? { id: (linkedCertificates[0] ?? entryCertificates[0]).id, docNo: (linkedCertificates[0] ?? entryCertificates[0]).docNo, formType: (linkedCertificates[0] ?? entryCertificates[0]).formType } : null,
+          whtCertificateEntryId: linkedPayment?.id ?? entry.id,
           canSyncWhtCertificate: entry.status === "POSTED" && Boolean(inferredEntryReview || inferredLinkedReview),
           claimPeriod: linkedPurchaseInvoice?.claimPeriod?.toISOString().slice(0, 7) ?? taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
           settlesEntryId: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(entry.sourceType ?? "") ? entry.sourceKey : null,
