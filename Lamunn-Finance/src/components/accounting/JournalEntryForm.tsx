@@ -308,6 +308,7 @@ export default function JournalEntryForm({
   const canSavePrimary = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && whtReviewReady && !missingTaxDocNo && purchasePairReady;
   const canSaveDraft = canSaveDraftPrimary || standalonePaymentDraftReady;
   const canSave = canSavePrimary || standalonePaymentReady;
+  const documentPartnerId = lines.find((line) => line.partnerId && partners.some((partner) => partner.id === line.partnerId && partner.type === "CREDITOR"))?.partnerId ?? "";
 
   useEffect(() => {
     // เมื่อแท็บ 3 มีบัญชีภาษีหัก ณ ที่จ่าย ต้องแสดงแท็บ 4 เพื่อบังคับตรวจรายละเอียด ภ.ง.ด. ชุดเดียวกัน
@@ -440,6 +441,12 @@ export default function JournalEntryForm({
       partnerId,
       ...(!lines[i].accountId && linkedAccountId ? { accountId: linkedAccountId } : {}),
     });
+  }
+
+  function updateDocumentPartner(partnerId: string) {
+    // คู่ค้าหัวเอกสารเป็นค่าเดียวกับทุกบรรทัด เพื่อไม่ให้ PV/PY และรายงานภาษีอ้างอิงคนละรายโดยไม่ตั้งใจ
+    setLines((current) => current.map((line) => ({ ...line, partnerId })));
+    setWhtPartnerId(partnerId);
   }
 
   function moveNegativeToOppositeSide(i: number, side: "debit" | "credit") {
@@ -601,7 +608,7 @@ export default function JournalEntryForm({
           </label>
         </div>
       ) : (
-        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+        <div className={`mb-4 grid gap-3 ${isSalesWorkflow ? "sm:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4"}`}>
           <label className="text-xs text-gray-500">
             {journalType === "PURCHASE" ? "วันที่ตั้งหนี้ (PV)" : journalType === "SALES" ? "วันที่ตั้งลูกหนี้ (SV)" : "วันที่"}
             <AccountingDateInput
@@ -616,6 +623,18 @@ export default function JournalEntryForm({
               className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
             />
           </label>
+          {!isSalesWorkflow && <label className="text-xs text-gray-500">
+            ซัพพลายเออร์
+            <div className="mt-1">
+              <PartnerCombobox
+                partners={partners.filter((partner) => partner.type === "CREDITOR")}
+                value={documentPartnerId}
+                onChange={updateDocumentPartner}
+                showBranch
+                showAddress
+              />
+            </div>
+          </label>}
           <label className="text-xs text-gray-500">
             ประเภทสมุดรายวัน
             <select
@@ -759,7 +778,7 @@ export default function JournalEntryForm({
 
       <button
         type="button"
-        onClick={() => setLines((prev) => [...prev, emptyLine()])}
+        onClick={() => setLines((prev) => [...prev, { ...emptyLine(), partnerId: documentPartnerId }])}
         className="mt-3 flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50"
       >
         <Plus size={15} /> เพิ่มบรรทัด
