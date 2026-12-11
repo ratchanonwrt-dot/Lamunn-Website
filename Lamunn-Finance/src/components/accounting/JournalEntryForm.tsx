@@ -325,6 +325,7 @@ export default function JournalEntryForm({
   const canSave = canSavePrimary || standalonePaymentReady;
   const documentPartnerId = lines.find((line) => line.partnerId && partners.some((partner) => partner.id === line.partnerId && partner.type === "CREDITOR"))?.partnerId ?? "";
   const autoPaymentSignatureRef = useRef<string | null>(null);
+  const paymentLinesEditedRef = useRef(false);
 
   useEffect(() => {
     // เมื่อแท็บ 3 มีบัญชีภาษีหัก ณ ที่จ่าย ต้องแสดงแท็บ 4 เพื่อบังคับตรวจรายละเอียด ภ.ง.ด. ชุดเดียวกัน
@@ -365,6 +366,9 @@ export default function JournalEntryForm({
 
   useEffect(() => {
     if (!currentSettlementTarget || !settlementPaymentAccountId) return;
+    // เมื่อนักบัญชีเริ่มแก้แท็บ 3 เอง ต้องถือว่ารายการชุดนั้นเป็นต้นฉบับ
+    // ห้ามการเปลี่ยนแท็บ 4 หรือข้อมูลต้นทางสร้างรายการอัตโนมัติมาเขียนทับ
+    if (paymentLinesEditedRef.current) return;
     const generatedWht = currentWhtItems.map((item) => {
       const amount = withholdingFromPercent(item.baseAmountSatang ?? 0, item.ratePercent).amount;
       const accountCode = isSalesWorkflow ? "1160" : item.formType === "PND53" ? "27124" : "27123";
@@ -428,6 +432,7 @@ export default function JournalEntryForm({
   }
 
   function updatePaymentLine(i: number, patch: Partial<Line>) {
+    paymentLinesEditedRef.current = true;
     setPaymentDraftLines((prev) => prev.map((line, index) => index === i ? { ...line, ...patch } : line));
     if (patch.accountId && i === 1) setSettlementPaymentAccountId(patch.accountId);
     if (patch.accountId && accountById.get(patch.accountId)?.vatRole === "WHT") setShowWhtTab(true);
@@ -1040,7 +1045,7 @@ export default function JournalEntryForm({
                     <td className="px-3 py-2"><input inputMode="decimal" value={line.credit} onChange={(event) => updatePaymentLine(index, { credit: event.target.value, debit: event.target.value ? "" : line.debit })} className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-right tabular-nums" /></td>
                     <td className="px-3 py-2"><PartnerCombobox partners={partners} value={line.partnerId} onChange={(partnerId) => updatePaymentLine(index, { partnerId })} showBranch /></td>
                     <td className="px-3 py-2"><input value={line.memo} onChange={(event) => updatePaymentLine(index, { memo: event.target.value })} className="w-full rounded-lg border border-gray-200 px-2 py-1.5" /></td>
-                    <td className="px-2 py-2">{paymentDraftLines.length > 2 && <button type="button" onClick={() => setPaymentDraftLines((prev) => prev.filter((_, itemIndex) => itemIndex !== index))} className="rounded p-1 text-gray-300 hover:bg-rose-50 hover:text-rose-500"><Trash2 size={15} /></button>}</td>
+                    <td className="px-2 py-2">{paymentDraftLines.length > 2 && <button type="button" onClick={() => { paymentLinesEditedRef.current = true; setPaymentDraftLines((prev) => prev.filter((_, itemIndex) => itemIndex !== index)); }} className="rounded p-1 text-gray-300 hover:bg-rose-50 hover:text-rose-500"><Trash2 size={15} /></button>}</td>
                   </tr>)}
                 </tbody>
                 <tfoot className="border-t-2 border-gray-800 font-semibold"><tr><td className="px-3 py-3 text-right">รวม</td><td className="px-3 py-3 text-right tabular-nums">{fmt(paymentTotals.debit)}</td><td className="px-3 py-3 text-right tabular-nums">{fmt(paymentTotals.credit)}</td><td colSpan={3} className="px-3 py-3">{paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit ? <span className="text-emerald-700">✓ เดบิตเท่ากับเครดิต</span> : paymentTotals.debit !== paymentTotals.credit ? <span className="text-rose-600">ต่างกัน {fmt(Math.abs(paymentTotals.debit - paymentTotals.credit))} บาท</span> : null}</td></tr></tfoot>
@@ -1086,7 +1091,7 @@ export default function JournalEntryForm({
               </table>
             </div>
           )}
-          <button type="button" onClick={() => setPaymentDraftLines((prev) => [...prev, emptyLine()])} className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50"><Plus size={15} /> เพิ่มบรรทัด</button>
+          <button type="button" onClick={() => { paymentLinesEditedRef.current = true; setPaymentDraftLines((prev) => [...prev, emptyLine()]); }} className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50"><Plus size={15} /> เพิ่มบรรทัด</button>
           {currentSettlementTarget && !showWhtTab && !whtFormType && <button type="button" onClick={() => { setShowWhtTab(true); setActiveSheet("WHT"); }} className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50"><Plus size={15} /> {isSalesWorkflow ? "เพิ่มภาษีถูกหัก ณ ที่จ่าย" : "เพิ่มภาษีหัก ณ ที่จ่าย"}</button>}
           {(showWhtTab || whtFormType) && <button type="button" onClick={() => setActiveSheet("WHT")} className="text-sm font-medium text-brand-700 underline">กรอกรายละเอียด{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่าย" : "ภาษีหัก ณ ที่จ่าย"}ที่แท็บ 4</button>}
         </div>
