@@ -331,7 +331,8 @@ export default function JournalEntryForm({
   const canSave = canSavePrimary || standalonePaymentReady;
   const documentPartnerId = lines.find((line) => line.partnerId && partners.some((partner) => partner.id === line.partnerId && partner.type === "CREDITOR"))?.partnerId ?? "";
   const autoPaymentSignatureRef = useRef<string | null>(null);
-  const paymentLinesEditedRef = useRef(false);
+  // PY/RV ที่บันทึกแล้วเป็นข้อมูลต้นฉบับของแท็บ 3 ต้องไม่ถูก useEffect สร้างใหม่ตอนเปิด PV/SV
+  const paymentLinesEditedRef = useRef(Boolean(initial?.linkedPayment?.lines?.length));
 
   useEffect(() => {
     // เมื่อแท็บ 3 มีบัญชีภาษีหัก ณ ที่จ่าย ต้องแสดงแท็บ 4 เพื่อบังคับตรวจรายละเอียด ภ.ง.ด. ชุดเดียวกัน
