@@ -237,8 +237,10 @@ export default function JournalEntryForm({
     for (const [index, line] of lines.entries()) {
       const account = accountById.get(line.accountId);
       const amountSatang = satang(line.credit) - satang(line.debit);
+      // รองรับหนี้สินค้างจ่ายทุกบัญชีที่แท็บ 3 เดบิตกลับ ไม่จำกัดเฉพาะ 2110
+      // และต้องทำงานต่อได้แม้เอกสารเดิมถูกแปลงจาก PY เป็น PV ร่างแล้ว
       const isSettlementLiability = account?.code === "2110"
-        || (journalType === "PAYMENT" && account?.type === "LIABILITY" && paymentDebitAccountIds.has(line.accountId));
+        || (account?.type === "LIABILITY" && paymentDebitAccountIds.has(line.accountId));
       if (isSettlementLiability && line.partnerId && amountSatang > 0) {
         const partner = partners.find((item) => item.id === line.partnerId);
         return { index, line, account, amountSatang, partnerName: partner?.name ?? "คู่ค้า" };
