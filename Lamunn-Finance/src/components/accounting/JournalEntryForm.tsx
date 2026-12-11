@@ -1118,7 +1118,7 @@ export default function JournalEntryForm({
                 );
               })}
               {!isSalesWorkflow && whtFormType && (
-                <button type="button" onClick={addWhtItem} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-medium text-violet-700 hover:bg-violet-50"><Plus size={15} /> เพิ่มรายการหัก ณ ที่จ่าย</button>
+                <button type="button" onClick={addWhtItem} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-medium text-violet-700 hover:bg-violet-50"><Plus size={15} /> เพิ่มบรรทัดภาษีหัก ณ ที่จ่าย</button>
               )}
               {!whtReviewReady && (
                 <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
