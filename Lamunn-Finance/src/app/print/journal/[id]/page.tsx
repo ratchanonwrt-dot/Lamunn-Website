@@ -8,6 +8,7 @@ import { bahtTextFromSatang } from "@/lib/accounting/bahtText";
 import PrintButton from "@/components/accounting/PrintButton";
 import { formatPartnerDisplayName } from "@/lib/accounting/partnerDisplay";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
+import { getStaffSignatureForDocument } from "@/lib/accounting/staffSignatures";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +50,10 @@ export default async function JournalPrintPage({ params, searchParams }: { param
   ]);
 
   if (!entry) notFound();
+  // ลายเซ็นอยู่ช่องผู้จัดทำ และแสดงเฉพาะเอกสารที่ผ่านรายการแล้วเท่านั้น
+  const preparerSignature = entry.status === "POSTED"
+    ? await getStaffSignatureForDocument(entry.createdBy, entry.postedAt)
+    : null;
 
   const title = DOC_TITLES[entry.journalType] ?? DOC_TITLES.GENERAL;
   const totalDebit = entry.lines.reduce((s, l) => s + toSatang(l.debit), 0);
@@ -159,9 +164,14 @@ export default async function JournalPrintPage({ params, searchParams }: { param
         <div className="mt-10 grid grid-cols-2 gap-8 text-center text-xs text-gray-600 sm:grid-cols-4">
           {["ผู้จัดทำ", "ผู้ตรวจสอบ", "ผู้อนุมัติ", entry.journalType === "RECEIPT" ? "ผู้จ่ายเงิน" : "ผู้รับเงิน"].map((role) => (
             <div key={role}>
-              <div className="mb-1 h-12" />
+              <div className="mb-1 flex h-12 items-end justify-center">
+                {role === "ผู้จัดทำ" && preparerSignature && <img src={preparerSignature.imageData} alt={`ลายเซ็น ${preparerSignature.signerName}`} className="max-h-12 max-w-full object-contain" />}
+              </div>
               <div className="border-t border-dotted border-gray-500 pt-1">{role}</div>
-              <div className="mt-2 text-gray-400">วันที่ ......../......../........</div>
+              {role === "ผู้จัดทำ" && preparerSignature && <div className="mt-1 font-medium text-gray-700">({preparerSignature.signerName})</div>}
+              <div className="mt-2 text-gray-400">
+                วันที่ {role === "ผู้จัดทำ" && preparerSignature && entry.postedAt ? formatAccountingDate(entry.postedAt) : "......../......../........"}
+              </div>
             </div>
           ))}
         </div>

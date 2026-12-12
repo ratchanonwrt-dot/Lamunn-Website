@@ -1337,3 +1337,21 @@ model AccLivePayoutWorkItem {
   @@index([transferQueued])
   @@map("acc_live_payout_work_items")
 }
+
+// ลายเซ็นอิเล็กทรอนิกส์แยกจาก StaffUser เพื่อไม่ให้การเพิ่ม/เปลี่ยนลายเซ็น
+// กระทบสิทธิ์หรือข้อมูลเข้าสู่ระบบ และเก็บของเดิมไว้ตรวจสอบย้อนหลังได้
+model AccStaffSignature {
+  id                 String    @id @default(cuid())
+  staffId            String
+  originalImageData  String    @db.Text
+  processedImageData String    @db.Text
+  originalMimeType   String
+  isActive           Boolean   @default(true)
+  createdBy          String?
+  createdAt          DateTime  @default(now())
+  deactivatedAt      DateTime?
+
+  @@index([staffId, isActive])
+  @@index([staffId, createdAt])
+  @@map("acc_staff_signatures")
+}
