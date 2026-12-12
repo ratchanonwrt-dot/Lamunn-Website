@@ -3,6 +3,7 @@ import type { Prisma } from "@lamunn/db-finance";
 import { toSatang } from "./money";
 import { formatPartnerDisplayName } from "./partnerDisplay";
 import { parseJournalTaxMetadata } from "./journalWht";
+import { journalTaxInvoiceDate } from "./journalTaxInvoiceDate";
 
 /** ดึงรายการภาษีที่บัญชีคีย์เองในสมุดรายวัน (หน้าใบสำคัญ) เข้ามาแสดงในรายงานภาษีด้วย
  *
@@ -50,12 +51,33 @@ interface EntryWithLines {
   }[];
 }
 
+function claimPeriodsInRange(start: Date, end: Date) {
+  const periods: string[] = [];
+  let year = start.getUTCFullYear();
+  let month = start.getUTCMonth();
+  const endValue = end.getUTCFullYear() * 12 + end.getUTCMonth();
+  while (year * 12 + month <= endValue) {
+    periods.push(`${year}-${String(month + 1).padStart(2, "0")}`);
+    month += 1;
+    if (month === 12) {
+      year += 1;
+      month = 0;
+    }
+  }
+  return periods;
+}
+
 /** ดึงใบสำคัญที่ผ่านรายการแล้วในงวด ซึ่งมีบรรทัดแตะบัญชีภาษีตามบทบาทที่ระบุ */
 async function fetchEntriesTouching(start: Date, end: Date, roles: ("OUTPUT" | "INPUT" | "WHT")[], useClaimPeriod = false): Promise<EntryWithLines[]> {
+  const claimPeriods = claimPeriodsInRange(start, end);
   return prisma.accJournalEntry.findMany({
     where: {
       status: "POSTED",
-      ...(useClaimPeriod ? { OR: [{ date: { gte: start, lte: end } }, { sourceType: { in: ["MANUAL_TAX", "AI_AUTOKEY"] }, date: { lte: end } }] } : { date: { gte: start, lte: end } }),
+      ...(useClaimPeriod ? { OR: [
+        { date: { gte: start, lte: end } },
+        // วันที่ตั้งหนี้อาจอยู่เดือนถัดไปจากวันที่ใบกำกับ จึงต้องค้นจากงวดเคลมใน metadata โดยตรง
+        ...claimPeriods.map((claimPeriod) => ({ sourceType: { in: ["MANUAL_TAX", "AI_AUTOKEY"] }, taxMetadata: { path: ["claimPeriod"], equals: claimPeriod } })),
+      ] } : { date: { gte: start, lte: end } }),
       lines: { some: { account: { OR: [
         { vatRole: { in: roles } },
         ...(roles.includes("WHT") ? [{ code: { in: ["27123", "27124", "2130"] } }] : []),
@@ -166,12 +188,14 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
   for (const e of entries) {
     // AI Autokey เชื่อมอัตโนมัติ ส่วนใบสำคัญที่คนคีย์เองเชื่อมเฉพาะเมื่อยืนยันในแท็บข้อมูลภาษี
     if (!["AI_AUTOKEY", "MANUAL_TAX"].includes(e.sourceType ?? "") || linked.has(e.id)) continue;
-    const claimPeriod = parseJournalTaxMetadata(e.taxMetadata).claimPeriod;
+    const taxMetadata = parseJournalTaxMetadata(e.taxMetadata);
+    const claimPeriod = taxMetadata.claimPeriod;
+    const invoiceDate = journalTaxInvoiceDate(taxMetadata.invoiceDate, e.date);
     if (claimPeriod) {
       const [year, month] = claimPeriod.split("-").map(Number);
       const claimDate = new Date(Date.UTC(year, month - 1, 1));
       if (claimDate < new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1)) || claimDate > end) continue;
-    } else if (e.date < start || e.date > end) continue;
+    } else if (invoiceDate < start || invoiceDate > end) continue;
 
     const vatLines = e.lines
       .map((l) => ({ line: l, vat: toSatang(l.debit) - toSatang(l.credit) }))
@@ -205,7 +229,7 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
         if (partnerTaxId && invoiceTaxId) return partnerTaxId === invoiceTaxId;
         const invoiceName = normalizedVendorName(invoice.vendorName);
         if (partnerName && invoiceName && partnerName === invoiceName) return true;
-        if (invoice.invoiceDate.getTime() === e.date.getTime() && toSatang(invoice.vatAmount) === vat && toSatang(invoice.baseAmount) === lineBase) return true;
+        if (invoice.invoiceDate.getTime() === invoiceDate.getTime() && toSatang(invoice.vatAmount) === vat && toSatang(invoice.baseAmount) === lineBase) return true;
         // ถ้าใบสำคัญไม่มีข้อมูลคู่ค้า เลขที่ตรงกันต้องถือว่าคนบันทึกทะเบียนไว้แล้ว
         return !p;
       });
@@ -215,7 +239,7 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
         entryNo: e.entryNo,
         lineId: line.id,
         docNo: line.docNo?.trim() || null,
-        date: e.date,
+        date: invoiceDate,
         description: e.description,
         partnerName: p ? formatPartnerDisplayName(p.name, p.branchTag) : null,
         partnerTaxId: p?.taxId ?? null,

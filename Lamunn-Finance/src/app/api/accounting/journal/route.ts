@@ -10,6 +10,7 @@ import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPe
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
 import { primaryJournalTypeForPair } from "@/lib/accounting/journalPairing";
 import { buildSalesReceiptLines } from "@/lib/accounting/salesReceipt";
+import { JournalTaxInvoiceDateError, parseJournalTaxInvoiceDate } from "@/lib/accounting/journalTaxInvoiceDate";
 
 interface LineInput {
   accountId: string;
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, paymentLines, paymentDate, postNow, includeTaxReport, taxClaimPeriod, settlesEntryId, createPaymentFromCurrent, paymentAccountId, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
+  const { date, journalType, description, lines, paymentLines, paymentDate, postNow, includeTaxReport, taxInvoiceDate, taxClaimPeriod, settlesEntryId, createPaymentFromCurrent, paymentAccountId, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
@@ -100,8 +101,9 @@ export async function POST(req: NextRequest) {
     if (postNow && shouldKeepPendingWht) {
       throw new JournalWhtError("กรุณาตรวจแท็บ 3 การชำระให้สมบูรณ์ก่อนผ่านรายการ เพื่อย้ายข้อมูลแท็บ 4 ไปผูกกับ PY/RV");
     }
+    const invoiceDate = includeTaxReport && taxInvoiceDate ? parseJournalTaxInvoiceDate(taxInvoiceDate, parseDateOnly(date)) : null;
     const claimPeriod = includeTaxReport && taxClaimPeriod
-      ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), parseDateOnly(date)).toISOString().slice(0, 7)
+      ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), invoiceDate ?? parseDateOnly(date)).toISOString().slice(0, 7)
       : null;
     const receivedWhtMetadata = journalType === "RECEIPT" && whtTaxReview ? { receivedWht: whtTaxReview } : {};
     if (settlesEntryId) {
@@ -122,7 +124,7 @@ export async function POST(req: NextRequest) {
       status: autokeySource || createLinkedPayment ? "DRAFT" : postNow ? "POSTED" : "DRAFT",
       sourceType: settlesEntryId ? "PV_SETTLEMENT" : autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
       sourceKey: settlesEntryId ? String(settlesEntryId) : autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
-      taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}) },
+      taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}), ...(invoiceDate ? { invoiceDate: invoiceDate.toISOString().slice(0, 10) } : {}) },
       userId: staff.staffId,
       lines: normalizedLines,
     });
@@ -172,7 +174,7 @@ export async function POST(req: NextRequest) {
     revalidateAccountingRef(ACC_JOURNAL_TAG);
     return NextResponse.json({ entry, paymentEntry });
   } catch (e) {
-    if (e instanceof AccountingError || e instanceof JournalWhtError) return NextResponse.json({ error: e.message }, { status: 400 });
+    if (e instanceof AccountingError || e instanceof JournalWhtError || e instanceof JournalTaxInvoiceDateError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
   }
 }
