@@ -39,6 +39,8 @@ export interface JournalTaxMetadata {
   receivedWht?: JournalWhtTaxReview | null;
   /** งวดที่นำภาษีซื้อไปเคลม รูปแบบ yyyy-mm */
   claimPeriod?: string | null;
+  /** วันที่ตามใบกำกับภาษีซื้อ รูปแบบ yyyy-mm-dd — แยกจากวันที่ตั้งหนี้ของใบสำคัญ */
+  invoiceDate?: string | null;
 }
 
 export const WHT_INCOME_TYPES: WhtIncomeType[] = [

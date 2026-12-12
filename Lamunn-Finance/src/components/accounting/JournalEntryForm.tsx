@@ -63,6 +63,7 @@ export interface JournalEntryInitial {
   whtCertificateEntryId?: string | null;
   canSyncWhtCertificate?: boolean;
   settlesEntryId?: string | null;
+  taxInvoiceDate?: string | null;
   claimPeriod?: string | null;
   linkedPayment?: {
     id: string;
@@ -154,6 +155,7 @@ export default function JournalEntryForm({
   const [activeSheet, setActiveSheet] = useState<Sheet>("ACCOUNTING");
   const [includeTaxReport, setIncludeTaxReport] = useState(initial?.includeTaxReport ?? Boolean(autokeyDocumentId || autokeyDraftId));
   const taxReportLocked = Boolean(initial?.taxReportLocked);
+  const [taxInvoiceDate, setTaxInvoiceDate] = useState(initial?.taxInvoiceDate ?? initial?.date ?? defaultDate);
   const [claimPeriod, setClaimPeriod] = useState(initial?.claimPeriod ?? (initial?.date ?? defaultDate).slice(0, 7));
   const initialWhtItems = initial?.linkedPayment?.whtTaxReviews?.length
     ? initial.linkedPayment.whtTaxReviews
@@ -546,6 +548,7 @@ export default function JournalEntryForm({
         postNow,
         lines: saveStandalonePayment ? filledPaymentDraftLines : filledLines,
         includeTaxReport: saveStandalonePayment ? false : includeTaxReport,
+        taxInvoiceDate: saveStandalonePayment || !vatLines.some(({ account }) => account?.vatRole === "INPUT") ? null : taxInvoiceDate,
         taxClaimPeriod: claimPeriod,
         settlesEntryId: saveStandalonePayment ? null : settlesEntryId || null,
         createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(currentSettlementTarget && effectiveSettlementPaymentAccountId && purchasePairReady),
@@ -881,15 +884,31 @@ export default function JournalEntryForm({
           </div>
 
           {includeTaxReport && vatLines.some(({ account }) => account?.vatRole === "INPUT") && (
-            <label className="block max-w-sm text-xs text-gray-600">เคลมในงวดภาษี
-              <PurchaseTaxClaimPeriodSelect
-                invoiceDate={date}
-                value={claimPeriod}
-                onChange={setClaimPeriod}
-                className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900"
-              />
-              <span className="mt-1 block text-[11px] text-gray-500">วันที่ในรายงานยังแสดงตามวันที่เอกสาร แต่ยอดภาษีซื้อจะถูกนับในงวดที่เลือก</span>
-            </label>
+            <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
+              <label className="block text-xs text-gray-600">วันที่ตามใบกำกับภาษี
+                <AccountingDateInput
+                  required
+                  value={taxInvoiceDate}
+                  onChange={(value) => {
+                    setTaxInvoiceDate(value);
+                    const invoiceMonth = value.slice(0, 7);
+                    if (invoiceMonth && claimPeriod < invoiceMonth) setClaimPeriod(invoiceMonth);
+                  }}
+                  ariaLabel="วันที่ตามใบกำกับภาษี"
+                  className="mt-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm"
+                />
+                <span className="mt-1 block text-[11px] text-gray-500">วันที่นี้จะแสดงในรายงานภาษีซื้อ แยกจากวันที่ตั้งหนี้ในแท็บ 1</span>
+              </label>
+              <label className="block text-xs text-gray-600">เคลมในงวดภาษี
+                <PurchaseTaxClaimPeriodSelect
+                  invoiceDate={taxInvoiceDate}
+                  value={claimPeriod}
+                  onChange={setClaimPeriod}
+                  className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900"
+                />
+                <span className="mt-1 block text-[11px] text-gray-500">ยอดภาษีซื้อจะถูกนับในงวดที่เลือก</span>
+              </label>
+            </div>
           )}
 
           {vatLines.length === 0 ? (

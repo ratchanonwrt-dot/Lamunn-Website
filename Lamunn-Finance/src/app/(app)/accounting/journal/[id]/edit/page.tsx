@@ -43,7 +43,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
   const taxMetadata = parseJournalTaxMetadata(entry.taxMetadata);
   const linkedPurchaseInvoice = entry.journalType === "PURCHASE" ? await prisma.accPurchaseTaxInvoice.findFirst({
     where: { entryId: entry.id, voided: false },
-    select: { id: true, claimPeriod: true },
+    select: { id: true, invoiceDate: true, claimPeriod: true },
   }) : null;
   const linkedPaymentTaxMetadata = parseJournalTaxMetadata(linkedPayment?.taxMetadata);
   const [entryCertificates, linkedCertificates] = await Promise.all([
@@ -134,6 +134,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           whtCertificate: (linkedCertificates[0] ?? entryCertificates[0]) ? { id: (linkedCertificates[0] ?? entryCertificates[0]).id, docNo: (linkedCertificates[0] ?? entryCertificates[0]).docNo, formType: (linkedCertificates[0] ?? entryCertificates[0]).formType } : null,
           whtCertificateEntryId: linkedPayment?.id ?? entry.id,
           canSyncWhtCertificate,
+          taxInvoiceDate: linkedPurchaseInvoice?.invoiceDate.toISOString().slice(0, 10) ?? taxMetadata.invoiceDate ?? entry.date.toISOString().slice(0, 10),
           claimPeriod: linkedPurchaseInvoice?.claimPeriod?.toISOString().slice(0, 7) ?? taxMetadata.claimPeriod ?? entry.date.toISOString().slice(0, 7),
           settlesEntryId: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB"].includes(entry.sourceType ?? "") ? entry.sourceKey : null,
           linkedPayment: linkedPayment ? {
