@@ -10,11 +10,15 @@ export async function GET() {
   const staff = await requireStaff(["SUPER_ADMIN"]);
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const users = await prisma.staffUser.findMany({
-    orderBy: { createdAt: "asc" },
-    select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true },
-  });
-  return NextResponse.json({ users });
+  const [users, signatures] = await Promise.all([
+    prisma.staffUser.findMany({
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true },
+    }),
+    prisma.accStaffSignature.findMany({ where: { isActive: true }, select: { staffId: true, processedImageData: true } }),
+  ]);
+  const signatureByStaff = new Map(signatures.map((signature) => [signature.staffId, signature.processedImageData]));
+  return NextResponse.json({ users: users.map((user) => ({ ...user, signatureImageData: signatureByStaff.get(user.id) ?? null })) });
 }
 
 export async function POST(req: NextRequest) {

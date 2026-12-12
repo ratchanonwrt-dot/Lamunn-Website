@@ -5,10 +5,14 @@ import StaffManager from "@/components/StaffManager";
 export default async function StaffPage() {
   const staff = await requirePageRole(["SUPER_ADMIN"]);
 
-  const users = await prisma.staffUser.findMany({
-    orderBy: { createdAt: "asc" },
-    select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true },
-  });
+  const [users, signatures] = await Promise.all([
+    prisma.staffUser.findMany({
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true },
+    }),
+    prisma.accStaffSignature.findMany({ where: { isActive: true }, select: { staffId: true, processedImageData: true } }),
+  ]);
+  const signatureByStaff = new Map(signatures.map((signature) => [signature.staffId, signature.processedImageData]));
 
   return (
     <div>
@@ -20,7 +24,7 @@ export default async function StaffPage() {
       </p>
 
       <StaffManager
-        initialUsers={users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() }))}
+        initialUsers={users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString(), signatureImageData: signatureByStaff.get(u.id) ?? null }))}
         currentStaffId={staff.staffId}
       />
     </div>

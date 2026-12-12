@@ -10,6 +10,7 @@ import { formatWhtOtherIncomeType } from "@/lib/accounting/whtCertificatePrint";
 import PrintButton from "@/components/accounting/PrintButton";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { formatWhtPayeeDisplayName } from "@/lib/accounting/whtTypes";
+import { getStaffSignatureForDocument } from "@/lib/accounting/staffSignatures";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +62,13 @@ export default async function WhtPrintPage({ params }: { params: { id: string } 
     }),
   ]);
   if (!certificate) notFound();
+  const linkedEntry = certificate.entryId
+    ? await prisma.accJournalEntry.findUnique({ where: { id: certificate.entryId }, select: { status: true, createdBy: true, postedAt: true } })
+    : null;
+  const preparerId = linkedEntry?.createdBy ?? certificate.createdBy;
+  const preparerSignature = !certificate.voided && (!linkedEntry || linkedEntry.status === "POSTED")
+    ? await getStaffSignatureForDocument(preparerId, linkedEntry?.postedAt ?? certificate.createdAt)
+    : null;
 
   const base = toSatang(certificate.baseAmount);
   const wht = toSatang(certificate.whtAmount);
@@ -192,7 +200,10 @@ export default async function WhtPrintPage({ params }: { params: { id: string } 
             <div className="border-r border-black p-2 text-center leading-relaxed"><b className="text-[10px]">คำเตือน</b>　ผู้มีหน้าที่ออกหนังสือรับรองการหักภาษี ณ ที่จ่าย ฝ่าฝืนไม่ปฏิบัติตามมาตรา 50 ทวิ แห่งประมวลรัษฎากร ต้องรับโทษทางอาญาตามมาตรา 35 แห่งประมวลรัษฎากร</div>
             <div className="p-2 text-center">
               <p>ขอรับรองว่าข้อความและตัวเลขดังกล่าวข้างต้นถูกต้องตรงกับความจริงทุกประการ</p>
-              <div className="mt-8">ลงชื่อ ................................................................................ ผู้จ่ายเงิน</div>
+              <div className="mt-1 flex h-12 items-end justify-center">
+                {preparerSignature && <img src={preparerSignature.imageData} alt={`ลายเซ็น ${preparerSignature.signerName}`} className="max-h-12 max-w-48 object-contain" />}
+              </div>
+              <div>ลงชื่อ {preparerSignature ? `(${preparerSignature.signerName})` : "................................................................................"} ผู้จ่ายเงิน</div>
               <div className="mt-2">วันที่ออกหนังสือรับรองฯ　{values.date}</div>
             </div>
           </div>

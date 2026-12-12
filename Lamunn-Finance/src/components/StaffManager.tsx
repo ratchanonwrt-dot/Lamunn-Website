@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import StaffSignatureEditor from "@/components/StaffSignatureEditor";
 
 type StaffRole = "SUPER_ADMIN" | "MANAGER" | "STAFF" | "CATERING_STAFF" | "MARKETING";
 
@@ -20,6 +21,7 @@ interface StaffUserRow {
   role: StaffRole;
   isActive: boolean;
   createdAt: string;
+  signatureImageData: string | null;
 }
 
 function RoleSelect({
@@ -130,7 +132,7 @@ function AddStaffForm({ onAdded }: { onAdded: () => void }) {
   );
 }
 
-function StaffRow({ user, currentStaffId, onChanged }: { user: StaffUserRow; currentStaffId: string; onChanged: () => void }) {
+function StaffRow({ user, currentStaffId, onChanged, onSignatureChanged }: { user: StaffUserRow; currentStaffId: string; onChanged: () => void; onSignatureChanged: (imageData: string | null) => void }) {
   const [busy, setBusy] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [newPassword, setNewPassword] = useState("");
@@ -181,6 +183,9 @@ function StaffRow({ user, currentStaffId, onChanged }: { user: StaffUserRow; cur
         {isSelf && <span className="ml-1.5 text-xs font-normal text-gray-400">(คุณ)</span>}
       </td>
       <td className="px-3 py-2 text-gray-500">{user.email}</td>
+      <td className="px-3 py-2">
+        <StaffSignatureEditor staffId={user.id} staffName={user.name} initialSignature={user.signatureImageData} onChanged={onSignatureChanged} />
+      </td>
       <td className="px-3 py-2">
         <RoleSelect value={user.role} disabled={busy || isSelf} onChange={(role) => patch({ role })} />
       </td>
@@ -254,6 +259,7 @@ export default function StaffManager({ initialUsers, currentStaffId }: { initial
             <tr>
               <th className="px-3 py-2">ชื่อ</th>
               <th className="px-3 py-2">อีเมล</th>
+              <th className="px-3 py-2">ลายเซ็นอิเล็กทรอนิกส์</th>
               <th className="px-3 py-2">สิทธิ์</th>
               <th className="px-3 py-2">สถานะ</th>
               <th className="px-3 py-2">รหัสผ่าน</th>
@@ -262,7 +268,7 @@ export default function StaffManager({ initialUsers, currentStaffId }: { initial
           </thead>
           <tbody>
             {users.map((u) => (
-              <StaffRow key={u.id} user={u} currentStaffId={currentStaffId} onChanged={refresh} />
+              <StaffRow key={u.id} user={u} currentStaffId={currentStaffId} onChanged={refresh} onSignatureChanged={(imageData) => setUsers((rows) => rows.map((row) => row.id === u.id ? { ...row, signatureImageData: imageData } : row))} />
             ))}
           </tbody>
         </table>
