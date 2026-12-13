@@ -317,6 +317,7 @@ export interface WhtRow {
   payDate: Date;
   payeeName: string;
   payeeTaxId: string | null;
+  payeeAddress: string | null;
   payeeBranchTag: string | null;
   incomeType: string;
   base: number;
@@ -376,6 +377,7 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
     payDate: c.payDate,
     payeeName: c.payeeName,
     payeeTaxId: c.payeeTaxId,
+    payeeAddress: c.payeeAddress,
     payeeBranchTag: c.payeeBranchTag,
     incomeType: c.incomeType,
     base: toSatang(c.baseAmount),
