@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { AccWhtFormType } from "@lamunn/db-finance";
 import { requireSectionApi } from "@/lib/permissions";
 import { getAllSettings } from "@/lib/settings";
 import { buildWhtReport } from "@/lib/accounting/taxReports";
@@ -15,9 +16,10 @@ export async function GET(req: NextRequest) {
   const period = resolveReportPeriod(Object.fromEntries(req.nextUrl.searchParams.entries()));
   const { year, month, start, end } = period;
 
-  // ปุ่มนี้สร้างเฉพาะ ภ.ง.ด.53 ตามงานที่ขอ เพื่อไม่เพิ่มช่องทางดาวน์โหลดที่ยังไม่ได้ตรวจรับในแบบอื่น
-  const formType = req.nextUrl.searchParams.get("formType");
-  if (formType !== "PND53") return NextResponse.json({ error: "รองรับการดาวน์โหลดทั้งหมดเฉพาะ ภ.ง.ด.53" }, { status: 400 });
+  const formType = req.nextUrl.searchParams.get("formType") as AccWhtFormType;
+  if (formType !== "PND3" && formType !== "PND53") {
+    return NextResponse.json({ error: "ประเภทแบบไม่ถูกต้อง" }, { status: 400 });
+  }
 
   const [settings, report] = await Promise.all([getAllSettings(), buildWhtReport(start, end, formType)]);
   const periodLabel = period.mode === "month" ? `สำหรับเดือน ${thaiMonthLabel(year, month - 1)}` : period.label;
