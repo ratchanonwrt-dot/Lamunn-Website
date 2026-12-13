@@ -12,7 +12,7 @@ import { formatWhtPayeeDisplayName, WHT_FORM_LABELS, WHT_FORM_SHORT } from "@/li
 import Link from "next/link";
 import { fmtSatang } from "@/lib/accounting/money";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
-import { FileSpreadsheet, Printer } from "lucide-react";
+import { Download, FileSpreadsheet, Printer } from "lucide-react";
 import EditWhtCertificateButton from "@/components/accounting/EditWhtCertificateButton";
 import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
 
@@ -88,6 +88,15 @@ export default async function WhtReportView({
           >
             <Printer size={15} /> พิมพ์ / PDF
           </Link>
+          {formType === "PND53" && (
+            <a
+              href={`/api/accounting/tax-reports/wht/pdf?formType=PND53&${reportPeriodQuery(period)}`}
+              className="flex items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-medium text-violet-700 hover:bg-violet-50"
+              title="ดาวน์โหลดรายงาน ภ.ง.ด.53 ทุกหน้าเป็น PDF ไฟล์เดียว"
+            >
+              <Download size={15} /> ดาวน์โหลดทั้งหมด
+            </a>
+          )}
           <a
             href={`/api/accounting/tax-reports/wht/export?formType=${formType}&${reportPeriodQuery(period)}`}
             className="flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
