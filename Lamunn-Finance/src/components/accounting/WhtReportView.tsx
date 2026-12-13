@@ -88,13 +88,24 @@ export default async function WhtReportView({
           >
             <Printer size={15} /> พิมพ์ / PDF
           </Link>
-          <a
-            href={`/api/accounting/tax-reports/wht/pdf?formType=${formType}&${reportPeriodQuery(period)}`}
-            className="flex items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-medium text-violet-700 hover:bg-violet-50"
-            title={`ดาวน์โหลดรายงาน ${WHT_FORM_SHORT[formType]} ทุกหน้าเป็น PDF ไฟล์เดียว`}
-          >
-            <Download size={15} /> ดาวน์โหลดทั้งหมด
-          </a>
+          {report.rows.length > 0 ? (
+            <a
+              href={`/api/accounting/tax-reports/wht/pdf?formType=${formType}&${reportPeriodQuery(period)}`}
+              className="flex items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-medium text-violet-700 hover:bg-violet-50"
+              title={`ดาวน์โหลดหนังสือรับรอง 50 ทวิ ${WHT_FORM_SHORT[formType]} ทุกใบเป็น PDF ไฟล์เดียว`}
+            >
+              <Download size={15} /> ดาวน์โหลด 50 ทวิทั้งหมด
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-400"
+              title={`ยังไม่มีหนังสือรับรอง 50 ทวิ ${WHT_FORM_SHORT[formType]} ในงวดนี้`}
+            >
+              <Download size={15} /> ดาวน์โหลด 50 ทวิทั้งหมด
+            </button>
+          )}
           <a
             href={`/api/accounting/tax-reports/wht/export?formType=${formType}&${reportPeriodQuery(period)}`}
             className="flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
