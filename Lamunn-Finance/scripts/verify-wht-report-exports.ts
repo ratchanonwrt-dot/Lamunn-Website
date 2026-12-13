@@ -21,6 +21,7 @@ for (const formType of ["PND3", "PND53"] as const) {
       payDate: new Date(Date.UTC(2090, 0, 5)),
       payeeName: `[test] ผู้รับเงิน ${formType}`,
       payeeTaxId: "0105568147638",
+      payeeAddress: "[test] 99 ถนนสุขุมวิท กรุงเทพฯ 10110",
       payeeBranchTag: "00001",
       incomeType: "[test] ค่าบริการ",
       base: 100000,
@@ -45,9 +46,10 @@ for (const formType of ["PND3", "PND53"] as const) {
   const sheet = workbook.getWorksheet(formType)!;
   check(`${formType} ชื่อรายงาน`, sheet.getCell("A2").value, `${formType === "PND3" ? "ภ.ง.ด.3" : "ภ.ง.ด.53"} — ภาษีเงินได้หัก ณ ที่จ่าย`);
   check(`${formType} เลขที่หนังสือรับรอง`, sheet.getCell("C8").value, "[test]-WHT-209001");
-  check(`${formType} ฐานภาษีเป็นตัวเลขบาท`, sheet.getCell("G8").value, 1000);
-  check(`${formType} ภาษีที่หักเป็นตัวเลขบาท`, sheet.getCell("I8").value, 30);
-  check(`${formType} สูตรรวมฐาน`, (sheet.getCell("G9").value as { formula: string }).formula, "SUM(G8:G8)");
+  check(`${formType} ที่อยู่ผู้รับเงิน`, sheet.getCell("E8").value, "[test] 99 ถนนสุขุมวิท กรุงเทพฯ 10110");
+  check(`${formType} ฐานภาษีเป็นตัวเลขบาท`, sheet.getCell("H8").value, 1000);
+  check(`${formType} ภาษีที่หักเป็นตัวเลขบาท`, sheet.getCell("J8").value, 30);
+  check(`${formType} สูตรรวมฐาน`, (sheet.getCell("H9").value as { formula: string }).formula, "SUM(H8:H8)");
   check(`${formType} ชื่อไฟล์`, whtExcelFilename(formType, 2090, 1), `${formType.toLowerCase()}-report-2090-01.xlsx`);
 }
 

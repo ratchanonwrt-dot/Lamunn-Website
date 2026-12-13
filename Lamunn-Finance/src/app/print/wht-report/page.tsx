@@ -44,25 +44,26 @@ export default async function WhtReportPrintPage({ searchParams }: { searchParam
 
         <table className="w-full table-fixed border-collapse text-[9px] leading-tight tabular-nums">
           <colgroup>
-            <col className="w-[5%]" /><col className="w-[9%]" /><col className="w-[13%]" /><col className="w-[21%]" /><col className="w-[13%]" />
-            <col className="w-[17%]" /><col className="w-[9%]" /><col className="w-[6%]" /><col className="w-[7%]" />
+            <col className="w-[4%]" /><col className="w-[8%]" /><col className="w-[11%]" /><col className="w-[15%]" /><col className="w-[18%]" />
+            <col className="w-[11%]" /><col className="w-[14%]" /><col className="w-[8%]" /><col className="w-[5%]" /><col className="w-[6%]" />
           </colgroup>
           <thead>
             <tr className="bg-gray-100">
-              {["ลำดับ", "วันที่จ่าย", "เลขที่หนังสือรับรอง", "ผู้รับเงิน", "เลขผู้เสียภาษี", "ประเภทเงินได้", "จำนวนเงินที่จ่าย", "อัตรา", "ภาษีที่หัก"].map((header) => (
+              {["ลำดับ", "วันที่จ่าย", "เลขที่หนังสือรับรอง", "ผู้รับเงิน", "ที่อยู่", "เลขผู้เสียภาษี", "ประเภทเงินได้", "จำนวนเงินที่จ่าย", "อัตรา", "ภาษีที่หัก"].map((header) => (
                 <th key={header} className="border border-black px-1.5 py-2 font-semibold">{header}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {report.rows.length === 0 ? (
-              <tr><td colSpan={9} className="border border-black px-3 py-8 text-center text-gray-500">ไม่มีรายการในเดือนนี้</td></tr>
+              <tr><td colSpan={10} className="border border-black px-3 py-8 text-center text-gray-500">ไม่มีรายการในเดือนนี้</td></tr>
             ) : report.rows.map((row, index) => (
               <tr key={row.id}>
                 <td className="border border-black px-1.5 py-1.5 text-center">{index + 1}</td>
                 <td className="whitespace-nowrap border border-black px-1.5 py-1.5">{formatAccountingDate(row.payDate)}</td>
                 <td className="break-words border border-black px-1.5 py-1.5 font-mono">{row.docNo}</td>
                 <td className="break-words border border-black px-1.5 py-1.5">{formatWhtPayeeDisplayName(formType, row.payeeName, row.payeeBranchTag)}</td>
+                <td className="break-words border border-black px-1.5 py-1.5">{row.payeeAddress ?? "-"}</td>
                 <td className="break-words border border-black px-1.5 py-1.5 font-mono">{row.payeeTaxId ?? "-"}</td>
                 <td className="break-words border border-black px-1.5 py-1.5">{row.incomeType}</td>
                 <td className="border border-black px-1.5 py-1.5 text-right">{fmtSatang(row.base, { zeroDash: false })}</td>
@@ -73,7 +74,7 @@ export default async function WhtReportPrintPage({ searchParams }: { searchParam
           </tbody>
           <tfoot>
             <tr className="font-bold">
-              <td colSpan={6} className="border border-black px-2 py-2 text-right">รวม {report.rows.length} รายการ · ผู้รับเงิน {report.payeeCount} ราย</td>
+              <td colSpan={7} className="border border-black px-2 py-2 text-right">รวม {report.rows.length} รายการ · ผู้รับเงิน {report.payeeCount} ราย</td>
               <td className="border border-black px-1.5 py-2 text-right">{fmtSatang(report.totalBase, { zeroDash: false })}</td>
               <td className="border border-black" />
               <td className="border border-black px-1.5 py-2 text-right">{fmtSatang(report.totalWht, { zeroDash: false })}</td>

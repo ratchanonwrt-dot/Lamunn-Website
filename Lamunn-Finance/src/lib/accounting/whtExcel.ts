@@ -15,8 +15,8 @@ export interface WhtExcelOptions {
 }
 
 const THAI_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
-const HEADERS = ["ลำดับ", "วันที่จ่าย", "เลขที่หนังสือรับรอง", "ผู้รับเงิน", "เลขผู้เสียภาษี", "ประเภทเงินได้", "จำนวนเงินที่จ่าย", "อัตรา", "ภาษีที่หัก"];
-const WIDTHS = [8, 14, 22, 42, 18, 32, 18, 12, 18];
+const HEADERS = ["ลำดับ", "วันที่จ่าย", "เลขที่หนังสือรับรอง", "ผู้รับเงิน", "ที่อยู่", "เลขผู้เสียภาษี", "ประเภทเงินได้", "จำนวนเงินที่จ่าย", "อัตรา", "ภาษีที่หัก"];
+const WIDTHS = [8, 14, 22, 36, 48, 18, 32, 18, 12, 18];
 
 /** Excel ใช้ข้อมูลชุดเดียวกับหน้ารายงาน เพื่อไม่ให้ยอดที่ดาวน์โหลดต่างจากยอดที่ผู้ทำบัญชีตรวจบนจอ */
 export function buildWhtWorkbook(report: WhtReport, opts: WhtExcelOptions): ExcelJS.Workbook {
@@ -57,26 +57,28 @@ export function buildWhtWorkbook(report: WhtReport, opts: WhtExcelOptions): Exce
       formatAccountingDate(row.payDate),
       row.docNo,
       formatWhtPayeeDisplayName(opts.formType, row.payeeName, row.payeeBranchTag),
+      row.payeeAddress ?? "",
       row.payeeTaxId ?? "",
       row.incomeType,
       row.base / 100,
       row.rate,
       row.wht / 100,
     ];
-    excelRow.getCell(7).numFmt = "#,##0.00";
-    excelRow.getCell(8).numFmt = "0.00%";
-    excelRow.getCell(9).numFmt = "#,##0.00";
+    excelRow.getCell(8).numFmt = "#,##0.00";
+    excelRow.getCell(9).numFmt = "0.00%";
+    excelRow.getCell(10).numFmt = "#,##0.00";
     excelRow.getCell(1).alignment = { horizontal: "center" };
     excelRow.getCell(2).alignment = { horizontal: "center" };
+    excelRow.getCell(5).alignment = { vertical: "top", wrapText: true };
   });
 
   const lastDataRow = firstDataRow + Math.max(report.rows.length, 1) - 1;
   const totalRow = ws.getRow(lastDataRow + 1);
-  totalRow.getCell(6).value = `รวม ${report.rows.length} รายการ · ผู้รับเงิน ${report.payeeCount} ราย`;
-  totalRow.getCell(6).font = { bold: true };
-  totalRow.getCell(7).value = { formula: `SUM(G${firstDataRow}:G${lastDataRow})`, result: report.totalBase / 100 };
-  totalRow.getCell(9).value = { formula: `SUM(I${firstDataRow}:I${lastDataRow})`, result: report.totalWht / 100 };
-  [7, 9].forEach((column) => {
+  totalRow.getCell(7).value = `รวม ${report.rows.length} รายการ · ผู้รับเงิน ${report.payeeCount} ราย`;
+  totalRow.getCell(7).font = { bold: true };
+  totalRow.getCell(8).value = { formula: `SUM(H${firstDataRow}:H${lastDataRow})`, result: report.totalBase / 100 };
+  totalRow.getCell(10).value = { formula: `SUM(J${firstDataRow}:J${lastDataRow})`, result: report.totalWht / 100 };
+  [8, 10].forEach((column) => {
     totalRow.getCell(column).numFmt = "#,##0.00";
     totalRow.getCell(column).font = { bold: true };
     totalRow.getCell(column).border = { top: { style: "thin" }, bottom: { style: "double" } };
