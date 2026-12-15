@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { journalTaxInvoiceDate, JournalTaxInvoiceDateError, parseJournalTaxInvoiceDate } from "../src/lib/accounting/journalTaxInvoiceDate";
+import { journalTaxInvoiceDate, journalTaxInvoiceDatesByDocNo, JournalTaxInvoiceDateError, parseJournalTaxInvoiceDate } from "../src/lib/accounting/journalTaxInvoiceDate";
 
 function main() {
   const debtDate = new Date(Date.UTC(2091, 1, 2));
@@ -15,11 +15,19 @@ function main() {
   );
   assert.equal(journalTaxInvoiceDate("วันที่เดิมไม่ถูกต้อง", debtDate), debtDate);
 
+  assert.deepEqual(journalTaxInvoiceDatesByDocNo([
+    { docNo: " INV-001 ", taxInvoiceDate: "2091-01-05" },
+    { docNo: "inv-002", taxInvoiceDate: "2091-01-20" },
+  ], debtDate), {
+    "INV-001": "2091-01-05",
+    "INV-002": "2091-01-20",
+  });
+
   const formSource = readFileSync("src/components/accounting/JournalEntryForm.tsx", "utf8");
   const reportSource = readFileSync("src/lib/accounting/journalTaxLines.ts", "utf8");
   assert.match(formSource, /วันที่ตามใบกำกับภาษี/);
   assert.match(formSource, /taxInvoiceDate:[^\n]+taxInvoiceDate/);
-  assert.match(reportSource, /date: invoiceDate/);
+  assert.match(reportSource, /date: lineInvoiceDate/);
 
   console.log("PASS: วันที่ใบกำกับภาษีแยกจากวันที่ตั้งหนี้ ตรวจวันจริง และรองรับข้อมูลเดิม");
 }

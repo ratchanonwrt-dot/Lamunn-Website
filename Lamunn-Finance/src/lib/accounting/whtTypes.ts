@@ -41,6 +41,8 @@ export interface JournalTaxMetadata {
   claimPeriod?: string | null;
   /** วันที่ตามใบกำกับภาษีซื้อ รูปแบบ yyyy-mm-dd — แยกจากวันที่ตั้งหนี้ของใบสำคัญ */
   invoiceDate?: string | null;
+  /** วันที่ของใบกำกับแต่ละใบ อ้างอิงด้วยเลขที่ใบกำกับที่ตัดช่องว่างและแปลงเป็นตัวพิมพ์ใหญ่แล้ว */
+  invoiceDatesByDocNo?: Record<string, string>;
 }
 
 export const WHT_INCOME_TYPES: WhtIncomeType[] = [

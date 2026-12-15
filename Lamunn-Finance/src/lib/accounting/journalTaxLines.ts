@@ -217,6 +217,10 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
     const fallback = partnerOf(e);
     let allocated = 0;
     vatLines.forEach(({ line, vat }, idx) => {
+      const lineInvoiceDate = journalTaxInvoiceDate(
+        taxMetadata.invoiceDatesByDocNo?.[normalizedDocumentNo(line.docNo!)],
+        invoiceDate,
+      );
       const lineBase =
         idx === vatLines.length - 1 ? base - allocated : totalVat === 0 ? 0 : Math.round((base * vat) / totalVat);
       allocated += lineBase;
@@ -229,7 +233,7 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
         if (partnerTaxId && invoiceTaxId) return partnerTaxId === invoiceTaxId;
         const invoiceName = normalizedVendorName(invoice.vendorName);
         if (partnerName && invoiceName && partnerName === invoiceName) return true;
-        if (invoice.invoiceDate.getTime() === invoiceDate.getTime() && toSatang(invoice.vatAmount) === vat && toSatang(invoice.baseAmount) === lineBase) return true;
+        if (invoice.invoiceDate.getTime() === lineInvoiceDate.getTime() && toSatang(invoice.vatAmount) === vat && toSatang(invoice.baseAmount) === lineBase) return true;
         // ถ้าใบสำคัญไม่มีข้อมูลคู่ค้า เลขที่ตรงกันต้องถือว่าคนบันทึกทะเบียนไว้แล้ว
         return !p;
       });
@@ -239,7 +243,7 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
         entryNo: e.entryNo,
         lineId: line.id,
         docNo: line.docNo?.trim() || null,
-        date: invoiceDate,
+        date: lineInvoiceDate,
         description: e.description,
         partnerName: p ? formatPartnerDisplayName(p.name, p.branchTag) : null,
         partnerTaxId: p?.taxId ?? null,

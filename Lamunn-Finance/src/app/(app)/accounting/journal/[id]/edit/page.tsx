@@ -5,6 +5,7 @@ import { getBranchOptions, getEntrySuggestions, getPartnerOptions, getPostableAc
 import { requireSectionPage } from "@/lib/permissions";
 import JournalEntryForm from "@/components/accounting/JournalEntryForm";
 import { inferJournalWhtReview, journalWhtReviewFromCertificate, parseJournalTaxMetadata } from "@/lib/accounting/journalWht";
+import { normalizeJournalTaxDocumentNo } from "@/lib/accounting/journalTaxInvoiceDate";
 
 export const dynamic = "force-dynamic";
 
@@ -162,6 +163,9 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
             partnerId: l.partnerId ?? "",
             memo: l.memo ?? "",
             docNo: l.docNo ?? "",
+            taxInvoiceDate: l.docNo
+              ? taxMetadata.invoiceDatesByDocNo?.[normalizeJournalTaxDocumentNo(l.docNo)] ?? taxMetadata.invoiceDate ?? entry.date.toISOString().slice(0, 10)
+              : "",
           })),
         }}
         readOnly={entry.status !== "DRAFT"}

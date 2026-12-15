@@ -11,7 +11,7 @@ import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlemen
 import { primaryJournalTypeForPair } from "@/lib/accounting/journalPairing";
 import { buildSalesReceiptLines } from "@/lib/accounting/salesReceipt";
 import { toBaht } from "@/lib/accounting/money";
-import { JournalTaxInvoiceDateError, parseJournalTaxInvoiceDate } from "@/lib/accounting/journalTaxInvoiceDate";
+import { JournalTaxInvoiceDateError, journalTaxInvoiceDatesByDocNo, normalizeJournalTaxDocumentNo, parseJournalTaxInvoiceDate } from "@/lib/accounting/journalTaxInvoiceDate";
 
 interface LineInput {
   accountId: string;
@@ -21,6 +21,7 @@ interface LineInput {
   partnerId?: string;
   memo?: string;
   docNo?: string;
+  taxInvoiceDate?: string;
 }
 
 /** แก้ไขใบสำคัญร่าง — วันที่/ประเภท/คำอธิบาย/บรรทัดทั้งหมดแทนที่ของเดิม */
@@ -63,6 +64,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       && normalizedWhtItems.length > validatedWhtItemCount;
     const persistedWhtMetadata = shouldKeepPendingWht ? { pendingWhtItems: normalizedWhtItems } : whtValidation.metadata;
     const invoiceDate = includeTaxReport && taxInvoiceDate ? parseJournalTaxInvoiceDate(taxInvoiceDate, parseDateOnly(date)) : null;
+    const invoiceDatesByDocNo = includeTaxReport
+      ? journalTaxInvoiceDatesByDocNo(lines as LineInput[], invoiceDate ?? parseDateOnly(date))
+      : {};
     const claimPeriod = includeTaxReport && taxClaimPeriod
       ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), invoiceDate ?? parseDateOnly(date)).toISOString().slice(0, 7)
       : null;
@@ -81,7 +85,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       journalType: primaryJournalType || "GENERAL",
       description: String(description).trim(),
       includeTaxReport: Boolean(includeTaxReport),
-      taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}), ...(invoiceDate ? { invoiceDate: invoiceDate.toISOString().slice(0, 10) } : {}) },
+      taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}), ...(invoiceDate ? { invoiceDate: invoiceDate.toISOString().slice(0, 10) } : {}), ...(Object.keys(invoiceDatesByDocNo).length ? { invoiceDatesByDocNo } : {}) },
       lines: normalizedLines,
     });
     if (linkedPurchaseInvoice) {
@@ -104,7 +108,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         where: { id: linkedPurchaseInvoice.id },
         data: {
           invoiceNo: inputVatLine.docNo.trim(),
-          invoiceDate: invoiceDate ?? parseDateOnly(date),
+          invoiceDate: inputVatLine.docNo
+            ? parseJournalTaxInvoiceDate(invoiceDatesByDocNo[normalizeJournalTaxDocumentNo(inputVatLine.docNo)], invoiceDate ?? parseDateOnly(date))
+            : invoiceDate ?? parseDateOnly(date),
           claimPeriod: claimPeriod ? parseDateOnly(`${claimPeriod}-01`) : invoiceDate ?? parseDateOnly(date),
           baseAmount: toBaht(baseSatang),
           vatAmount: toBaht(vatSatang),

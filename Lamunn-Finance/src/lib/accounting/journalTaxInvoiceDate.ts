@@ -27,3 +27,25 @@ export function journalTaxInvoiceDate(metadataDate: string | null | undefined, e
     return entryDate;
   }
 }
+
+export function normalizeJournalTaxDocumentNo(value: unknown) {
+  return String(value ?? "").trim().toLocaleUpperCase("th-TH").replace(/\s+/g, "");
+}
+
+/** สร้างแผนที่วันที่ต่อใบกำกับจากบรรทัดในแท็บภาษีซื้อ โดยใช้วันที่ส่วนหัวเป็นค่าเริ่มต้นสำหรับข้อมูลเก่า */
+export function journalTaxInvoiceDatesByDocNo(
+  lines: { docNo?: unknown; taxInvoiceDate?: unknown }[],
+  fallback: Date,
+) {
+  const result: Record<string, string> = {};
+  for (const line of lines) {
+    const docNo = normalizeJournalTaxDocumentNo(line.docNo);
+    if (!docNo) continue;
+    const invoiceDate = parseJournalTaxInvoiceDate(line.taxInvoiceDate, fallback).toISOString().slice(0, 10);
+    if (result[docNo] && result[docNo] !== invoiceDate) {
+      throw new JournalTaxInvoiceDateError(`เลขที่ใบกำกับ ${String(line.docNo).trim()} ระบุวันที่ไม่ตรงกัน`);
+    }
+    result[docNo] = invoiceDate;
+  }
+  return result;
+}
