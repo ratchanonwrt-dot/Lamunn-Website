@@ -138,13 +138,83 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { action } = await req.json();
+  const body = await req.json();
+  const { action } = body;
   try {
     if (action === "syncWht") {
       await syncJournalWhtCertificate(params.id, staff.staffId);
       const certificates = await prisma.accWhtCertificate.findMany({ where: { entryId: params.id, voided: false }, orderBy: { createdAt: "asc" } });
       if (!certificates.length) throw new JournalWhtError("ไม่สามารถสร้างหนังสือรับรองได้ กรุณาตรวจคู่ค้า ที่อยู่ ฐานภาษี และบัญชี ภ.ง.ด. ในรายการนี้");
       return NextResponse.json({ certificate: certificates[0], certificates });
+    }
+    if (action === "savePayment") {
+      const { paymentDate, paymentLines, paymentAccountId, whtTaxReview, postNow } = body;
+      if (!paymentDate) return NextResponse.json({ error: "กรุณาระบุวันที่จ่ายชำระในแท็บ 3" }, { status: 400 });
+
+      const primary = await prisma.accJournalEntry.findUnique({
+        where: { id: params.id },
+        include: { lines: { orderBy: { sortOrder: "asc" } } },
+      });
+      if (!primary) return NextResponse.json({ error: "ไม่พบใบสำคัญตั้งหนี้" }, { status: 404 });
+      if (primary.status !== "POSTED") return NextResponse.json({ error: "ใบสำคัญตั้งหนี้ต้องผ่านรายการก่อนจึงจะเพิ่มการชำระภายหลังได้" }, { status: 400 });
+      if (primary.journalType !== "PURCHASE" && primary.journalType !== "SALES") {
+        return NextResponse.json({ error: "เพิ่มการชำระภายหลังได้เฉพาะสมุดรายวันซื้อหรือสมุดรายวันขาย" }, { status: 400 });
+      }
+
+      const existingPayment = await prisma.accJournalEntry.findFirst({
+        where: {
+          sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] },
+          sourceKey: primary.id,
+          status: { not: "VOID" },
+        },
+      });
+      if (existingPayment?.status === "POSTED") {
+        return NextResponse.json({ error: `รายการชำระ ${existingPayment.entryNo} ผ่านรายการแล้ว` }, { status: 409 });
+      }
+
+      const normalizedPaymentLines = Array.isArray(paymentLines) ? (paymentLines as LineInput[]).map((line) => ({
+        accountId: line.accountId,
+        debit: Number(line.debit) || 0,
+        credit: Number(line.credit) || 0,
+        branchId: line.branchId || null,
+        partnerId: line.partnerId || null,
+        memo: line.memo || null,
+        docNo: line.docNo || null,
+      })) : [];
+      const primaryLines = primary.lines.map((line) => ({
+        accountId: line.accountId,
+        debit: Number(line.debit),
+        credit: Number(line.credit),
+        branchId: line.branchId,
+        partnerId: line.partnerId,
+        memo: line.memo,
+        docNo: line.docNo,
+      }));
+      const isReceipt = primary.journalType === "SALES";
+      const paymentJournalType: "RECEIPT" | "PAYMENT" = isReceipt ? "RECEIPT" : "PAYMENT";
+      const generated = isReceipt
+        ? await buildSalesReceiptLines(primaryLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines)
+        : await buildPurchaseSettlementLines(primaryLines, String(paymentAccountId || ""), whtTaxReview, normalizedPaymentLines, { allowIncompleteWhtDraft: !postNow });
+      const entryData = {
+        date: parseDateOnly(paymentDate),
+        journalType: paymentJournalType,
+        description: `${isReceipt ? "รับชำระ" : "จ่ายชำระ"} ${primary.entryNo} · ${primary.description}`,
+        includeTaxReport: false,
+        taxMetadata: generated.metadata,
+        lines: generated.lines,
+      };
+      let paymentEntry = existingPayment
+        ? await updateEntry(existingPayment.id, entryData)
+        : await createEntry({
+          ...entryData,
+          status: "DRAFT",
+          sourceType: isReceipt ? "SALES_RECEIPT_TAB" : "PURCHASE_PAYMENT_TAB",
+          sourceKey: primary.id,
+          userId: staff.staffId,
+        });
+      if (postNow) paymentEntry = await postEntry(paymentEntry.id, staff.staffId);
+      revalidateAccountingRef(ACC_JOURNAL_TAG);
+      return NextResponse.json({ entry: primary, paymentEntry });
     }
     const linkedPayment = await prisma.accJournalEntry.findFirst({
       where: {
@@ -179,7 +249,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (linkedPayment) await restoreEntry(linkedPayment.id, staff.staffId);
       return NextResponse.json({ entry });
     }
-    return NextResponse.json({ error: "action ต้องเป็น post, unpost, restore, syncWht หรือ void" }, { status: 400 });
+    return NextResponse.json({ error: "action ต้องเป็น post, unpost, restore, syncWht, savePayment หรือ void" }, { status: 400 });
   } catch (e) {
     if (e instanceof AccountingError || e instanceof JournalWhtError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;

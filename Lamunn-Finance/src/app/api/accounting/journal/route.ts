@@ -98,9 +98,8 @@ export async function POST(req: NextRequest) {
       && (journalType === "PURCHASE" || journalType === "SALES")
       && normalizedWhtItems.length > validatedWhtItemCount;
     const persistedWhtMetadata = shouldKeepPendingWht ? { pendingWhtItems: normalizedWhtItems } : whtValidation.metadata;
-    if (postNow && shouldKeepPendingWht) {
-      throw new JournalWhtError("กรุณาตรวจแท็บ 3 การชำระให้สมบูรณ์ก่อนผ่านรายการ เพื่อย้ายข้อมูลแท็บ 4 ไปผูกกับ PY/RV");
-    }
+    // ยังไม่ทราบวันจ่ายสามารถผ่าน PV/SV ก่อนได้ ข้อมูลหัก ณ ที่จ่ายที่ยังไม่เกิดการชำระ
+    // จะคงเป็น pending และยังไม่เข้ารายงาน ภ.ง.ด. จนกว่าจะบันทึก PY/RV ภายหลัง
     const invoiceDate = includeTaxReport && taxInvoiceDate ? parseJournalTaxInvoiceDate(taxInvoiceDate, parseDateOnly(date)) : null;
     const claimPeriod = includeTaxReport && taxClaimPeriod
       ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), invoiceDate ?? parseDateOnly(date)).toISOString().slice(0, 7)
