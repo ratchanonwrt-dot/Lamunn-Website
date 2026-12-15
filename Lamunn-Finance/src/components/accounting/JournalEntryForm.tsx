@@ -45,6 +45,8 @@ interface Line {
   memo: string;
   /** เลขที่ใบกำกับภาษี/เอกสารอ้างอิง — รายงานภาษีซื้อ/ขายใช้เลขนี้แทนเลขที่ใบสำคัญ */
   docNo: string;
+  /** วันที่ของใบกำกับบรรทัดนี้ — ใช้เมื่อใบสำคัญเดียวมีใบกำกับหลายใบ */
+  taxInvoiceDate?: string;
 }
 
 export interface JournalEntryInitial {
@@ -99,7 +101,7 @@ const JOURNAL_TYPES = [
   { value: "ADJUST", label: "ใบสำคัญปรับปรุง" },
 ];
 
-const emptyLine = (): Line => ({ accountId: "", debit: "", credit: "", branchId: "", partnerId: "", memo: "", docNo: "" });
+const emptyLine = (): Line => ({ accountId: "", debit: "", credit: "", branchId: "", partnerId: "", memo: "", docNo: "", taxInvoiceDate: "" });
 
 function satang(v: string): number {
   return signedInputToSatang(v);
@@ -436,6 +438,7 @@ export default function JournalEntryForm({
       branchId: source.line.branchId,
       partnerId: source.line.partnerId,
       memo: "ภาษีซื้อ",
+      taxInvoiceDate,
     }]);
   }
 
@@ -982,13 +985,14 @@ export default function JournalEntryForm({
                 )}
               </div>
               <div className="overflow-x-auto">
-              <table className="w-full min-w-[58rem] text-sm">
+              <table className="w-full min-w-[68rem] text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 text-xs text-gray-400">
                     <th className="py-2 pr-2 text-left font-medium">ประเภทภาษี</th>
                     <th className="py-2 px-2 text-left font-medium">บัญชีภาษี</th>
                     <th className="py-2 px-2 text-left font-medium">คู่ค้า</th>
                     <th className="py-2 px-2 text-left font-medium">เลขที่ใบกำกับ/เอกสาร</th>
+                    <th className="py-2 px-2 text-left font-medium">วันที่ใบกำกับภาษี</th>
                     <th className="py-2 px-2 text-right font-medium">จำนวนภาษี</th>
                     <th className="w-10 py-2 pl-2"><span className="sr-only">จัดการ</span></th>
                   </tr>
@@ -1012,6 +1016,15 @@ export default function JournalEntryForm({
                             onChange={(event) => update(index, { docNo: event.target.value })}
                             placeholder="เลขที่ตามใบกำกับ"
                             className={`w-full rounded-lg border px-2 py-1.5 font-mono text-sm text-gray-900 placeholder:font-sans ${includeTaxReport && account?.vatRole !== "WHT" && !line.docNo.trim() ? "border-amber-400 bg-amber-50" : "border-gray-200"}`}
+                          />
+                        </td>
+                        <td className="py-2 px-2">
+                          <AccountingDateInput
+                            required={includeTaxReport && account?.vatRole === "INPUT"}
+                            value={line.taxInvoiceDate || taxInvoiceDate}
+                            onChange={(value) => update(index, { taxInvoiceDate: value })}
+                            ariaLabel={`วันที่ใบกำกับภาษี ${line.docNo || index + 1}`}
+                            className="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-900"
                           />
                         </td>
                         <td className="py-2 px-2">

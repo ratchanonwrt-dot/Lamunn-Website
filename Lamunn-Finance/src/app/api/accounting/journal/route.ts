@@ -10,7 +10,7 @@ import { parsePurchaseTaxClaimPeriod } from "@/lib/accounting/purchaseTaxClaimPe
 import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlement";
 import { primaryJournalTypeForPair } from "@/lib/accounting/journalPairing";
 import { buildSalesReceiptLines } from "@/lib/accounting/salesReceipt";
-import { JournalTaxInvoiceDateError, parseJournalTaxInvoiceDate } from "@/lib/accounting/journalTaxInvoiceDate";
+import { JournalTaxInvoiceDateError, journalTaxInvoiceDatesByDocNo, parseJournalTaxInvoiceDate } from "@/lib/accounting/journalTaxInvoiceDate";
 
 interface LineInput {
   accountId: string;
@@ -20,6 +20,7 @@ interface LineInput {
   partnerId?: string;
   memo?: string;
   docNo?: string;
+  taxInvoiceDate?: string;
 }
 
 export async function POST(req: NextRequest) {
@@ -101,6 +102,9 @@ export async function POST(req: NextRequest) {
     // ยังไม่ทราบวันจ่ายสามารถผ่าน PV/SV ก่อนได้ ข้อมูลหัก ณ ที่จ่ายที่ยังไม่เกิดการชำระ
     // จะคงเป็น pending และยังไม่เข้ารายงาน ภ.ง.ด. จนกว่าจะบันทึก PY/RV ภายหลัง
     const invoiceDate = includeTaxReport && taxInvoiceDate ? parseJournalTaxInvoiceDate(taxInvoiceDate, parseDateOnly(date)) : null;
+    const invoiceDatesByDocNo = includeTaxReport
+      ? journalTaxInvoiceDatesByDocNo(lines as LineInput[], invoiceDate ?? parseDateOnly(date))
+      : {};
     const claimPeriod = includeTaxReport && taxClaimPeriod
       ? parsePurchaseTaxClaimPeriod(String(taxClaimPeriod), invoiceDate ?? parseDateOnly(date)).toISOString().slice(0, 7)
       : null;
@@ -123,7 +127,7 @@ export async function POST(req: NextRequest) {
       status: autokeySource || createLinkedPayment ? "DRAFT" : postNow ? "POSTED" : "DRAFT",
       sourceType: settlesEntryId ? "PV_SETTLEMENT" : autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
       sourceKey: settlesEntryId ? String(settlesEntryId) : autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
-      taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}), ...(invoiceDate ? { invoiceDate: invoiceDate.toISOString().slice(0, 10) } : {}) },
+      taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}), ...(invoiceDate ? { invoiceDate: invoiceDate.toISOString().slice(0, 10) } : {}), ...(Object.keys(invoiceDatesByDocNo).length ? { invoiceDatesByDocNo } : {}) },
       userId: staff.staffId,
       lines: normalizedLines,
     });
