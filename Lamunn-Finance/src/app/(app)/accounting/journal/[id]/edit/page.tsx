@@ -84,7 +84,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
             <h1 className="mb-1 text-xl font-bold text-gray-900">{entry.status === "DRAFT" ? "แก้ไขใบสำคัญร่าง" : "ดูรายละเอียดใบสำคัญ"} {entry.entryNo}</h1>
             {entry.status !== "DRAFT" && <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${entry.status === "POSTED" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>{entry.status === "POSTED" ? "ผ่านรายการแล้ว" : "ยกเลิกแล้ว"}</span>}
           </div>
-          <p className="text-sm text-gray-500">{entry.status === "DRAFT" ? "แก้แล้วยังเป็นร่างเหมือนเดิม จนกว่าจะกดผ่านรายการ — เดบิตต้องเท่ากับเครดิตจึงจะบันทึกได้" : entry.journalType === "SALES" ? "ดูข้อมูล SV, ภาษีขาย, การรับชำระ RV และภาษีถูกหัก ณ ที่จ่ายได้ครบทุกแท็บ โดยไม่เปลี่ยนแปลงรายการ" : "ดูข้อมูล PV, ภาษี, การชำระ PY และภาษีหัก ณ ที่จ่ายได้ครบทุกแท็บ โดยไม่เปลี่ยนแปลงรายการ"}</p>
+          <p className="text-sm text-gray-500">{entry.status === "DRAFT" ? "แก้แล้วยังเป็นร่างเหมือนเดิม จนกว่าจะกดผ่านรายการ — เดบิตต้องเท่ากับเครดิตจึงจะบันทึกได้" : linkedPayment?.status === "POSTED" ? entry.journalType === "SALES" ? "ดูข้อมูล SV, ภาษีขาย, การรับชำระ RV และภาษีถูกหัก ณ ที่จ่ายได้ครบทุกแท็บ" : "ดูข้อมูล PV, ภาษี, การชำระ PY และภาษีหัก ณ ที่จ่ายได้ครบทุกแท็บ" : entry.journalType === "SALES" ? "SV ผ่านรายการแล้ว — เมื่อทราบวันรับเงินให้คีย์การรับชำระในแท็บ 3" : "PV ผ่านรายการแล้ว — เมื่อทราบวันจ่ายให้คีย์การชำระในแท็บ 3"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
@@ -165,6 +165,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           })),
         }}
         readOnly={entry.status !== "DRAFT"}
+        allowPostedPayment={entry.status === "POSTED" && (entry.journalType === "PURCHASE" || entry.journalType === "SALES") && linkedPayment?.status !== "POSTED"}
       />
     </div>
   );

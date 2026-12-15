@@ -127,6 +127,7 @@ export default function JournalEntryForm({
   autokeyTaxReview,
   onSaved,
   readOnly = false,
+  allowPostedPayment = false,
 }: {
   accounts: AccountOption[];
   branches: BranchOption[];
@@ -142,6 +143,7 @@ export default function JournalEntryForm({
   autokeyTaxReview?: { isClaimableVat: boolean; whtFormType: "PND3" | "PND53" | null; whtRatePercent: number | null; incomeType: string | null };
   onSaved?: (entry: { id: string; entryNo: string }) => void;
   readOnly?: boolean;
+  allowPostedPayment?: boolean;
 }) {
   const router = useRouter();
   const { refreshing, refresh } = useServerRefresh();
@@ -150,7 +152,7 @@ export default function JournalEntryForm({
   const [description, setDescription] = useState(initial?.description ?? "");
   const [lines, setLines] = useState<Line[]>(initial?.lines && initial.lines.length >= 2 ? initial.lines : [emptyLine(), emptyLine()]);
   const [paymentDraftLines, setPaymentDraftLines] = useState<Line[]>(initial?.linkedPayment?.lines && initial.linkedPayment.lines.length >= 2 ? initial.linkedPayment.lines : [emptyLine(), emptyLine()]);
-  const [paymentDate, setPaymentDate] = useState(initial?.linkedPayment?.date ?? initial?.date ?? defaultDate);
+  const [paymentDate, setPaymentDate] = useState(initial?.linkedPayment?.date ?? "");
   const [paymentDateTouched, setPaymentDateTouched] = useState(Boolean(initial?.linkedPayment?.date));
   const [activeSheet, setActiveSheet] = useState<Sheet>("ACCOUNTING");
   const [includeTaxReport, setIncludeTaxReport] = useState(initial?.includeTaxReport ?? Boolean(autokeyDocumentId || autokeyDraftId));
@@ -198,6 +200,7 @@ export default function JournalEntryForm({
   const busy = submitting || navigating || refreshing || issuingWhtCertificate;
   const [error, setError] = useState<string | null>(null);
   const isSalesWorkflow = journalType === "SALES" || journalType === "RECEIPT";
+  const postedPaymentMode = readOnly && allowPostedPayment;
 
   const totals = useMemo(() => {
     let debit = 0;
@@ -310,8 +313,10 @@ export default function JournalEntryForm({
     return Boolean(account && (account.code.startsWith("111") || account.code.startsWith("112")) && (satang(line.debit) !== 0 || satang(line.credit) !== 0));
   })?.accountId ?? settlementPaymentAccountId;
   const requiresPurchasePair = (journalType === "PURCHASE" || journalType === "SALES" || (journalType === "PAYMENT" && Boolean(currentPurchasePayable))) && !isAutokey && initial?.sourceType !== "AI_AUTOKEY";
-  const purchasePairReady = !requiresPurchasePair || Boolean(currentSettlementTarget && effectiveSettlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) || satang(line.credit))).length >= 2);
   const filledPaymentDraftLines = paymentDraftLines.filter((line) => line.accountId && (satang(line.debit) !== 0 || satang(line.credit) !== 0));
+  const paymentStarted = Boolean(initial?.linkedPayment?.id || paymentDateTouched || filledPaymentDraftLines.length);
+  const purchasePairReady = !requiresPurchasePair || Boolean(currentSettlementTarget && paymentDate && effectiveSettlementPaymentAccountId && paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit && filledPaymentDraftLines.length >= 2);
+  const paymentReadyOrAbsent = !paymentStarted || purchasePairReady;
   const standalonePaymentDescription = description.trim() || filledPaymentDraftLines.find((line) => line.memo.trim())?.memo.trim() || "";
   // แท็บ 3 ใช้คีย์ PY โดยตรงได้เมื่อแท็บ 1 ยังว่าง เช่น ค่าใช้จ่ายที่จ่ายทันทีโดยไม่ตั้งเจ้าหนี้
   const standalonePaymentReady = mode === "create"
@@ -328,7 +333,7 @@ export default function JournalEntryForm({
     && filledPaymentDraftLines.length >= 2
     && standalonePaymentDescription.length > 0;
   const canSaveDraftPrimary = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0;
-  const canSavePrimary = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && whtReviewReady && !missingTaxDocNo && purchasePairReady;
+  const canSavePrimary = totals.diff === 0 && totals.debit > 0 && filledLines.length >= 2 && description.trim().length > 0 && taxReviewReady && (!paymentStarted || whtReviewReady) && !missingTaxDocNo && paymentReadyOrAbsent;
   const canSaveDraft = canSaveDraftPrimary || standalonePaymentDraftReady;
   const canSave = canSavePrimary || standalonePaymentReady;
   const documentPartnerId = lines.find((line) => line.partnerId && partners.some((partner) => partner.id === line.partnerId && partner.type === "CREDITOR"))?.partnerId ?? "";
@@ -375,6 +380,8 @@ export default function JournalEntryForm({
 
   useEffect(() => {
     if (!currentSettlementTarget || !settlementPaymentAccountId) return;
+    // ยังไม่รู้วันจ่าย = ยังไม่สร้างรายการ PY/RV อัตโนมัติ ผู้ใช้เริ่มการชำระเมื่อเลือกวันที่ในแท็บ 3
+    if (!paymentDateTouched) return;
     // เมื่อนักบัญชีเริ่มแก้แท็บ 3 เอง ต้องถือว่ารายการชุดนั้นเป็นต้นฉบับ
     // ห้ามการเปลี่ยนแท็บ 4 หรือข้อมูลต้นทางสร้างรายการอัตโนมัติมาเขียนทับ
     if (paymentLinesEditedRef.current) return;
@@ -412,7 +419,7 @@ export default function JournalEntryForm({
       { ...emptyLine(), accountId: settlementPaymentAccountId, credit: inputMoney(currentSettlementTarget.amountSatang - totalWht), partnerId: currentSettlementTarget.line.partnerId, memo: generatedWht.length ? "จ่ายสุทธิหลังหักภาษี ณ ที่จ่าย" : "จ่ายชำระเจ้าหนี้", docNo: currentSettlementTarget.line.docNo },
       ...generatedWht.map(({ item, amount, account }) => ({ ...emptyLine(), accountId: account!.id, credit: inputMoney(amount), partnerId: item.partnerId || currentSettlementTarget.line.partnerId, memo: `ภาษีหัก ณ ที่จ่าย ${item.formType}`, docNo: currentSettlementTarget.line.docNo })),
     ]);
-  }, [accounts, currentSettlementTarget, currentWhtItems, isSalesWorkflow, settlementPaymentAccountId]);
+  }, [accounts, currentSettlementTarget, currentWhtItems, isSalesWorkflow, paymentDateTouched, settlementPaymentAccountId]);
 
   function update(i: number, patch: Partial<Line>) {
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -551,7 +558,7 @@ export default function JournalEntryForm({
         taxInvoiceDate: saveStandalonePayment || !vatLines.some(({ account }) => account?.vatRole === "INPUT") ? null : taxInvoiceDate,
         taxClaimPeriod: claimPeriod,
         settlesEntryId: saveStandalonePayment ? null : settlesEntryId || null,
-        createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(currentSettlementTarget && effectiveSettlementPaymentAccountId && purchasePairReady),
+        createPaymentFromCurrent: saveStandalonePayment ? false : Boolean(paymentStarted && currentSettlementTarget && effectiveSettlementPaymentAccountId && purchasePairReady),
         paymentAccountId: saveStandalonePayment ? null : effectiveSettlementPaymentAccountId || null,
         paymentDate,
         paymentLines: saveStandalonePayment ? [] : filledPaymentDraftLines,
@@ -610,6 +617,48 @@ export default function JournalEntryForm({
     });
   }
 
+  async function submitPostedPayment(postNow: boolean) {
+    if (!entryId) return;
+    if (!paymentDate) {
+      setActiveSheet("PAYMENT");
+      setError(isSalesWorkflow ? "กรุณาระบุวันที่รับชำระ" : "กรุณาระบุวันที่จ่ายชำระ");
+      return;
+    }
+    if (!purchasePairReady) {
+      setActiveSheet("PAYMENT");
+      setError(isSalesWorkflow ? "กรุณาตรวจรายการรับชำระให้เดบิตเท่ากับเครดิต" : "กรุณาตรวจรายการจ่ายชำระให้เดบิตเท่ากับเครดิต");
+      return;
+    }
+    if (!whtReviewReady) {
+      setActiveSheet("WHT");
+      setError(`กรุณากรอกรายละเอียด${isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่าย" : "ภาษีหัก ณ ที่จ่าย"}ให้ครบ`);
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    const response = await fetch(`/api/accounting/journal/${entryId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "savePayment",
+        postNow,
+        paymentDate,
+        paymentAccountId: effectiveSettlementPaymentAccountId || null,
+        paymentLines: filledPaymentDraftLines,
+        whtTaxReview: currentWhtItems.length ? (isSalesWorkflow ? primaryWhtItem : currentWhtItems) : null,
+      }),
+    });
+    const data = await response.json();
+    setSubmitting(false);
+    if (!response.ok) {
+      setError(data.error ?? "บันทึกการชำระไม่สำเร็จ");
+      return;
+    }
+    startTransition(() => {
+      router.refresh();
+    });
+  }
+
   function attemptSubmit(postNow: boolean) {
     const ready = postNow ? canSave : canSaveDraft;
     if (ready) {
@@ -630,7 +679,7 @@ export default function JournalEntryForm({
       setError(missingTaxDocNo ? "กรุณากรอกเลขที่ใบกำกับในแท็บ 2 ข้อมูลภาษี" : "กรุณาตรวจข้อมูลภาษีในแท็บ 2 ให้ครบ");
       return;
     }
-    if (!purchasePairReady) {
+    if (paymentStarted && !purchasePairReady) {
       setActiveSheet("PAYMENT");
       setError(isSalesWorkflow ? "กรุณาตรวจรายการตัดลูกหนี้และบัญชีรับเงินในแท็บ 3 ให้เดบิตเท่ากับเครดิตก่อนผ่านรายการ" : "กรุณาตรวจรายการตัดเจ้าหนี้และบัญชีจ่ายในแท็บ 3 ให้เดบิตเท่ากับเครดิตก่อนผ่านรายการ");
       return;
@@ -665,7 +714,7 @@ export default function JournalEntryForm({
         ))}
       </div>
 
-      <fieldset disabled={readOnly} className="min-w-0 border-0 p-0 disabled:opacity-100">
+      <fieldset disabled={readOnly && !(postedPaymentMode && (activeSheet === "PAYMENT" || activeSheet === "WHT"))} className="min-w-0 border-0 p-0 disabled:opacity-100">
       {activeSheet === "PAYMENT" ? (
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
           <label className="text-xs text-gray-500">{isSalesWorkflow ? "วันที่รับชำระ (RV)" : "วันที่จ่ายชำระ (PY)"}
@@ -1266,7 +1315,15 @@ export default function JournalEntryForm({
           หากเปลี่ยนวันที่หรือประเภทสมุดรายวัน ระบบจะรันเลขที่ใบสำคัญใหม่ตามสมุดและงวดที่แก้ไขเมื่อบันทึก
         </p>
       )}
-      {!readOnly && <div className="mt-5 flex flex-wrap gap-2">
+      {(!readOnly || postedPaymentMode) && <div className="mt-5 flex flex-wrap gap-2">
+        {postedPaymentMode ? <>
+          <button type="button" disabled={busy} onClick={() => void submitPostedPayment(true)} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-40">
+            {busy ? "กำลังบันทึก..." : isSalesWorkflow ? "บันทึกและผ่านรายการรับชำระ" : "บันทึกและผ่านรายการชำระ"}
+          </button>
+          <button type="button" disabled={busy} onClick={() => void submitPostedPayment(false)} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40">
+            {busy ? "กำลังบันทึก..." : isSalesWorkflow ? "บันทึกร่างการรับชำระ" : "บันทึกร่างการชำระ"}
+          </button>
+        </> : <>
         {!isAutokey && <button
           type="button"
           disabled={busy}
@@ -1282,7 +1339,7 @@ export default function JournalEntryForm({
           onClick={() => attemptSubmit(false)}
           className={`rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-40 ${isAutokey ? "bg-violet-600 text-white hover:bg-violet-700" : "border border-gray-200 text-gray-700 hover:bg-gray-50"}`}
         >
-          {busy ? "กำลังบันทึก..." : mode === "edit" ? "บันทึกการแก้ไข (ยังเป็นร่าง)" : currentSalesReceivable ? "บันทึก SV และ RV เป็นร่าง" : currentPurchasePayable ? "บันทึก PV และ PY เป็นร่าง" : isAutokey ? "ยืนยันและบันทึกเป็นร่าง" : "บันทึกเป็นร่าง"}
+          {busy ? "กำลังบันทึก..." : mode === "edit" ? "บันทึกการแก้ไข (ยังเป็นร่าง)" : paymentStarted && currentSalesReceivable ? "บันทึก SV และ RV เป็นร่าง" : paymentStarted && currentPurchasePayable ? "บันทึก PV และ PY เป็นร่าง" : isAutokey ? "ยืนยันและบันทึกเป็นร่าง" : "บันทึกเป็นร่าง"}
         </button>
         {mode === "edit" && (
           <button
@@ -1294,9 +1351,10 @@ export default function JournalEntryForm({
             ยกเลิกการแก้ไข
           </button>
         )}
+        </>}
       </div>}
       {readOnly
-        ? <p className="mt-5 text-xs text-gray-500">โหมดดูรายละเอียด — เอกสารนี้ผ่านรายการแล้ว จึงดูข้อมูลและสลับแท็บได้โดยไม่แก้ไขรายการ</p>
+        ? <p className="mt-5 text-xs text-gray-500">{postedPaymentMode ? `เอกสารตั้ง${isSalesWorkflow ? "ลูกหนี้" : "หนี้"}ผ่านรายการแล้ว — แท็บ 1–2 แก้ไขไม่ได้ แต่สามารถบันทึก${isSalesWorkflow ? "การรับชำระ" : "การชำระ"}ในแท็บ 3 ภายหลังได้` : "โหมดดูรายละเอียด — เอกสารนี้ผ่านรายการแล้ว จึงดูข้อมูลและสลับแท็บได้โดยไม่แก้ไขรายการ"}</p>
         : <p className="mt-2 text-xs text-gray-400">ร่างจะยังไม่เข้างบการเงิน จนกว่าจะกดผ่านรายการ</p>}
 
       {/* ตัวเลือกจากที่เคยพิมพ์ไว้ในใบสำคัญก่อนๆ — กดลูกศร/คลิกช่องว่างจะเห็นรายการ พิมพ์แล้วจะกรองให้ */}
