@@ -14,7 +14,17 @@ type Props = {
   disabled?: boolean;
   className?: string;
   ariaLabel?: string;
+  placeholder?: string;
+  displayFormat?: "default" | "DD/MM/YYYY";
 };
+
+function formatDisplayDate(value: string, displayFormat: Props["displayFormat"]) {
+  const formatted = formatAccountingDate(value);
+  if (displayFormat !== "DD/MM/YYYY") return formatted;
+  const parts = formatted.split("/");
+  if (parts.length !== 3) return formatted;
+  return `${parts[0].padStart(2, "0")}/${parts[1].padStart(2, "0")}/${parts[2]}`;
+}
 
 /** แสดงปี พ.ศ. ให้คนอ่าน แต่ใช้ input date โปร่งใสรับค่าจริงเพื่อไม่เปลี่ยนสัญญา API เดิม */
 export default function AccountingDateInput({
@@ -27,6 +37,8 @@ export default function AccountingDateInput({
   disabled,
   className = "",
   ariaLabel = "เลือกวันที่",
+  placeholder = "วัน/เดือน/ปี พ.ศ.",
+  displayFormat = "default",
 }: Props) {
   const [localValue, setLocalValue] = useState(defaultValue);
   const isoValue = value ?? localValue;
@@ -34,7 +46,7 @@ export default function AccountingDateInput({
   return (
     <span className={`relative block ${className}`}>
       <span className={`block min-h-[1.25rem] pr-8 ${disabled ? "text-gray-400" : "text-gray-900"}`}>
-        {isoValue ? formatAccountingDate(isoValue) : <span className="text-gray-400">วัน/เดือน/ปี พ.ศ.</span>}
+        {isoValue ? formatDisplayDate(isoValue, displayFormat) : <span className="text-gray-400">{placeholder}</span>}
       </span>
       <input
         type="date"

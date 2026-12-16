@@ -32,6 +32,7 @@ async function main() {
   check("แบบพิมพ์มีผู้เบิกจ่ายและผู้อนุมัติ", artwork.includes("(ผู้เบิกจ่าย)") && artwork.includes("(ผู้อนุมัติ)"), true);
   check("แบบพิมพ์ใช้ฟอนต์ภาษาไทยและจัดหน้า A4", artwork.includes("Noto_Sans_Thai") && artwork.includes("min-h-[297mm]"), true);
   check("หน้ากรอกบันทึกและแก้ไขใบรับรองได้", builder.includes('method: initialData ? "PUT" : "POST"'), true);
+  check("ช่องวันที่ใบรับรองแสดง DD/MM/YYYY", builder.includes('placeholder="DD/MM/YYYY"') && builder.includes('displayFormat="DD/MM/YYYY"'), true);
   check("หน้ารวมมีปุ่มเพิ่มใบรับรอง", page.includes("เพิ่มใบรับรอง"), true);
   check("API สร้างเลขเอกสารแยกแต่ละใบ", api.includes("RC-") && api.includes("docNo"), true);
   check("ฐานข้อมูลเก็บหัวใบและหลายบรรทัด", schema.includes("model AccReceiptCertificate") && schema.includes("model AccReceiptCertificateLine"), true);
