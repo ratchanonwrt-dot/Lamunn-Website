@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Printer, Save } from "lucide-react";
+import AccountingDateInput from "./AccountingDateInput";
 import ReceiptCertificateArtwork from "./ReceiptCertificateArtwork";
 import {
   createReceiptCertificateLines,
@@ -107,7 +108,7 @@ export default function ReceiptCertificateBuilder({ initialCompanyName, initialD
                 {lines.map((line) => (
                   <tr key={line.id}>
                     <td className="px-2 py-1.5 text-center text-gray-400">{line.id}</td>
-                    <td className="px-2 py-1.5"><input type="date" value={line.date} onChange={(event) => updateLine(line.id, "date", event.target.value)} className={compactField} /></td>
+                    <td className="px-2 py-1.5"><AccountingDateInput value={line.date} onChange={(date) => updateLine(line.id, "date", date)} placeholder="DD/MM/YYYY" displayFormat="DD/MM/YYYY" ariaLabel={`วันที่รายการ ${line.id}`} className={compactField} /></td>
                     <td className="px-2 py-1.5"><input value={line.detail} onChange={(event) => updateLine(line.id, "detail", event.target.value)} maxLength={240} className={compactField} /></td>
                     <td className="px-2 py-1.5"><input type="number" min="0" step="0.01" value={line.amount} onChange={(event) => updateLine(line.id, "amount", event.target.value)} className={`${compactField} text-right tabular-nums`} /></td>
                     <td className="px-2 py-1.5"><input value={line.note} onChange={(event) => updateLine(line.id, "note", event.target.value)} maxLength={160} className={compactField} /></td>
@@ -120,8 +121,8 @@ export default function ReceiptCertificateBuilder({ initialCompanyName, initialD
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <label className={label}>ชื่อผู้เบิกจ่าย<input value={claimantName} onChange={(event) => setClaimantName(event.target.value)} maxLength={120} className={field} /></label>
             <label className={label}>ตำแหน่ง<input value={claimantPosition} onChange={(event) => setClaimantPosition(event.target.value)} maxLength={120} className={field} /></label>
-            <label className={label}>ตั้งแต่วันที่<input type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} className={field} /></label>
-            <label className={label}>ถึงวันที่<input type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} className={field} /></label>
+            <label className={label}>ตั้งแต่วันที่<AccountingDateInput value={periodStart} onChange={setPeriodStart} placeholder="DD/MM/YYYY" displayFormat="DD/MM/YYYY" ariaLabel="ตั้งแต่วันที่" className={field} /></label>
+            <label className={label}>ถึงวันที่<AccountingDateInput value={periodEnd} onChange={setPeriodEnd} placeholder="DD/MM/YYYY" displayFormat="DD/MM/YYYY" ariaLabel="ถึงวันที่" className={field} /></label>
             <label className={`${label} sm:col-span-2`}>ชื่อผู้อนุมัติ<input value={approverName} onChange={(event) => setApproverName(event.target.value)} maxLength={120} className={field} /></label>
           </div>
           </div>
