@@ -44,6 +44,7 @@ import {
   PackageSearch,
   Boxes,
   Hourglass,
+  ClipboardCheck,
 } from "lucide-react";
 import type { PermissionMap, PermissionSection } from "@/lib/permissions";
 
@@ -173,9 +174,20 @@ const accountingReportItems: NavMenuItem[] = [
   { href: "/accounting/partners", label: "คู่ค้า (ลูกหนี้/เจ้าหนี้)", icon: Handshake, color: "bg-amber-100 text-amber-600", section: "ACCOUNTING" },
 ];
 
+const assistantReportItems: NavMenuItem[] = [
+  {
+    href: "/accounting/assistant/receipt-certificate",
+    label: "ใบรับรองแทนใบเสร็จรับเงิน",
+    icon: ClipboardCheck,
+    color: "bg-violet-100 text-violet-600",
+    section: "ACCOUNTING",
+  },
+];
+
 const reportMenuGroups: NavMenuGroup[] = [
   { label: "งบการเงิน", items: financialStatementLinks },
   { label: "บัญชี", items: accountingReportItems },
+  { label: "Assistant", items: assistantReportItems },
 ];
 
 // กลุ่ม "อื่นๆ" — ใช้ไม่บ่อยเท่า/งานตั้งค่า
