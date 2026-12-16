@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Printer } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Printer, Save } from "lucide-react";
 import ReceiptCertificateArtwork from "./ReceiptCertificateArtwork";
 import {
   createReceiptCertificateLines,
@@ -9,22 +10,48 @@ import {
   type ReceiptCertificateLine,
 } from "@/lib/accounting/receiptCertificate";
 
-const field = "mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500";
+const field = "mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 shadow-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
 const compactField = "w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500";
 const label = "text-sm font-medium text-gray-700";
 
-export default function ReceiptCertificateBuilder({ initialCompanyName }: { initialCompanyName: string }) {
-  const [companyName, setCompanyName] = useState(initialCompanyName);
-  const [lines, setLines] = useState<ReceiptCertificateLine[]>(createReceiptCertificateLines);
-  const [claimantName, setClaimantName] = useState("");
-  const [claimantPosition, setClaimantPosition] = useState("");
-  const [periodStart, setPeriodStart] = useState("");
-  const [periodEnd, setPeriodEnd] = useState("");
-  const [approverName, setApproverName] = useState("");
+export type ReceiptCertificateInitialData = {
+  id: string; docNo: string; companyName: string; claimantName: string; claimantPosition: string;
+  periodStart: string; periodEnd: string; approverName: string; lines: ReceiptCertificateLine[];
+};
+
+export default function ReceiptCertificateBuilder({ initialCompanyName, initialData }: { initialCompanyName: string; initialData?: ReceiptCertificateInitialData }) {
+  const router = useRouter();
+  const [companyName, setCompanyName] = useState(initialData?.companyName ?? initialCompanyName);
+  const [lines, setLines] = useState<ReceiptCertificateLine[]>(() => {
+    const values = initialData?.lines ?? [];
+    return createReceiptCertificateLines().map((blank, index) => values[index] ?? blank);
+  });
+  const [claimantName, setClaimantName] = useState(initialData?.claimantName ?? "");
+  const [claimantPosition, setClaimantPosition] = useState(initialData?.claimantPosition ?? "");
+  const [periodStart, setPeriodStart] = useState(initialData?.periodStart ?? "");
+  const [periodEnd, setPeriodEnd] = useState(initialData?.periodEnd ?? "");
+  const [approverName, setApproverName] = useState(initialData?.approverName ?? "");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
   const totalSatang = useMemo(() => receiptCertificateTotalSatang(lines), [lines]);
 
   function updateLine(id: number, fieldName: keyof Omit<ReceiptCertificateLine, "id">, value: string) {
     setLines((current) => current.map((line) => line.id === id ? { ...line, [fieldName]: value } : line));
+  }
+
+  async function saveCertificate() {
+    setSaving(true); setMessage("");
+    try {
+      const response = await fetch(`/api/accounting/receipt-certificates${initialData ? `/${initialData.id}` : ""}`, {
+        method: initialData ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ companyName, lines, claimantName, claimantPosition, periodStart, periodEnd, approverName }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "บันทึกไม่สำเร็จ");
+      if (!initialData) router.replace(`/accounting/assistant/receipt-certificate/${result.certificate.id}`);
+      else { setMessage("บันทึกการแก้ไขแล้ว"); router.refresh(); }
+    } catch (error) { setMessage(error instanceof Error ? error.message : "บันทึกไม่สำเร็จ"); }
+    finally { setSaving(false); }
   }
 
   return (
@@ -41,23 +68,31 @@ export default function ReceiptCertificateBuilder({ initialCompanyName }: { init
       `}</style>
 
       <div className="grid items-start gap-6 2xl:grid-cols-[minmax(560px,0.9fr)_minmax(640px,1.1fr)]">
-        <section className="print:hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <section className="print:hidden overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+          <div className="border-b border-gray-100 bg-gradient-to-r from-brand-50 to-white px-6 py-5">
+            <button type="button" onClick={() => router.push('/accounting/assistant/receipt-certificate')} className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-brand-700"><ArrowLeft size={14}/> กลับหน้ารายการ</button>
+            <h2 className="text-lg font-bold tracking-tight text-gray-900">{initialData ? `แก้ไข ${initialData.docNo}` : "สร้างใบรับรองใหม่"}</h2>
+            <p className="mt-1 text-sm text-gray-500">บันทึกค่าใช้จ่ายกรณีไม่มีใบเสร็จ และพิมพ์เอกสาร A4 ได้ทันที</p>
+          </div>
+          <div className="p-6">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4">
             <div>
               <h2 className="font-semibold text-gray-900">ข้อมูลใบรับรอง</h2>
               <p className="mt-1 text-xs text-gray-500">กรอกข้อมูลแล้วแบบฟอร์ม A4 ด้านขวาจะเปลี่ยนทันที</p>
             </div>
-            <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
-              <Printer size={16} /> พิมพ์ / บันทึก PDF
-            </button>
+            <div className="flex gap-2">
+              <button type="button" onClick={saveCertificate} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 disabled:opacity-50"><Save size={16}/>{saving ? "กำลังบันทึก..." : "บันทึกใบรับรอง"}</button>
+              <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"><Printer size={16} /> พิมพ์ / PDF</button>
+            </div>
           </div>
+          {message && <div className={`mb-4 rounded-xl px-4 py-3 text-sm ${message.includes("แล้ว") ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>{message}</div>}
 
           <label className={label}>
             บจ. / หจก. (ผู้ซื้อ/ผู้รับบริการ)
             <input value={companyName} onChange={(event) => setCompanyName(event.target.value)} maxLength={160} className={field} placeholder="กรอกชื่อบริษัท / ห้างหุ้นส่วนจำกัด" />
           </label>
 
-          <div className="mt-5 overflow-x-auto rounded-lg border border-gray-200">
+          <div className="mt-5 overflow-x-auto rounded-xl border border-gray-200">
             <table className="min-w-[850px] w-full border-collapse text-sm">
               <thead className="bg-gray-100 text-gray-700">
                 <tr>
@@ -89,6 +124,7 @@ export default function ReceiptCertificateBuilder({ initialCompanyName }: { init
             <label className={label}>ถึงวันที่<input type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} className={field} /></label>
             <label className={`${label} sm:col-span-2`}>ชื่อผู้อนุมัติ<input value={approverName} onChange={(event) => setApproverName(event.target.value)} maxLength={120} className={field} /></label>
           </div>
+          </div>
         </section>
 
         <section>
@@ -99,6 +135,7 @@ export default function ReceiptCertificateBuilder({ initialCompanyName }: { init
           <div className="overflow-auto rounded-xl bg-gray-100 p-3 print:overflow-visible print:rounded-none print:bg-white print:p-0">
             <div id="receipt-certificate-print" className="mx-auto w-[210mm] shadow-sm print:shadow-none">
               <ReceiptCertificateArtwork
+                docNo={initialData?.docNo}
                 companyName={companyName}
                 lines={lines}
                 totalSatang={totalSatang}

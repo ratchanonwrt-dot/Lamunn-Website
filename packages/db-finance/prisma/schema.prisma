@@ -1090,6 +1090,39 @@ model AccJournalLine {
   @@map("acc_journal_lines")
 }
 
+// ใบรับรองแทนใบเสร็จรับเงิน — เก็บหลายใบและเปิดตรวจย้อนหลังได้
+model AccReceiptCertificate {
+  id               String   @id @default(cuid())
+  docNo            String   @unique
+  companyName      String
+  claimantName     String
+  claimantPosition String?
+  periodStart      DateTime? @db.Date
+  periodEnd        DateTime? @db.Date
+  approverName     String?
+  createdBy        String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  lines            AccReceiptCertificateLine[]
+
+  @@index([createdAt])
+  @@map("acc_receipt_certificates")
+}
+
+model AccReceiptCertificateLine {
+  id            String                @id @default(cuid())
+  certificateId String
+  certificate   AccReceiptCertificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  sortOrder     Int
+  expenseDate   DateTime?             @db.Date
+  detail        String
+  amountSatang  Int
+  note          String?
+
+  @@index([certificateId, sortOrder])
+  @@map("acc_receipt_certificate_lines")
+}
+
 enum AccFixedAssetCategory {
   LAND
   BUILDING
