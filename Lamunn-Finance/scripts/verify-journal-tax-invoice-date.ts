@@ -28,6 +28,8 @@ function main() {
   assert.match(formSource, /วันที่ตามใบกำกับภาษี/);
   assert.match(formSource, /taxInvoiceDate:[^\n]+taxInvoiceDate/);
   assert.match(reportSource, /date: lineInvoiceDate/);
+  assert.doesNotMatch(reportSource, /\|\| linked\.has\(e\.id\)/);
+  assert.match(reportSource, /invoicesByNo\.get\(normalizedDocumentNo\(line\.docNo!\)\)/);
 
   console.log("PASS: วันที่ใบกำกับภาษีแยกจากวันที่ตั้งหนี้ ตรวจวันจริง และรองรับข้อมูลเดิม");
 }

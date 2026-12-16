@@ -177,7 +177,6 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
       select: { entryId: true, invoiceNo: true, invoiceDate: true, vendorTaxId: true, vendorName: true, baseAmount: true, vatAmount: true },
     }),
   ]);
-  const linked = new Set(linkedInvoices.map((i) => i.entryId));
   const invoicesByNo = new Map<string, typeof linkedInvoices>();
   for (const invoice of linkedInvoices) {
     const key = normalizedDocumentNo(invoice.invoiceNo);
@@ -187,7 +186,9 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
 
   for (const e of entries) {
     // AI Autokey เชื่อมอัตโนมัติ ส่วนใบสำคัญที่คนคีย์เองเชื่อมเฉพาะเมื่อยืนยันในแท็บข้อมูลภาษี
-    if (!["AI_AUTOKEY", "MANUAL_TAX"].includes(e.sourceType ?? "") || linked.has(e.id)) continue;
+    // ห้ามข้ามทั้งใบสำคัญเพียงเพราะมีใบกำกับหนึ่งใบผูกทะเบียนแล้ว
+    // ใบสำคัญเดียวอาจมีภาษีซื้อหลายใบ จึงต้องตรวจซ้ำแยกทีละเลขที่ใบกำกับด้านล่าง
+    if (!["AI_AUTOKEY", "MANUAL_TAX"].includes(e.sourceType ?? "")) continue;
     const taxMetadata = parseJournalTaxMetadata(e.taxMetadata);
     const claimPeriod = taxMetadata.claimPeriod;
     const invoiceDate = journalTaxInvoiceDate(taxMetadata.invoiceDate, e.date);
