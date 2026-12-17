@@ -1356,10 +1356,10 @@ export default function JournalEntryForm({
                 </label>
               </div>
               {whtFormType ? (
-                <div className="mt-4 grid gap-3 rounded-lg bg-white p-3 text-sm sm:grid-cols-3">
+                <div className={`mt-4 grid gap-3 rounded-lg bg-white p-3 text-sm ${isSalesWorkflow ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                   <div>ฐานภาษี <strong className="block text-gray-900">{fmt(whtBaseAmount)} บาท</strong></div>
                   <div>{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่าย" : "ภาษีหัก ณ ที่จ่าย"} <strong className="block text-violet-700">{fmt(expectedWhtAmount)} บาท</strong></div>
-                  <div>{isSalesWorkflow ? "รับสุทธิ" : "จ่ายสุทธิ"} <strong className="block text-emerald-700">{fmt(Math.max(0, (selectedPurchase?.amountSatang ?? currentSettlementTarget?.amountSatang ?? totals.debit) - expectedWhtAmount))} บาท</strong></div>
+                  {isSalesWorkflow && <div>รับสุทธิ <strong className="block text-emerald-700">{fmt(Math.max(0, (selectedPurchase?.amountSatang ?? currentSettlementTarget?.amountSatang ?? totals.debit) - expectedWhtAmount))} บาท</strong></div>}
                 </div>
               ) : <p className="mt-3 text-sm text-gray-600">รายการนี้จะ{isSalesWorkflow ? "รับ" : "จ่าย"}เต็มจำนวนโดยไม่มีภาษี{isSalesWorkflow ? "ถูก" : ""}หัก ณ ที่จ่าย</p>}
               {!isSalesWorkflow && extraWhtItems.map((item, index) => {
