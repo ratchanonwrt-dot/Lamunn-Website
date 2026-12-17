@@ -99,6 +99,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "ยอดเดบิตและเครดิตต้องเท่ากับยอดรวมในใบรับรอง" }, { status: 400 });
       }
       const creditAccountIds = normalizedLines.filter((line) => toSatang(line.credit) > 0).map((line) => line.accountId);
+      const debitAccountIds = normalizedLines.filter((line) => toSatang(line.debit) > 0).map((line) => line.accountId);
       const kasikornAccount = await prisma.accAccount.findFirst({
         where: {
           id: { in: creditAccountIds },
@@ -107,6 +108,11 @@ export async function POST(req: NextRequest) {
         select: { id: true },
       });
       if (!kasikornAccount) return NextResponse.json({ error: "กรุณาเลือกบัญชีกสิกรในฝั่งเครดิต" }, { status: 400 });
+      const advanceAccount = await prisma.accAccount.findFirst({
+        where: { id: { in: debitAccountIds }, type: "ASSET" },
+        select: { id: true },
+      });
+      if (!advanceAccount) return NextResponse.json({ error: "กรุณาเลือกบัญชีเงินทดรองหรือลูกหนี้พนักงานในฝั่งเดบิต" }, { status: 400 });
     }
     const normalizedPaymentLines = Array.isArray(paymentLines) ? (paymentLines as LineInput[]).map((l) => ({
       accountId: l.accountId, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0,

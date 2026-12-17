@@ -28,12 +28,17 @@ async function main() {
     id: "[test]-receipt-2090",
     docNo: "RC-3301-0001",
     periodEnd: new Date("2090-01-31T00:00:00.000Z"),
-    lines: [{ detail: "[test] ค่าใช้จ่าย", amountSatang: 4800000, note: null }],
+    lines: [
+      { detail: "[test] ค่าใช้จ่าย 1", amountSatang: 3000000, note: null },
+      { detail: "[test] ค่าใช้จ่าย 2", amountSatang: 1800000, note: null },
+    ],
   }, postingAccounts);
   check("เลือกบัญชีกสิกรจากผังบัญชี", findKasikornAccount(postingAccounts)?.id, "bank");
   check("วันที่ลงบัญชีใช้ช่องถึงวันที่", posting?.date, "2090-01-31");
   check("เตรียมสมุดรายวันจ่าย", posting?.journalType, "PAYMENT");
-  check("เดบิตให้ผู้ใช้เลือกบัญชี", posting?.lines[0].accountId, "");
+  check("เบิกเงินล่วงหน้าเป็นเดบิตยอดรวมบรรทัดเดียว", posting?.lines.length, 2);
+  check("เดบิตให้ผู้ใช้เลือกบัญชีเงินทดรอง", posting?.lines[0].accountId, "");
+  check("ยอดเดบิตตรงใบรับรอง", posting?.lines[0].debit, "48000.00");
   check("เครดิตเข้าบัญชีกสิกร", posting?.lines.at(-1)?.accountId, "bank");
   check("ยอดเครดิตตรงใบรับรอง", posting?.lines.at(-1)?.credit, "48000.00");
 
