@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type DragEvent } from "react";
 import { useRouter } from "next/navigation";
-import { BadgeDollarSign, BookOpen, CheckCircle2, Clock3, Plus, Printer, ReceiptText, Trash2 } from "lucide-react";
+import { BadgeDollarSign, BookOpen, CheckCircle2, Clock3, GripVertical, Plus, Printer, ReceiptText, Trash2 } from "lucide-react";
 import AccountCombobox from "@/components/accounting/AccountCombobox";
 import AccountingDateInput from "@/components/accounting/AccountingDateInput";
 import PartnerCombobox from "@/components/accounting/PartnerCombobox";
@@ -155,6 +155,8 @@ export default function JournalEntryForm({
   const [journalType, setJournalType] = useState(initial?.journalType ?? "GENERAL");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [lines, setLines] = useState<Line[]>(initial?.lines && initial.lines.length >= 2 ? initial.lines : [emptyLine(), emptyLine()]);
+  const [draggedLineIndex, setDraggedLineIndex] = useState<number | null>(null);
+  const [dragOverLineIndex, setDragOverLineIndex] = useState<number | null>(null);
   const [paymentDraftLines, setPaymentDraftLines] = useState<Line[]>(initial?.linkedPayment?.lines && initial.linkedPayment.lines.length >= 2 ? initial.linkedPayment.lines : [emptyLine(), emptyLine()]);
   const [paymentDate, setPaymentDate] = useState(initial?.linkedPayment?.date ?? "");
   const [paymentDateTouched, setPaymentDateTouched] = useState(Boolean(initial?.linkedPayment?.date));
@@ -436,6 +438,41 @@ export default function JournalEntryForm({
 
   function update(i: number, patch: Partial<Line>) {
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+  }
+
+  function startLineDrag(event: DragEvent<HTMLButtonElement>, index: number) {
+    if (readOnly) {
+      event.preventDefault();
+      return;
+    }
+    setDraggedLineIndex(index);
+    setDragOverLineIndex(index);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(index));
+  }
+
+  function dropLine(event: DragEvent<HTMLTableRowElement>, targetIndex: number) {
+    event.preventDefault();
+    const sourceIndex = draggedLineIndex ?? Number(event.dataTransfer.getData("text/plain"));
+    if (!Number.isInteger(sourceIndex) || sourceIndex < 0 || sourceIndex === targetIndex) {
+      setDraggedLineIndex(null);
+      setDragOverLineIndex(null);
+      return;
+    }
+    setLines((current) => {
+      if (sourceIndex >= current.length || targetIndex >= current.length) return current;
+      const reordered = [...current];
+      const [moved] = reordered.splice(sourceIndex, 1);
+      reordered.splice(targetIndex, 0, moved);
+      return reordered;
+    });
+    setDraggedLineIndex(null);
+    setDragOverLineIndex(null);
+  }
+
+  function endLineDrag() {
+    setDraggedLineIndex(null);
+    setDragOverLineIndex(null);
   }
 
   function addPurchaseTaxLine() {
@@ -811,7 +848,7 @@ export default function JournalEntryForm({
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-semibold text-gray-900">{isSalesWorkflow ? "รายการขายและตั้งลูกหนี้" : "รายการลงบัญชี"}</h2>
-            <p className="text-xs text-gray-500">บันทึกบัญชีเดบิตและเครดิต ส่วนข้อมูลใบกำกับให้กรอกที่แท็บข้อมูลภาษี</p>
+            <p className="text-xs text-gray-500">บันทึกบัญชีเดบิตและเครดิต ส่วนข้อมูลใบกำกับให้กรอกที่แท็บข้อมูลภาษี · จับไอคอนด้านซ้ายเพื่อลากสลับลำดับบรรทัด</p>
           </div>
           {entryId ? (
             <a href={`/print/journal/${entryId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
@@ -824,9 +861,10 @@ export default function JournalEntryForm({
           )}
         </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[74rem] text-sm">
+        <table className="w-full min-w-[76rem] text-sm">
           <thead>
             <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-400">
+              <th className="w-10 py-2 pr-1"><span className="sr-only">จัดลำดับ</span></th>
               <th className="py-2 pr-2 text-left font-medium">บัญชี</th>
               <th className="w-28 py-2 px-2 text-right font-medium">เดบิต</th>
               <th className="w-28 py-2 px-2 text-right font-medium">เครดิต</th>
@@ -838,7 +876,31 @@ export default function JournalEntryForm({
           </thead>
           <tbody>
             {lines.map((l, i) => (
-              <tr key={i} className="border-b border-gray-50">
+              <tr
+                key={i}
+                onDragOver={(event) => {
+                  if (readOnly || draggedLineIndex === null) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                  setDragOverLineIndex(i);
+                }}
+                onDrop={(event) => dropLine(event, i)}
+                className={`border-b transition-colors ${dragOverLineIndex === i && draggedLineIndex !== i ? "border-brand-300 bg-brand-50" : "border-gray-50"} ${draggedLineIndex === i ? "opacity-50" : ""}`}
+              >
+                <td className="py-1.5 pr-1 text-center">
+                  <button
+                    type="button"
+                    draggable={!readOnly}
+                    disabled={readOnly}
+                    onDragStart={(event) => startLineDrag(event, i)}
+                    onDragEnd={endLineDrag}
+                    className="inline-flex cursor-grab touch-none items-center justify-center rounded p-1.5 text-gray-300 hover:bg-gray-100 hover:text-gray-600 active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
+                    aria-label={`ลากเพื่อจัดลำดับบรรทัด ${i + 1}`}
+                    title="ลากขึ้นหรือลงเพื่อจัดลำดับ"
+                  >
+                    <GripVertical size={17} />
+                  </button>
+                </td>
                 <td className="py-1.5 pr-2">
                   <AccountCombobox
                     accounts={sourceReceiptCertificateId
@@ -908,6 +970,7 @@ export default function JournalEntryForm({
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-gray-800 font-semibold tabular-nums">
+              <td />
               <td className="py-2 pr-2 text-right">รวม</td>
               <td className="py-2 px-2 text-right">{fmt(totals.debit)}</td>
               <td className="py-2 px-2 text-right">{fmt(totals.credit)}</td>
