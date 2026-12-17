@@ -57,7 +57,7 @@ export default async function NewJournalEntryPage({ searchParams }: { searchPara
       <h1 className="mb-1 text-xl font-bold text-gray-900">คีย์ใบสำคัญใหม่</h1>
       <p className="mb-4 text-sm text-gray-500">
         {receiptCertificate
-          ? `เบิกเงินล่วงหน้าจากใบรับรอง ${receiptCertificate.docNo} — เลือกบัญชีเงินทดรอง/ลูกหนี้พนักงานฝั่งเดบิต แล้วตรวจบัญชีกสิกรฝั่งเครดิตก่อนบันทึก`
+          ? `ลงบัญชีจากใบรับรอง ${receiptCertificate.docNo} — เลือกบัญชีค่าใช้จ่ายหรือเงินทดรองที่เหมาะสมฝั่งเดบิต แล้วตรวจบัญชีกสิกรฝั่งเครดิตก่อนบันทึก`
           : "ใช้สำหรับยอดยกมา รายการปรับปรุง หรือรายการที่ไม่ได้มาจากยอดขายรายวัน — เดบิตต้องเท่ากับเครดิตจึงจะบันทึกได้"}
       </p>
       {receiptCertificate && !receiptPosting && (

@@ -108,11 +108,11 @@ export async function POST(req: NextRequest) {
         select: { id: true },
       });
       if (!kasikornAccount) return NextResponse.json({ error: "กรุณาเลือกบัญชีกสิกรในฝั่งเครดิต" }, { status: 400 });
-      const advanceAccount = await prisma.accAccount.findFirst({
-        where: { id: { in: debitAccountIds }, type: "ASSET" },
+      const allowedDebitAccount = await prisma.accAccount.findFirst({
+        where: { id: { in: debitAccountIds }, type: { in: ["ASSET", "EXPENSE"] } },
         select: { id: true },
       });
-      if (!advanceAccount) return NextResponse.json({ error: "กรุณาเลือกบัญชีเงินทดรองหรือลูกหนี้พนักงานในฝั่งเดบิต" }, { status: 400 });
+      if (!allowedDebitAccount) return NextResponse.json({ error: "กรุณาเลือกบัญชีค่าใช้จ่าย เงินทดรอง หรือลูกหนี้พนักงานในฝั่งเดบิต" }, { status: 400 });
     }
     const normalizedPaymentLines = Array.isArray(paymentLines) ? (paymentLines as LineInput[]).map((l) => ({
       accountId: l.accountId, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0,
