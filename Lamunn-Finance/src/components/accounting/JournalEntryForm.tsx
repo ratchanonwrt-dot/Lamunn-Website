@@ -130,6 +130,7 @@ export default function JournalEntryForm({
   onSaved,
   readOnly = false,
   allowPostedPayment = false,
+  sourceReceiptCertificateId,
 }: {
   accounts: AccountOption[];
   branches: BranchOption[];
@@ -146,6 +147,7 @@ export default function JournalEntryForm({
   onSaved?: (entry: { id: string; entryNo: string }) => void;
   readOnly?: boolean;
   allowPostedPayment?: boolean;
+  sourceReceiptCertificateId?: string;
 }) {
   const router = useRouter();
   const { refreshing, refresh } = useServerRefresh();
@@ -202,6 +204,7 @@ export default function JournalEntryForm({
   const busy = submitting || navigating || refreshing || issuingWhtCertificate;
   const [error, setError] = useState<string | null>(null);
   const isSalesWorkflow = journalType === "SALES" || journalType === "RECEIPT";
+  const primaryDocumentLabel = journalType === "PAYMENT" ? "PY" : journalType === "RECEIPT" ? "RV" : isSalesWorkflow ? "SV" : "PV";
   const postedPaymentMode = readOnly && allowPostedPayment;
 
   const totals = useMemo(() => {
@@ -218,6 +221,14 @@ export default function JournalEntryForm({
   const filledLines = lines.filter((l) => l.accountId && (satang(l.debit) !== 0 || satang(l.credit) !== 0));
   const isAutokey = Boolean(autokeyDocumentId || autokeyDraftId);
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
+  const receiptAdvanceAccounts = useMemo(
+    () => accounts.filter((account) => account.type === "ASSET" && account.code !== "11122.01" && !/กสิกร|kasikorn/i.test(account.nameTh)),
+    [accounts],
+  );
+  const receiptKasikornAccounts = useMemo(
+    () => accounts.filter((account) => account.code === "11122.01" || /กสิกร|kasikorn/i.test(account.nameTh)),
+    [accounts],
+  );
   const taxLines = useMemo(
     () => lines.map((line, index) => ({ line, index, account: accountById.get(line.accountId) })).filter((item) => Boolean(item.account?.vatRole || ["27123", "27124", "2130"].includes(item.account?.code ?? ""))),
     [accountById, lines],
@@ -566,6 +577,7 @@ export default function JournalEntryForm({
         paymentDate,
         paymentLines: saveStandalonePayment ? [] : filledPaymentDraftLines,
         autokeyDocumentId, autokeyDraftId, autokeyTaxReview,
+        receiptCertificateId: sourceReceiptCertificateId || null,
         // บันทึกร่างต้องส่งบรรทัดแท็บ 4 แม้ยังกรอกไม่ครบหรือแท็บ 3 ยังไม่พร้อม
         // เซิร์ฟเวอร์จะเก็บเป็น pending และย้ายไป PY/RV เมื่อเอกสารชำระสมบูรณ์
         whtTaxReview: currentWhtItems.length ? (isSalesWorkflow ? primaryWhtItem : currentWhtItems) : null,
@@ -744,6 +756,7 @@ export default function JournalEntryForm({
             {journalType === "PURCHASE" ? "วันที่ตั้งหนี้ (PV)" : journalType === "SALES" ? "วันที่ตั้งลูกหนี้ (SV)" : "วันที่"}
             <AccountingDateInput
               value={date}
+              disabled={Boolean(sourceReceiptCertificateId)}
               onChange={(nextDate) => {
                 setDate(nextDate);
                 if (!paymentDateTouched) {
@@ -753,6 +766,7 @@ export default function JournalEntryForm({
               }}
               className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900"
             />
+            {sourceReceiptCertificateId && <span className="mt-1 block text-[11px] text-gray-400">ใช้วันที่ “ถึงวันที่” จากใบรับรอง</span>}
           </label>
           {!isSalesWorkflow && <label className="text-xs text-gray-500">
             ซัพพลายเออร์
@@ -801,11 +815,11 @@ export default function JournalEntryForm({
           </div>
           {entryId ? (
             <a href={`/print/journal/${entryId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-              <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "SV" : "PV"}
+              <Printer size={15} /> พิมพ์ {primaryDocumentLabel}
             </a>
           ) : (
             <button type="button" disabled className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-400 opacity-60">
-              <Printer size={15} /> พิมพ์ {isSalesWorkflow ? "SV" : "PV"} หลังบันทึก
+              <Printer size={15} /> พิมพ์ {primaryDocumentLabel} หลังบันทึก
             </button>
           )}
         </div>
@@ -826,7 +840,13 @@ export default function JournalEntryForm({
             {lines.map((l, i) => (
               <tr key={i} className="border-b border-gray-50">
                 <td className="py-1.5 pr-2">
-                  <AccountCombobox accounts={accounts} value={l.accountId} onChange={(accountId) => update(i, { accountId })} />
+                  <AccountCombobox
+                    accounts={sourceReceiptCertificateId
+                      ? satang(l.credit) > 0 ? receiptKasikornAccounts : receiptAdvanceAccounts
+                      : accounts}
+                    value={l.accountId}
+                    onChange={(accountId) => update(i, { accountId })}
+                  />
                 </td>
                 <td className="py-1.5 px-2">
                   <input

@@ -11,6 +11,7 @@ import { buildPurchaseSettlementLines } from "@/lib/accounting/purchaseSettlemen
 import { primaryJournalTypeForPair } from "@/lib/accounting/journalPairing";
 import { buildSalesReceiptLines } from "@/lib/accounting/salesReceipt";
 import { JournalTaxInvoiceDateError, journalTaxInvoiceDatesByDocNo, parseJournalTaxInvoiceDate } from "@/lib/accounting/journalTaxInvoiceDate";
+import { toSatang } from "@/lib/accounting/money";
 
 interface LineInput {
   accountId: string;
@@ -27,11 +28,26 @@ export async function POST(req: NextRequest) {
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { date, journalType, description, lines, paymentLines, paymentDate, postNow, includeTaxReport, taxInvoiceDate, taxClaimPeriod, settlesEntryId, createPaymentFromCurrent, paymentAccountId, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview } = await req.json();
+  const { date, journalType, description, lines, paymentLines, paymentDate, postNow, includeTaxReport, taxInvoiceDate, taxClaimPeriod, settlesEntryId, createPaymentFromCurrent, paymentAccountId, whtTaxReview, autokeyDocumentId, autokeyDraftId, autokeyTaxReview, receiptCertificateId } = await req.json();
   if (!date || !description) return NextResponse.json({ error: "กรอกวันที่และคำอธิบายรายการ" }, { status: 400 });
   if (!Array.isArray(lines)) return NextResponse.json({ error: "ไม่มีบรรทัดรายการ" }, { status: 400 });
 
   try {
+    const receiptCertificate = receiptCertificateId
+      ? await (prisma as any).accReceiptCertificate.findUnique({
+        where: { id: String(receiptCertificateId) },
+        include: { lines: { select: { amountSatang: true } } },
+      }) as { id: string; periodEnd: Date | null; lines: Array<{ amountSatang: number }> } | null
+      : null;
+    if (receiptCertificateId && !receiptCertificate) return NextResponse.json({ error: "ไม่พบใบรับรองแทนใบเสร็จรับเงิน" }, { status: 404 });
+    if (receiptCertificate) {
+      if (journalType !== "PAYMENT") return NextResponse.json({ error: "ใบรับรองแทนใบเสร็จต้องบันทึกในสมุดรายวันจ่าย" }, { status: 400 });
+      if (!receiptCertificate.periodEnd || receiptCertificate.periodEnd.toISOString().slice(0, 10) !== String(date)) {
+        return NextResponse.json({ error: "วันที่ลงบัญชีต้องตรงกับช่อง ถึงวันที่ ของใบรับรอง" }, { status: 400 });
+      }
+      const existing = await prisma.accJournalEntry.findFirst({ where: { sourceType: "RECEIPT_CERTIFICATE", sourceKey: receiptCertificate.id } });
+      if (existing) return NextResponse.json({ error: `ใบรับรองนี้สั่งลงบัญชีแล้ว (${existing.entryNo})` }, { status: 409 });
+    }
     const autokeyDocument = autokeyDocumentId
       ? await prisma.accAutokeyDocument.findUnique({ where: { id: String(autokeyDocumentId) } })
       : null;
@@ -75,6 +91,29 @@ export async function POST(req: NextRequest) {
       memo: l.memo || null,
       docNo: l.docNo || null,
     }));
+    if (receiptCertificate) {
+      const expectedSatang = receiptCertificate.lines.reduce((sum, line) => sum + line.amountSatang, 0);
+      const debitSatang = normalizedLines.reduce((sum, line) => sum + toSatang(line.debit), 0);
+      const creditSatang = normalizedLines.reduce((sum, line) => sum + toSatang(line.credit), 0);
+      if (debitSatang !== expectedSatang || creditSatang !== expectedSatang) {
+        return NextResponse.json({ error: "ยอดเดบิตและเครดิตต้องเท่ากับยอดรวมในใบรับรอง" }, { status: 400 });
+      }
+      const creditAccountIds = normalizedLines.filter((line) => toSatang(line.credit) > 0).map((line) => line.accountId);
+      const debitAccountIds = normalizedLines.filter((line) => toSatang(line.debit) > 0).map((line) => line.accountId);
+      const kasikornAccount = await prisma.accAccount.findFirst({
+        where: {
+          id: { in: creditAccountIds },
+          OR: [{ code: "11122.01" }, { nameTh: { contains: "กสิกร", mode: "insensitive" } }],
+        },
+        select: { id: true },
+      });
+      if (!kasikornAccount) return NextResponse.json({ error: "กรุณาเลือกบัญชีกสิกรในฝั่งเครดิต" }, { status: 400 });
+      const advanceAccount = await prisma.accAccount.findFirst({
+        where: { id: { in: debitAccountIds }, type: "ASSET" },
+        select: { id: true },
+      });
+      if (!advanceAccount) return NextResponse.json({ error: "กรุณาเลือกบัญชีเงินทดรองหรือลูกหนี้พนักงานในฝั่งเดบิต" }, { status: 400 });
+    }
     const normalizedPaymentLines = Array.isArray(paymentLines) ? (paymentLines as LineInput[]).map((l) => ({
       accountId: l.accountId, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0,
       branchId: l.branchId || null, partnerId: l.partnerId || null, memo: l.memo || null, docNo: l.docNo || null,
@@ -125,8 +164,8 @@ export async function POST(req: NextRequest) {
       description: String(description).trim(),
       // เอกสารจาก AI ต้องเริ่มเป็นร่างเสมอ ต่อให้ client ส่ง postNow ผิดมาก็ห้ามข้ามการตรวจของคน
       status: autokeySource || createLinkedPayment ? "DRAFT" : postNow ? "POSTED" : "DRAFT",
-      sourceType: settlesEntryId ? "PV_SETTLEMENT" : autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
-      sourceKey: settlesEntryId ? String(settlesEntryId) : autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
+      sourceType: receiptCertificate ? "RECEIPT_CERTIFICATE" : settlesEntryId ? "PV_SETTLEMENT" : autokeySource ? "AI_AUTOKEY" : includeTaxReport ? "MANUAL_TAX" : null,
+      sourceKey: receiptCertificate ? receiptCertificate.id : settlesEntryId ? String(settlesEntryId) : autokeyDraft ? `${autokeyDraft.document.fileHash}:page:${autokeyDraft.pageNumber}` : autokeyDocument?.fileHash ?? null,
       taxMetadata: { ...persistedWhtMetadata, ...receivedWhtMetadata, ...(claimPeriod ? { claimPeriod } : {}), ...(invoiceDate ? { invoiceDate: invoiceDate.toISOString().slice(0, 10) } : {}), ...(Object.keys(invoiceDatesByDocNo).length ? { invoiceDatesByDocNo } : {}) },
       userId: staff.staffId,
       lines: normalizedLines,

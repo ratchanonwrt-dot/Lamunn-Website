@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Printer, Save } from "lucide-react";
+import { ArrowLeft, BookOpenCheck, Printer, Save } from "lucide-react";
 import AccountingDateInput from "./AccountingDateInput";
 import ReceiptCertificateArtwork from "./ReceiptCertificateArtwork";
 import {
@@ -18,6 +18,7 @@ const label = "text-sm font-medium text-gray-700";
 export type ReceiptCertificateInitialData = {
   id: string; docNo: string; companyName: string; claimantName: string; claimantPosition: string;
   periodStart: string; periodEnd: string; approverName: string; lines: ReceiptCertificateLine[];
+  journalEntry?: { id: string; entryNo: string; status: string } | null;
 };
 
 export default function ReceiptCertificateBuilder({ initialCompanyName, initialData }: { initialCompanyName: string; initialData?: ReceiptCertificateInitialData }) {
@@ -33,6 +34,7 @@ export default function ReceiptCertificateBuilder({ initialCompanyName, initialD
   const [periodEnd, setPeriodEnd] = useState(initialData?.periodEnd ?? "");
   const [approverName, setApproverName] = useState(initialData?.approverName ?? "");
   const [saving, setSaving] = useState(false);
+  const [orderingPosting, setOrderingPosting] = useState(false);
   const [message, setMessage] = useState("");
   const totalSatang = useMemo(() => receiptCertificateTotalSatang(lines), [lines]);
 
@@ -40,7 +42,7 @@ export default function ReceiptCertificateBuilder({ initialCompanyName, initialD
     setLines((current) => current.map((line) => line.id === id ? { ...line, [fieldName]: value } : line));
   }
 
-  async function saveCertificate() {
+  async function saveCertificate(redirectAfterCreate = true): Promise<string | null> {
     setSaving(true); setMessage("");
     try {
       const response = await fetch(`/api/accounting/receipt-certificates${initialData ? `/${initialData.id}` : ""}`, {
@@ -49,10 +51,30 @@ export default function ReceiptCertificateBuilder({ initialCompanyName, initialD
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "บันทึกไม่สำเร็จ");
-      if (!initialData) router.replace(`/accounting/assistant/receipt-certificate/${result.certificate.id}`);
-      else { setMessage("บันทึกการแก้ไขแล้ว"); router.refresh(); }
-    } catch (error) { setMessage(error instanceof Error ? error.message : "บันทึกไม่สำเร็จ"); }
+      if (!initialData) {
+        if (redirectAfterCreate) router.replace(`/accounting/assistant/receipt-certificate/${result.certificate.id}`);
+      } else {
+        setMessage("บันทึกการแก้ไขแล้ว");
+        router.refresh();
+      }
+      return result.certificate.id as string;
+    } catch (error) { setMessage(error instanceof Error ? error.message : "บันทึกไม่สำเร็จ"); return null; }
     finally { setSaving(false); }
+  }
+
+  async function orderPosting() {
+    if (initialData?.journalEntry) {
+      router.push(`/accounting/journal/${initialData.journalEntry.id}/edit`);
+      return;
+    }
+    if (!periodEnd) {
+      setMessage("กรุณาระบุช่อง ถึงวันที่ ก่อนสั่งลงบัญชี");
+      return;
+    }
+    setOrderingPosting(true);
+    const certificateId = await saveCertificate(false);
+    if (certificateId) router.push(`/accounting/journal/new?receiptCertificateId=${encodeURIComponent(certificateId)}`);
+    setOrderingPosting(false);
   }
 
   return (
@@ -82,7 +104,8 @@ export default function ReceiptCertificateBuilder({ initialCompanyName, initialD
               <p className="mt-1 text-xs text-gray-500">กรอกข้อมูลแล้วแบบฟอร์ม A4 ด้านขวาจะเปลี่ยนทันที</p>
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={saveCertificate} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 disabled:opacity-50"><Save size={16}/>{saving ? "กำลังบันทึก..." : "บันทึกใบรับรอง"}</button>
+              <button type="button" onClick={() => void orderPosting()} disabled={saving || orderingPosting} className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700 shadow-sm hover:bg-brand-100 disabled:opacity-50"><BookOpenCheck size={16}/>{initialData?.journalEntry ? `ดูบัญชี ${initialData.journalEntry.entryNo}` : orderingPosting ? "กำลังเตรียมบัญชี..." : "สั่งลงบัญชีเบิกเงินล่วงหน้า"}</button>
+              <button type="button" onClick={() => void saveCertificate()} disabled={saving || orderingPosting} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 disabled:opacity-50"><Save size={16}/>{saving ? "กำลังบันทึก..." : "บันทึกใบรับรอง"}</button>
               <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"><Printer size={16} /> พิมพ์ / PDF</button>
             </div>
           </div>
