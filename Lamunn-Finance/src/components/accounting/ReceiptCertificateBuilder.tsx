@@ -90,7 +90,7 @@ export default function ReceiptCertificateBuilder({ initialCompanyName, initialD
         }
       `}</style>
 
-      <div className="grid items-start gap-6 2xl:grid-cols-[minmax(560px,0.9fr)_minmax(640px,1.1fr)]">
+      <div className="grid items-start gap-6">
         <section className="print:hidden overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="border-b border-gray-100 bg-gradient-to-r from-brand-50 to-white px-6 py-5">
             <button type="button" onClick={() => router.push('/accounting/assistant/receipt-certificate')} className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-brand-700"><ArrowLeft size={14}/> กลับหน้ารายการ</button>
@@ -101,10 +101,10 @@ export default function ReceiptCertificateBuilder({ initialCompanyName, initialD
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4">
             <div>
               <h2 className="font-semibold text-gray-900">ข้อมูลใบรับรอง</h2>
-              <p className="mt-1 text-xs text-gray-500">กรอกข้อมูลแล้วแบบฟอร์ม A4 ด้านขวาจะเปลี่ยนทันที</p>
+              <p className="mt-1 text-xs text-gray-500">กรอกข้อมูลให้ครบแล้วกดพิมพ์ / PDF เพื่อดูแบบฟอร์ม A4</p>
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={() => void orderPosting()} disabled={saving || orderingPosting} className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700 shadow-sm hover:bg-brand-100 disabled:opacity-50"><BookOpenCheck size={16}/>{initialData?.journalEntry ? `ดูบัญชี ${initialData.journalEntry.entryNo}` : orderingPosting ? "กำลังเตรียมบัญชี..." : "สั่งลงบัญชีเบิกเงินล่วงหน้า"}</button>
+              <button type="button" onClick={() => void orderPosting()} disabled={saving || orderingPosting} className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700 shadow-sm hover:bg-brand-100 disabled:opacity-50"><BookOpenCheck size={16}/>{initialData?.journalEntry ? `ดูบัญชี ${initialData.journalEntry.entryNo}` : orderingPosting ? "กำลังเตรียมบัญชี..." : "สั่งลงบัญชี"}</button>
               <button type="button" onClick={() => void saveCertificate()} disabled={saving || orderingPosting} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 disabled:opacity-50"><Save size={16}/>{saving ? "กำลังบันทึก..." : "บันทึกใบรับรอง"}</button>
               <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"><Printer size={16} /> พิมพ์ / PDF</button>
             </div>
@@ -151,12 +151,8 @@ export default function ReceiptCertificateBuilder({ initialCompanyName, initialD
           </div>
         </section>
 
-        <section>
-          <div className="print:hidden mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-gray-800">ตัวอย่างใบรับรองแทนใบเสร็จรับเงิน</h2>
-            <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] text-gray-500">A4 แนวตั้ง</span>
-          </div>
-          <div className="overflow-auto rounded-xl bg-gray-100 p-3 print:overflow-visible print:rounded-none print:bg-white print:p-0">
+        <section className="hidden print:block">
+          <div className="print:overflow-visible print:rounded-none print:bg-white print:p-0">
             <div id="receipt-certificate-print" className="mx-auto w-[210mm] shadow-sm print:shadow-none">
               <ReceiptCertificateArtwork
                 docNo={initialData?.docNo}

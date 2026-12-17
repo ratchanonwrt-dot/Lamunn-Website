@@ -223,8 +223,11 @@ export default function JournalEntryForm({
   const filledLines = lines.filter((l) => l.accountId && (satang(l.debit) !== 0 || satang(l.credit) !== 0));
   const isAutokey = Boolean(autokeyDocumentId || autokeyDraftId);
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
-  const receiptAdvanceAccounts = useMemo(
-    () => accounts.filter((account) => account.type === "ASSET" && account.code !== "11122.01" && !/กสิกร|kasikorn/i.test(account.nameTh)),
+  const receiptDebitAccounts = useMemo(
+    () => accounts.filter((account) => (
+      account.type === "EXPENSE"
+      || (account.type === "ASSET" && account.code !== "11122.01" && !/กสิกร|kasikorn/i.test(account.nameTh))
+    )),
     [accounts],
   );
   const receiptKasikornAccounts = useMemo(
@@ -904,7 +907,7 @@ export default function JournalEntryForm({
                 <td className="py-1.5 pr-2">
                   <AccountCombobox
                     accounts={sourceReceiptCertificateId
-                      ? satang(l.credit) > 0 ? receiptKasikornAccounts : receiptAdvanceAccounts
+                      ? satang(l.credit) > 0 ? receiptKasikornAccounts : receiptDebitAccounts
                       : accounts}
                     value={l.accountId}
                     onChange={(accountId) => update(i, { accountId })}
