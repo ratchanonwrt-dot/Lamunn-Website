@@ -222,9 +222,12 @@ export async function journalInputVatRows(start: Date, end: Date): Promise<Journ
         taxMetadata.invoiceDatesByDocNo?.[normalizedDocumentNo(line.docNo!)],
         invoiceDate,
       );
-      const lineBase =
+      const calculatedLineBase =
         idx === vatLines.length - 1 ? base - allocated : totalVat === 0 ? 0 : Math.round((base * vat) / totalVat);
-      allocated += lineBase;
+      allocated += calculatedLineBase;
+      // รายการปรับปรุง Dr ภาษีซื้อ / Cr ภาษีซื้อไม่ถึงกำหนด ไม่มีบรรทัดค่าใช้จ่ายให้คำนวณฐาน
+      // จึงใช้ฐานที่นักบัญชีกรอกจากหน้ารายงานเฉพาะบรรทัดนั้น โดยไม่เปลี่ยนยอดเดบิต/เครดิตเดิม
+      const lineBase = taxMetadata.inputVatBaseByLineId?.[line.id] ?? calculatedLineBase;
       const p = line.partner ?? fallback;
       const sameNumber = invoicesByNo.get(normalizedDocumentNo(line.docNo!)) ?? [];
       const partnerTaxId = normalizedTaxId(p?.taxId);

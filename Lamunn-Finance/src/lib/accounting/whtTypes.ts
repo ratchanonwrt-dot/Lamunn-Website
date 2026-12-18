@@ -43,6 +43,9 @@ export interface JournalTaxMetadata {
   invoiceDate?: string | null;
   /** วันที่ของใบกำกับแต่ละใบ อ้างอิงด้วยเลขที่ใบกำกับที่ตัดช่องว่างและแปลงเป็นตัวพิมพ์ใหญ่แล้ว */
   invoiceDatesByDocNo?: Record<string, string>;
+  /** ฐานภาษีซื้อที่ผู้ใช้แก้จากหน้ารายงาน หน่วยเป็นสตางค์และอ้างอิงบรรทัดภาษีโดยตรง
+   * ใช้กับรายการปรับปรุง ภาษีซื้อ/ภาษีซื้อไม่ถึงกำหนด ซึ่งไม่มีบรรทัดค่าใช้จ่ายให้คำนวณฐานอัตโนมัติ */
+  inputVatBaseByLineId?: Record<string, number>;
 }
 
 export const WHT_INCOME_TYPES: WhtIncomeType[] = [
