@@ -17,6 +17,7 @@ import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import InputVatVendorSearch from "@/components/accounting/InputVatVendorSearch";
 import { filterInputVatReportByVendor } from "@/lib/accounting/inputVatVendorSearch";
 import { reportPeriodQuery, resolveReportPeriod, type ReportPeriodParams } from "@/lib/accounting/reportPeriod";
+import { purchasePaymentAccountCodeWhere } from "@/lib/accounting/purchasePaymentAccounts";
 
 export const dynamic = "force-dynamic";
 
@@ -55,14 +56,14 @@ export default async function InputVatPage({ searchParams }: { searchParams: Rep
       orderBy: { code: "asc" },
       select: { id: true, code: true, nameTh: true },
     }),
-    // ใบสำคัญจ่ายต้องตัดเงินจริง จึงไม่ให้บัญชีเจ้าหนี้หรือสินทรัพย์อื่นปะปนในช่องบัญชีจ่าย
+    // รองรับทั้งบัญชีเงิน/เงินทดรองและลูกหนี้การค้าที่ใช้หักกลบก่อนรับชำระ
     prisma.accAccount.findMany({
       where: {
         isActive: true,
         isPostable: true,
         type: "ASSET",
         vatRole: null,
-        OR: [{ code: { startsWith: "111" } }, { code: { startsWith: "112" } }],
+        ...purchasePaymentAccountCodeWhere(),
       },
       orderBy: { code: "asc" },
       select: { id: true, code: true, nameTh: true },

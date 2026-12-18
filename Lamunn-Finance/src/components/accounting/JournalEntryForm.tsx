@@ -10,6 +10,7 @@ import PurchaseTaxClaimPeriodSelect from "@/components/accounting/PurchaseTaxCla
 import { useServerRefresh } from "@/components/accounting/useServerRefresh";
 import { signedInputToSatang } from "@/lib/accounting/money";
 import { resolvePartnerAccountId } from "@/lib/accounting/partnerAccounts";
+import { reorderList } from "@/lib/accounting/reorderList";
 import { withholdingFromPercent } from "@/lib/accounting/withholdingMath";
 import { WHT_FORM_LABELS, WHT_INCOME_TYPES, type JournalWhtTaxReview } from "@/lib/accounting/whtTypes";
 
@@ -157,6 +158,10 @@ export default function JournalEntryForm({
   const [lines, setLines] = useState<Line[]>(initial?.lines && initial.lines.length >= 2 ? initial.lines : [emptyLine(), emptyLine()]);
   const [draggedLineIndex, setDraggedLineIndex] = useState<number | null>(null);
   const [dragOverLineIndex, setDragOverLineIndex] = useState<number | null>(null);
+  const [draggedPaymentLineIndex, setDraggedPaymentLineIndex] = useState<number | null>(null);
+  const [dragOverPaymentLineIndex, setDragOverPaymentLineIndex] = useState<number | null>(null);
+  const [draggedWhtIndex, setDraggedWhtIndex] = useState<number | null>(null);
+  const [dragOverWhtIndex, setDragOverWhtIndex] = useState<number | null>(null);
   const [paymentDraftLines, setPaymentDraftLines] = useState<Line[]>(initial?.linkedPayment?.lines && initial.linkedPayment.lines.length >= 2 ? initial.linkedPayment.lines : [emptyLine(), emptyLine()]);
   const [paymentDate, setPaymentDate] = useState(initial?.linkedPayment?.date ?? "");
   const [paymentDateTouched, setPaymentDateTouched] = useState(Boolean(initial?.linkedPayment?.date));
@@ -462,13 +467,7 @@ export default function JournalEntryForm({
       setDragOverLineIndex(null);
       return;
     }
-    setLines((current) => {
-      if (sourceIndex >= current.length || targetIndex >= current.length) return current;
-      const reordered = [...current];
-      const [moved] = reordered.splice(sourceIndex, 1);
-      reordered.splice(targetIndex, 0, moved);
-      return reordered;
-    });
+    setLines((current) => reorderList(current, sourceIndex, targetIndex));
     setDraggedLineIndex(null);
     setDragOverLineIndex(null);
   }
@@ -476,6 +475,68 @@ export default function JournalEntryForm({
   function endLineDrag() {
     setDraggedLineIndex(null);
     setDragOverLineIndex(null);
+  }
+
+  function startPaymentLineDrag(event: DragEvent<HTMLButtonElement>, index: number) {
+    if (readOnly && !postedPaymentMode) {
+      event.preventDefault();
+      return;
+    }
+    setDraggedPaymentLineIndex(index);
+    setDragOverPaymentLineIndex(index);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(index));
+  }
+
+  function dropPaymentLine(event: DragEvent<HTMLTableRowElement>, targetIndex: number) {
+    event.preventDefault();
+    const sourceIndex = draggedPaymentLineIndex ?? Number(event.dataTransfer.getData("text/plain"));
+    paymentLinesEditedRef.current = true;
+    setPaymentDraftLines((current) => reorderList(current, sourceIndex, targetIndex));
+    setDraggedPaymentLineIndex(null);
+    setDragOverPaymentLineIndex(null);
+  }
+
+  function endPaymentLineDrag() {
+    setDraggedPaymentLineIndex(null);
+    setDragOverPaymentLineIndex(null);
+  }
+
+  function applyWhtOrder(items: JournalWhtTaxReview[]) {
+    const [first, ...rest] = items;
+    if (!first) return;
+    setWhtFormType(first.formType);
+    setWhtPayDate(first.payDate);
+    setWhtIncomeType(first.incomeType);
+    setWhtRatePercent(first.ratePercent ? String(first.ratePercent) : "");
+    setWhtBaseText(first.baseAmountSatang ? inputMoney(first.baseAmountSatang) : "");
+    setWhtPartnerId(first.partnerId ?? "");
+    setExtraWhtItems(rest);
+  }
+
+  function startWhtDrag(event: DragEvent<HTMLButtonElement>, index: number) {
+    if ((readOnly && !postedPaymentMode) || currentWhtItems.length < 2) {
+      event.preventDefault();
+      return;
+    }
+    setDraggedWhtIndex(index);
+    setDragOverWhtIndex(index);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(index));
+  }
+
+  function dropWht(event: DragEvent<HTMLDivElement>, targetIndex: number) {
+    event.preventDefault();
+    event.stopPropagation();
+    const sourceIndex = draggedWhtIndex ?? Number(event.dataTransfer.getData("text/plain"));
+    applyWhtOrder(reorderList(currentWhtItems, sourceIndex, targetIndex));
+    setDraggedWhtIndex(null);
+    setDragOverWhtIndex(null);
+  }
+
+  function endWhtDrag() {
+    setDraggedWhtIndex(null);
+    setDragOverWhtIndex(null);
   }
 
   function addPurchaseTaxLine() {
@@ -1074,6 +1135,7 @@ export default function JournalEntryForm({
               <table className="w-full min-w-[68rem] text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 text-xs text-gray-400">
+                    <th className="w-10 py-2 pr-1"><span className="sr-only">จัดลำดับ</span></th>
                     <th className="py-2 pr-2 text-left font-medium">ประเภทภาษี</th>
                     <th className="py-2 px-2 text-left font-medium">บัญชีภาษี</th>
                     <th className="py-2 px-2 text-left font-medium">คู่ค้า</th>
@@ -1092,7 +1154,31 @@ export default function JournalEntryForm({
                       : line.debit.trim() ? `-${line.debit}` : line.credit;
                     const sameRoleCount = vatLines.filter(({ account: itemAccount }) => itemAccount?.vatRole === account?.vatRole).length;
                     return (
-                      <tr key={index} className="border-b border-gray-100">
+                      <tr
+                        key={index}
+                        onDragOver={(event) => {
+                          if (readOnly || taxReportLocked || draggedLineIndex === null) return;
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = "move";
+                          setDragOverLineIndex(index);
+                        }}
+                        onDrop={(event) => dropLine(event, index)}
+                        className={`border-b transition-colors ${dragOverLineIndex === index && draggedLineIndex !== index ? "border-sky-300 bg-sky-50" : "border-gray-100"} ${draggedLineIndex === index ? "opacity-50" : ""}`}
+                      >
+                        <td className="py-2 pr-1 text-center">
+                          <button
+                            type="button"
+                            draggable={!readOnly && !taxReportLocked}
+                            disabled={readOnly || taxReportLocked}
+                            onDragStart={(event) => startLineDrag(event, index)}
+                            onDragEnd={endLineDrag}
+                            className="inline-flex cursor-grab touch-none items-center justify-center rounded p-1.5 text-gray-300 hover:bg-gray-100 hover:text-gray-600 active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
+                            aria-label={`ลากเพื่อจัดลำดับบรรทัดภาษี ${index + 1}`}
+                            title="ลากขึ้นหรือลงเพื่อจัดลำดับ"
+                          >
+                            <GripVertical size={17} />
+                          </button>
+                        </td>
                         <td className="py-3 pr-2"><span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-700">{roleLabel}</span></td>
                         <td className="py-3 px-2 font-medium text-gray-800">{account?.code} {account?.nameTh}</td>
                         <td className="py-2 px-2"><PartnerCombobox partners={partners} value={line.partnerId} onChange={(partnerId) => updatePartner(index, partnerId)} showBranch /></td>
@@ -1211,9 +1297,20 @@ export default function JournalEntryForm({
           {paymentDraftLines.length >= 0 ? (
             <div className="overflow-x-auto rounded-xl border border-gray-200">
               <table className="w-full min-w-[72rem] text-sm">
-                <thead className="bg-gray-50 text-xs text-gray-500"><tr><th className="px-3 py-2 text-left">บัญชี</th><th className="px-3 py-2 text-right">เดบิต</th><th className="px-3 py-2 text-right">เครดิต</th><th className="px-3 py-2 text-left">คู่ค้า</th><th className="px-3 py-2 text-left">คำอธิบายรายการ</th><th className="w-10" /></tr></thead>
+                <thead className="bg-gray-50 text-xs text-gray-500"><tr><th className="w-10 px-2 py-2"><span className="sr-only">จัดลำดับ</span></th><th className="px-3 py-2 text-left">บัญชี</th><th className="px-3 py-2 text-right">เดบิต</th><th className="px-3 py-2 text-right">เครดิต</th><th className="px-3 py-2 text-left">คู่ค้า</th><th className="px-3 py-2 text-left">คำอธิบายรายการ</th><th className="w-10" /></tr></thead>
                 <tbody>
-                  {paymentDraftLines.map((line, index) => <tr key={index} className="border-t border-gray-100">
+                  {paymentDraftLines.map((line, index) => <tr
+                    key={index}
+                    onDragOver={(event) => {
+                      if ((readOnly && !postedPaymentMode) || draggedPaymentLineIndex === null) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      setDragOverPaymentLineIndex(index);
+                    }}
+                    onDrop={(event) => dropPaymentLine(event, index)}
+                    className={`border-t transition-colors ${dragOverPaymentLineIndex === index && draggedPaymentLineIndex !== index ? "border-brand-300 bg-brand-50" : "border-gray-100"} ${draggedPaymentLineIndex === index ? "opacity-50" : ""}`}
+                  >
+                    <td className="px-2 py-2 text-center"><button type="button" draggable={!readOnly || postedPaymentMode} disabled={readOnly && !postedPaymentMode} onDragStart={(event) => startPaymentLineDrag(event, index)} onDragEnd={endPaymentLineDrag} className="inline-flex cursor-grab touch-none items-center justify-center rounded p-1.5 text-gray-300 hover:bg-gray-100 hover:text-gray-600 active:cursor-grabbing disabled:cursor-default disabled:opacity-30" aria-label={`ลากเพื่อจัดลำดับบรรทัดการชำระ ${index + 1}`} title="ลากขึ้นหรือลงเพื่อจัดลำดับ"><GripVertical size={17} /></button></td>
                     <td className="px-3 py-2"><AccountCombobox accounts={accounts} value={line.accountId} onChange={(accountId) => updatePaymentLine(index, { accountId })} /></td>
                     <td className="px-3 py-2"><input inputMode="decimal" value={line.debit} onChange={(event) => updatePaymentLine(index, { debit: event.target.value, credit: event.target.value ? "" : line.credit })} className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-right tabular-nums" /></td>
                     <td className="px-3 py-2"><input inputMode="decimal" value={line.credit} onChange={(event) => updatePaymentLine(index, { credit: event.target.value, debit: event.target.value ? "" : line.debit })} className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-right tabular-nums" /></td>
@@ -1222,7 +1319,7 @@ export default function JournalEntryForm({
                     <td className="px-2 py-2">{paymentDraftLines.length > 2 && <button type="button" onClick={() => { paymentLinesEditedRef.current = true; setPaymentDraftLines((prev) => prev.filter((_, itemIndex) => itemIndex !== index)); }} className="rounded p-1 text-gray-300 hover:bg-rose-50 hover:text-rose-500"><Trash2 size={15} /></button>}</td>
                   </tr>)}
                 </tbody>
-                <tfoot className="border-t-2 border-gray-800 font-semibold"><tr><td className="px-3 py-3 text-right">รวม</td><td className="px-3 py-3 text-right tabular-nums">{fmt(paymentTotals.debit)}</td><td className="px-3 py-3 text-right tabular-nums">{fmt(paymentTotals.credit)}</td><td colSpan={3} className="px-3 py-3">{paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit ? <span className="text-emerald-700">✓ เดบิตเท่ากับเครดิต</span> : paymentTotals.debit !== paymentTotals.credit ? <span className="text-rose-600">ต่างกัน {fmt(Math.abs(paymentTotals.debit - paymentTotals.credit))} บาท</span> : null}</td></tr></tfoot>
+                <tfoot className="border-t-2 border-gray-800 font-semibold"><tr><td /><td className="px-3 py-3 text-right">รวม</td><td className="px-3 py-3 text-right tabular-nums">{fmt(paymentTotals.debit)}</td><td className="px-3 py-3 text-right tabular-nums">{fmt(paymentTotals.credit)}</td><td colSpan={3} className="px-3 py-3">{paymentTotals.debit > 0 && paymentTotals.debit === paymentTotals.credit ? <span className="text-emerald-700">✓ เดบิตเท่ากับเครดิต</span> : paymentTotals.debit !== paymentTotals.credit ? <span className="text-rose-600">ต่างกัน {fmt(Math.abs(paymentTotals.debit - paymentTotals.credit))} บาท</span> : null}</td></tr></tfoot>
               </table>
             </div>
           ) : paymentLines.length === 0 ? (
@@ -1317,6 +1414,23 @@ export default function JournalEntryForm({
             </div>
           ) : (
             <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-4">
+              <div
+                onDragOver={(event) => {
+                  if ((readOnly && !postedPaymentMode) || draggedWhtIndex === null || currentWhtItems.length < 2) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.dataTransfer.dropEffect = "move";
+                  setDragOverWhtIndex(0);
+                }}
+                onDrop={(event) => dropWht(event, 0)}
+                className={`rounded-xl border bg-white p-4 transition-colors ${dragOverWhtIndex === 0 && draggedWhtIndex !== 0 ? "border-violet-400 bg-violet-50" : "border-violet-100"} ${draggedWhtIndex === 0 ? "opacity-50" : ""}`}
+              >
+              {whtFormType && (
+                <div className="mb-3 flex items-center gap-2">
+                  <button type="button" draggable={currentWhtItems.length > 1 && (!readOnly || postedPaymentMode)} disabled={currentWhtItems.length < 2 || (readOnly && !postedPaymentMode)} onDragStart={(event) => startWhtDrag(event, 0)} onDragEnd={endWhtDrag} className="inline-flex cursor-grab touch-none items-center justify-center rounded p-1.5 text-gray-300 hover:bg-gray-100 hover:text-gray-600 active:cursor-grabbing disabled:cursor-default disabled:opacity-30" aria-label="ลากเพื่อจัดลำดับภาษีหัก ณ ที่จ่าย 1" title="ลากขึ้นหรือลงเพื่อจัดลำดับ"><GripVertical size={17} /></button>
+                  <h3 className="font-semibold text-gray-900">รายการหัก ณ ที่จ่ายลำดับ 1</h3>
+                </div>
+              )}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                 {!isSalesWorkflow && (
                   <>
@@ -1359,19 +1473,34 @@ export default function JournalEntryForm({
                 </label>
               </div>
               {whtFormType ? (
-                <div className={`mt-4 grid gap-3 rounded-lg bg-white p-3 text-sm ${isSalesWorkflow ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                <div className={`mt-4 grid gap-3 rounded-lg bg-violet-50 p-3 text-sm ${isSalesWorkflow ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                   <div>ฐานภาษี <strong className="block text-gray-900">{fmt(whtBaseAmount)} บาท</strong></div>
                   <div>{isSalesWorkflow ? "ภาษีถูกหัก ณ ที่จ่าย" : "ภาษีหัก ณ ที่จ่าย"} <strong className="block text-violet-700">{fmt(expectedWhtAmount)} บาท</strong></div>
                   {isSalesWorkflow && <div>รับสุทธิ <strong className="block text-emerald-700">{fmt(Math.max(0, (selectedPurchase?.amountSatang ?? currentSettlementTarget?.amountSatang ?? totals.debit) - expectedWhtAmount))} บาท</strong></div>}
                 </div>
               ) : <p className="mt-3 text-sm text-gray-600">รายการนี้จะ{isSalesWorkflow ? "รับ" : "จ่าย"}เต็มจำนวนโดยไม่มีภาษี{isSalesWorkflow ? "ถูก" : ""}หัก ณ ที่จ่าย</p>}
+              </div>
               {!isSalesWorkflow && extraWhtItems.map((item, index) => {
                 const itemPartner = partners.find((partner) => partner.id === item.partnerId);
                 const itemAmount = withholdingFromPercent(item.baseAmountSatang ?? 0, item.ratePercent).amount;
                 return (
-                  <div key={index} className="mt-4 rounded-xl border border-violet-200 bg-white p-4">
+                  <div
+                    key={index}
+                    onDragOver={(event) => {
+                      if ((readOnly && !postedPaymentMode) || draggedWhtIndex === null) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      event.dataTransfer.dropEffect = "move";
+                      setDragOverWhtIndex(index + 1);
+                    }}
+                    onDrop={(event) => dropWht(event, index + 1)}
+                    className={`mt-4 rounded-xl border bg-white p-4 transition-colors ${dragOverWhtIndex === index + 1 && draggedWhtIndex !== index + 1 ? "border-violet-400 bg-violet-50" : "border-violet-200"} ${draggedWhtIndex === index + 1 ? "opacity-50" : ""}`}
+                  >
                     <div className="mb-3 flex items-center justify-between gap-2">
-                      <h3 className="font-semibold text-gray-900">รายการหัก ณ ที่จ่ายลำดับ {index + 2}</h3>
+                      <div className="flex items-center gap-2">
+                        <button type="button" draggable={currentWhtItems.length > 1 && (!readOnly || postedPaymentMode)} disabled={currentWhtItems.length < 2 || (readOnly && !postedPaymentMode)} onDragStart={(event) => startWhtDrag(event, index + 1)} onDragEnd={endWhtDrag} className="inline-flex cursor-grab touch-none items-center justify-center rounded p-1.5 text-gray-300 hover:bg-gray-100 hover:text-gray-600 active:cursor-grabbing disabled:cursor-default disabled:opacity-30" aria-label={`ลากเพื่อจัดลำดับภาษีหัก ณ ที่จ่าย ${index + 2}`} title="ลากขึ้นหรือลงเพื่อจัดลำดับ"><GripVertical size={17} /></button>
+                        <h3 className="font-semibold text-gray-900">รายการหัก ณ ที่จ่ายลำดับ {index + 2}</h3>
+                      </div>
                       <button type="button" onClick={() => setExtraWhtItems((items) => items.filter((_, itemIndex) => itemIndex !== index))} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"><Trash2 size={14} /> ลบรายการ</button>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
