@@ -101,6 +101,45 @@ export async function assertPeriodOpen(date: Date) {
   return period;
 }
 
+/** แก้เฉพาะฐานภาษีที่แสดงในรายงานสำหรับบรรทัดภาษีซื้อจากสมุดรายวัน
+ *
+ * รายการปรับปรุง Dr ภาษีซื้อ / Cr ภาษีซื้อไม่ถึงกำหนดไม่มีบรรทัดค่าใช้จ่ายให้รายงานคำนวณฐาน
+ * จึงเก็บฐานที่นักบัญชียืนยันเป็น metadata ของใบสำคัญ โดยยอดเดบิต เครดิต และ VAT เดิมไม่เปลี่ยน */
+export async function updateInputVatReportBase(entryId: string, lineId: string, baseSatang: number) {
+  if (!Number.isSafeInteger(baseSatang)) throw new AccountingError("มูลค่าสินค้า/บริการไม่ถูกต้อง");
+
+  const entry = await prisma.accJournalEntry.findUnique({
+    where: { id: entryId },
+    select: {
+      id: true,
+      date: true,
+      status: true,
+      sourceType: true,
+      taxMetadata: true,
+      lines: { where: { id: lineId }, select: { id: true, account: { select: { vatRole: true } } } },
+    },
+  });
+  const line = entry?.lines[0];
+  if (!entry || !line || line.account.vatRole !== "INPUT") throw new AccountingError("ไม่พบบรรทัดภาษีซื้อที่ต้องการแก้ไข");
+  if (entry.status !== "POSTED" || !["AI_AUTOKEY", "MANUAL_TAX"].includes(entry.sourceType ?? "")) {
+    throw new AccountingError("แก้ไขได้เฉพาะรายการภาษีซื้อจากสมุดรายวันที่ผ่านรายการแล้ว");
+  }
+  await assertPeriodOpen(entry.date);
+
+  const metadata = entry.taxMetadata && typeof entry.taxMetadata === "object" && !Array.isArray(entry.taxMetadata)
+    ? { ...(entry.taxMetadata as Prisma.JsonObject) }
+    : {};
+  const currentOverrides = metadata.inputVatBaseByLineId && typeof metadata.inputVatBaseByLineId === "object" && !Array.isArray(metadata.inputVatBaseByLineId)
+    ? { ...(metadata.inputVatBaseByLineId as Prisma.JsonObject) }
+    : {};
+  currentOverrides[line.id] = baseSatang;
+
+  return prisma.accJournalEntry.update({
+    where: { id: entry.id },
+    data: { taxMetadata: { ...metadata, inputVatBaseByLineId: currentOverrides } as Prisma.InputJsonValue },
+  });
+}
+
 /** เลขที่ใบสำคัญรันต่อเนื่องต่อประเภทต่อเดือน เช่น JV-6808-0031 (ปี พ.ศ. 2 หลัก + เดือน) */
 async function nextEntryNo(tx: Prisma.TransactionClient, journalType: AccJournalType, date: Date): Promise<string> {
   const be = (date.getUTCFullYear() + 543) % 100;

@@ -85,13 +85,18 @@ export function normalizePendingJournalWhtItems(raw: unknown): JournalWhtTaxRevi
 
 export function parseJournalTaxMetadata(raw: unknown): JournalTaxMetadata {
   if (!raw || typeof raw !== "object") return {};
-  const source = raw as { wht?: unknown; whtItems?: unknown; pendingWhtItems?: unknown; receivedWht?: unknown; claimPeriod?: unknown; invoiceDate?: unknown; invoiceDatesByDocNo?: unknown };
+  const source = raw as { wht?: unknown; whtItems?: unknown; pendingWhtItems?: unknown; receivedWht?: unknown; claimPeriod?: unknown; invoiceDate?: unknown; invoiceDatesByDocNo?: unknown; inputVatBaseByLineId?: unknown };
   const claimPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(source.claimPeriod ?? "")) ? String(source.claimPeriod) : null;
   const invoiceDate = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(source.invoiceDate ?? "")) ? String(source.invoiceDate) : null;
   const invoiceDatesByDocNo = source.invoiceDatesByDocNo && typeof source.invoiceDatesByDocNo === "object"
     ? Object.fromEntries(Object.entries(source.invoiceDatesByDocNo as Record<string, unknown>).filter(([key, value]) =>
       Boolean(key) && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(value ?? "")),
     ).map(([key, value]) => [key, String(value)]))
+    : {};
+  const inputVatBaseByLineId = source.inputVatBaseByLineId && typeof source.inputVatBaseByLineId === "object"
+    ? Object.fromEntries(Object.entries(source.inputVatBaseByLineId as Record<string, unknown>).filter(([key, value]) =>
+      Boolean(key) && Number.isSafeInteger(Number(value)),
+    ).map(([key, value]) => [key, Number(value)]))
     : {};
   const whtItems = readWhtItems(source);
   const pendingWhtItems = normalizePendingJournalWhtItems(source.pendingWhtItems);
@@ -103,6 +108,7 @@ export function parseJournalTaxMetadata(raw: unknown): JournalTaxMetadata {
     ...(claimPeriod ? { claimPeriod } : {}),
     ...(invoiceDate ? { invoiceDate } : {}),
     ...(Object.keys(invoiceDatesByDocNo).length ? { invoiceDatesByDocNo } : {}),
+    ...(Object.keys(inputVatBaseByLineId).length ? { inputVatBaseByLineId } : {}),
   };
 }
 

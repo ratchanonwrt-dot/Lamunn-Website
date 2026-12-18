@@ -9,6 +9,7 @@ import StatementShell from "@/components/accounting/StatementShell";
 import PurchaseTaxInvoiceForm from "@/components/accounting/PurchaseTaxInvoiceForm";
 import VoidDocButton from "@/components/accounting/VoidDocButton";
 import EditPurchaseInvoiceButton from "@/components/accounting/EditPurchaseInvoiceButton";
+import EditJournalInputVatBaseButton from "@/components/accounting/EditJournalInputVatBaseButton";
 import { FileSpreadsheet, Printer } from "lucide-react";
 import { buildInputVatReport } from "@/lib/accounting/taxReports";
 import { fmtSatang, toSatang } from "@/lib/accounting/money";
@@ -227,19 +228,22 @@ export default async function InputVatPage({ searchParams }: { searchParams: Rep
                   <td className="py-1.5 px-2 text-right">{fmtSatang(r.vat)}</td>
                   {canEdit && (
                     <td className="py-1.5 pl-2 text-right print:hidden">
-                      {/* แถว AI ไม่มีทะเบียนภาษีให้แก้ตรงนี้ ต้องย้อนกลับไปตรวจรายการที่ AI สร้าง */}
+                      {/* แถวจากสมุดรายวันแก้ฐานภาษีในรายงานได้ โดยไม่แก้ยอดภาษีหรือเดบิต/เครดิตของใบสำคัญ */}
                       {r.kind === "DOC" ? (
                         <span className="inline-flex gap-1.5">
                           <EditPurchaseInvoiceButton id={r.id} vatRate={Number(settings.vatRate)} />
                           <VoidDocButton endpoint="/api/accounting/purchase-tax-invoices" id={r.id} />
                         </span>
                       ) : (
-                        <Link
-                          href={`/accounting/journal?year=${year}&month=${month}&q=${encodeURIComponent(r.entryNo ?? "")}`}
-                          className="whitespace-nowrap rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-500 hover:bg-gray-50"
-                        >
-                          ตรวจรายการ AI
-                        </Link>
+                        <span className="inline-flex gap-1.5">
+                          <EditJournalInputVatBaseButton lineId={r.id} currentBaseSatang={r.base} />
+                          <Link
+                            href={`/accounting/journal?year=${year}&month=${month}&q=${encodeURIComponent(r.entryNo ?? "")}`}
+                            className="whitespace-nowrap rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-500 hover:bg-gray-50"
+                          >
+                            ตรวจรายการ AI
+                          </Link>
+                        </span>
                       )}
                     </td>
                   )}
