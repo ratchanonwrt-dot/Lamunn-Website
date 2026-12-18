@@ -4,6 +4,7 @@ import { requireSectionApi } from "@/lib/permissions";
 import { AccountingError } from "@/lib/accounting/post";
 import { updatePurchaseInvoice } from "@/lib/accounting/purchaseInvoiceEdit";
 import { voidPurchaseTaxInvoice } from "@/lib/accounting/purchaseInvoiceVoid";
+import { purchasePaymentAccountCodeWhere } from "@/lib/accounting/purchasePaymentAccounts";
 
 /** อ่านใบกำกับภาษีซื้อหนึ่งใบพร้อมสถานะใบสำคัญที่ผูกไว้ — หน้าจอแก้ไขใช้ตัดสินว่าให้แก้ยอด/วันที่ได้ไหม */
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
@@ -80,7 +81,13 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       },
     }),
     prisma.accAccount.findMany({
-      where: { isActive: true, isPostable: true, type: "ASSET", vatRole: null, OR: [{ code: { startsWith: "111" } }, { code: { startsWith: "112" } }] },
+      where: {
+        isActive: true,
+        isPostable: true,
+        type: "ASSET",
+        vatRole: null,
+        ...purchasePaymentAccountCodeWhere(),
+      },
       orderBy: { code: "asc" },
       select: { id: true, code: true, nameTh: true },
     }),
