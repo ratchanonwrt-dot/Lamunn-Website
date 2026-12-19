@@ -49,6 +49,7 @@ export const SYSTEM_ACCOUNTS = {
   WHT_PND3_PAYABLE: "27123",
   WHT_PAYABLE: "2130",
   WHT_PND53_PAYABLE: "27124",
+  SOCIAL_SECURITY_PAYABLE: "21952.01",
   RETAINED_EARNINGS: "3210",
   REV_STOREFRONT: "4110",
   REV_DELIVERY: "4120",
@@ -105,6 +106,7 @@ export const DEFAULT_CHART: SeedAccount[] = [
   { code: "2150", nameTh: "ค่าใช้จ่ายค้างจ่าย", type: "LIABILITY", parentCode: "2100" },
   { code: "2160", nameTh: "เงินมัดจำรับ", type: "LIABILITY", parentCode: "2100" },
   { code: "2170", nameTh: "เงินเดือนค้างจ่าย", type: "LIABILITY", parentCode: "2100" },
+  { code: "21952.01", nameTh: "เงินประกันสังคมรอนำส่ง", type: "LIABILITY", parentCode: "2100" },
 
   { code: "2500", nameTh: "หนี้สินไม่หมุนเวียน", type: "LIABILITY", isPostable: false },
   { code: "2510", nameTh: "เงินกู้ยืมระยะยาว", type: "LIABILITY", parentCode: "2500" },
