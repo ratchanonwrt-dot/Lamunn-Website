@@ -277,7 +277,7 @@ export async function recordAutokeyLearning(entryId: string) {
   const reviewed = (entry.autokeyDraft?.reviewedData ?? entry.autokeyDocument?.reviewedData) as { taxReview?: { whtFormType?: "PND3" | "PND53"; whtRatePercent?: number; incomeType?: string } } | null;
   const taxReview = reviewed?.taxReview;
   if (taxReview?.whtFormType && taxReview.whtRatePercent && taxReview.incomeType) {
-    const existingCertificate = await prisma.accWhtCertificate.findFirst({ where: { entryId } });
+    const existingCertificate = await prisma.accWhtCertificate.findFirst({ where: { entryId, voided: false } });
     if (!existingCertificate) {
       const whtLine = entry.lines.find((line) => line.account.vatRole === "WHT" && line.account.type === "LIABILITY");
       const wht = whtLine ? toSatang(whtLine.credit) - toSatang(whtLine.debit) : 0;
@@ -288,7 +288,7 @@ export async function recordAutokeyLearning(entryId: string) {
       if (wht > 0 && base > 0) {
         await prisma.accWhtCertificate.create({
           data: {
-            docNo: await nextWhtDocNo(entry.date), payDate: entry.date, formType: taxReview.whtFormType,
+            docNo: await nextWhtDocNo(entry.date, taxReview.whtFormType), payDate: entry.date, formType: taxReview.whtFormType,
             partnerId: partner?.id ?? null, payeeName: partner?.name || "ไม่ระบุผู้ถูกหัก", payeeTaxId: partner?.taxId ?? null,
             payeeAddress: partner?.address ?? null, payeeBranchTag: partner?.branchTag ?? null,
             incomeType: taxReview.incomeType, baseAmount: toBaht(base), whtRate: taxReview.whtRatePercent / 100,

@@ -61,20 +61,24 @@ export default async function WhtReportPrintPage({ searchParams }: { searchParam
               <tr key={row.id}>
                 <td className="border border-black px-1.5 py-1.5 text-center">{index + 1}</td>
                 <td className="whitespace-nowrap border border-black px-1.5 py-1.5">{formatAccountingDate(row.payDate)}</td>
-                <td className="break-words border border-black px-1.5 py-1.5 font-mono">{row.docNo}</td>
+                <td className={`break-words border border-black px-1.5 py-1.5 font-mono ${row.voided ? "font-bold text-red-700" : ""}`}>
+                  {row.docNo}{row.voided ? " — ยกเลิก" : ""}
+                </td>
                 <td className="break-words border border-black px-1.5 py-1.5">{formatWhtPayeeDisplayName(formType, row.payeeName, row.payeeBranchTag)}</td>
                 <td className="break-words border border-black px-1.5 py-1.5">{row.payeeAddress ?? "-"}</td>
                 <td className="break-words border border-black px-1.5 py-1.5 font-mono">{row.payeeTaxId ?? "-"}</td>
                 <td className="break-words border border-black px-1.5 py-1.5">{row.incomeType}</td>
-                <td className="border border-black px-1.5 py-1.5 text-right">{fmtSatang(row.base, { zeroDash: false })}</td>
-                <td className="border border-black px-1.5 py-1.5 text-right">{(row.rate * 100).toFixed(2)}%</td>
-                <td className="border border-black px-1.5 py-1.5 text-right">{fmtSatang(row.wht, { zeroDash: false })}</td>
+                <td className="border border-black px-1.5 py-1.5 text-right">{row.voided ? "-" : fmtSatang(row.base, { zeroDash: false })}</td>
+                <td className="border border-black px-1.5 py-1.5 text-right">{row.voided ? "-" : `${(row.rate * 100).toFixed(2)}%`}</td>
+                <td className="border border-black px-1.5 py-1.5 text-right">{row.voided ? "-" : fmtSatang(row.wht, { zeroDash: false })}</td>
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr className="font-bold">
-              <td colSpan={7} className="border border-black px-2 py-2 text-right">รวม {report.rows.length} รายการ · ผู้รับเงิน {report.payeeCount} ราย</td>
+              <td colSpan={7} className="border border-black px-2 py-2 text-right">
+                รวมใช้งาน {report.activeCount} รายการ · ผู้รับเงิน {report.payeeCount} ราย{report.voidedCount ? ` · ยกเลิก ${report.voidedCount} รายการ` : ""}
+              </td>
               <td className="border border-black px-1.5 py-2 text-right">{fmtSatang(report.totalBase, { zeroDash: false })}</td>
               <td className="border border-black" />
               <td className="border border-black px-1.5 py-2 text-right">{fmtSatang(report.totalWht, { zeroDash: false })}</td>

@@ -326,6 +326,7 @@ export interface WhtRow {
   entryId?: string | null;
   entryNo?: string | null;
   entryStatus?: string | null;
+  voided: boolean;
 }
 
 export interface WhtReport {
@@ -334,6 +335,8 @@ export interface WhtReport {
   totalBase: number;
   totalWht: number;
   payeeCount: number;
+  activeCount: number;
+  voidedCount: number;
   /** ยอดในบัญชี "ภาษีหัก ณ ที่จ่ายค้างนำส่ง" ในงวดเดียวกัน ใช้กระทบยอด */
   glWhtPayable: number;
   /** รายการหัก ณ ที่จ่ายที่คีย์ไว้ในสมุดรายวันแต่ยังไม่ได้ออกหนังสือรับรอง
@@ -348,7 +351,8 @@ export interface WhtReport {
 export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFormType): Promise<WhtReport> {
   const [certs, glLines, allJournalRows] = await Promise.all([
     prisma.accWhtCertificate.findMany({
-      where: { payDate: { gte: start, lte: end }, formType, voided: false },
+      // เก็บใบที่ยกเลิกไว้ในรายงานเพื่อให้ตรวจลำดับเลขได้ครบ แต่ไม่นำยอดไปรวมยื่นภาษี
+      where: { payDate: { gte: start, lte: end }, formType },
       orderBy: [{ payDate: "asc" }, { docNo: "asc" }],
     }),
     prisma.accJournalLine.groupBy({
@@ -386,7 +390,9 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
     entryId: c.entryId,
     entryNo: c.entryId ? certificateEntryById.get(c.entryId)?.entryNo ?? null : null,
     entryStatus: c.entryId ? certificateEntryById.get(c.entryId)?.status ?? null : null,
+    voided: c.voided,
   }));
+  const activeRows = rows.filter((row) => !row.voided);
 
   let glWhtPayable = 0;
   // กระทบยอดกับยอดเครดิตภาษีที่หักจาก PY เท่านั้น เดบิตตอนนำส่งกรมสรรพากรเป็นการล้างหนี้
@@ -396,9 +402,11 @@ export async function buildWhtReport(start: Date, end: Date, formType: AccWhtFor
   return {
     formType,
     rows,
-    totalBase: rows.reduce((s, r) => s + r.base, 0),
-    totalWht: rows.reduce((s, r) => s + r.wht, 0),
-    payeeCount: new Set(rows.map((r) => r.payeeTaxId ?? r.payeeName)).size,
+    totalBase: activeRows.reduce((s, r) => s + r.base, 0),
+    totalWht: activeRows.reduce((s, r) => s + r.wht, 0),
+    payeeCount: new Set(activeRows.map((r) => r.payeeTaxId ?? r.payeeName)).size,
+    activeCount: activeRows.length,
+    voidedCount: rows.length - activeRows.length,
     glWhtPayable,
     journalRows,
     journalTotal: journalRows.reduce((s, r) => s + r.vat, 0),

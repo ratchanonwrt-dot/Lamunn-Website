@@ -218,7 +218,10 @@ export async function updatePurchaseInvoice(
     if (allocations.length === 0) {
       if (paymentEntry && paymentEntry.status !== "VOID") await voidEntry(paymentEntry.id, opts.userId);
       if (entry && entry.status !== "VOID") await voidEntry(entry.id, opts.userId);
-      if (linkedWht) await prisma.accWhtCertificate.delete({ where: { id: linkedWht.id } });
+      if (linkedWht) await prisma.accWhtCertificate.update({
+        where: { id: linkedWht.id },
+        data: { voided: true, purchaseInvoiceId: null },
+      });
       finalEntryId = null;
     } else {
       const [inputVatAccount, tradePayableAccount, whtPayableAccount] = await Promise.all([
@@ -270,9 +273,12 @@ export async function updatePurchaseInvoice(
           entryId: savedPaymentEntryId ?? savedPurchaseEntryId, note,
         };
         if (linkedWht) await prisma.accWhtCertificate.update({ where: { id: linkedWht.id }, data: certificateData });
-        else await prisma.accWhtCertificate.create({ data: { ...certificateData, docNo: await nextWhtDocNo(paymentDate), formType: "PND53", purchaseInvoiceId: id, createdBy: opts.userId } });
+        else await prisma.accWhtCertificate.create({ data: { ...certificateData, docNo: await nextWhtDocNo(paymentDate, "PND53"), formType: "PND53", purchaseInvoiceId: id, createdBy: opts.userId } });
       } else if (linkedWht) {
-        await prisma.accWhtCertificate.delete({ where: { id: linkedWht.id } });
+        await prisma.accWhtCertificate.update({
+          where: { id: linkedWht.id },
+          data: { voided: true, purchaseInvoiceId: null },
+        });
       }
     }
   } else

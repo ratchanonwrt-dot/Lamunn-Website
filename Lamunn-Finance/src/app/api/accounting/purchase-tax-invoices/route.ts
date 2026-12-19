@@ -260,7 +260,7 @@ export async function POST(req: NextRequest) {
     const certificate = whtEnabled
       ? await tx.accWhtCertificate.create({
           data: {
-            docNo: await nextWhtDocNo(invoiceDateValue, tx),
+            docNo: await nextWhtDocNo(paymentDateValue, "PND53", tx),
             payDate: paymentDateValue,
             formType: "PND53",
             partnerId: partnerId || null,

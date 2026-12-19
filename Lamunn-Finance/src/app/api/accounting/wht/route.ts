@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
 
   const cert = await prisma.accWhtCertificate.create({
     data: {
-      docNo: await nextWhtDocNo(date),
+      docNo: await nextWhtDocNo(date, formType),
       payDate: date,
       formType,
       partnerId: partnerId || null,

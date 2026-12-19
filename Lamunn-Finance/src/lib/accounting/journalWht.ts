@@ -265,7 +265,8 @@ export async function syncJournalWhtCertificate(entryId: string, userId?: string
     for (const certificate of existing) if (!certificate.voided) await prisma.accWhtCertificate.update({ where: { id: certificate.id }, data: { voided: true } });
     return;
   }
-  const unused = new Map(existing.map((certificate) => [certificate.id, certificate]));
+  // ใบที่ยกเลิกต้องคงเลขเดิมไว้ตรวจย้อนหลังและห้ามนำกลับมาใช้ซ้ำ
+  const unused = new Map(existing.filter((certificate) => !certificate.voided).map((certificate) => [certificate.id, certificate]));
   for (const item of fallback) {
     const partner = item.partnerId
       ? entry.lines.find((line) => line.partnerId === item.partnerId)?.partner ?? await prisma.accPartner.findUnique({ where: { id: item.partnerId } })
@@ -293,7 +294,7 @@ export async function syncJournalWhtCertificate(entryId: string, userId?: string
       select: { id: true }, take: 2,
     });
     if (reusable.length === 1) await prisma.accWhtCertificate.update({ where: { id: reusable[0].id }, data });
-    else await prisma.accWhtCertificate.create({ data: { ...data, docNo: await nextWhtDocNo(data.payDate) } });
+    else await prisma.accWhtCertificate.create({ data: { ...data, docNo: await nextWhtDocNo(data.payDate, data.formType) } });
   }
   for (const certificate of unused.values()) if (!certificate.voided) await prisma.accWhtCertificate.update({ where: { id: certificate.id }, data: { voided: true } });
 }

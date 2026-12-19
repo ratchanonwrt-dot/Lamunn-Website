@@ -27,10 +27,26 @@ for (const formType of ["PND3", "PND53"] as const) {
       base: 100000,
       rate: 0.03,
       wht: 3000,
+      voided: false,
+    }, {
+      id: `[test]-${formType}-voided`,
+      docNo: `[test]-WHT-209002`,
+      payDate: new Date(Date.UTC(2090, 0, 6)),
+      payeeName: `[test] ผู้รับเงินที่ยกเลิก ${formType}`,
+      payeeTaxId: "0105568147639",
+      payeeAddress: "[test] ที่อยู่ใบยกเลิก",
+      payeeBranchTag: null,
+      incomeType: "[test] ค่าบริการ",
+      base: 200000,
+      rate: 0.03,
+      wht: 6000,
+      voided: true,
     }],
     totalBase: 100000,
     totalWht: 3000,
     payeeCount: 1,
+    activeCount: 1,
+    voidedCount: 1,
     glWhtPayable: 3000,
     journalRows: [],
     journalTotal: 0,
@@ -49,7 +65,9 @@ for (const formType of ["PND3", "PND53"] as const) {
   check(`${formType} ที่อยู่ผู้รับเงิน`, sheet.getCell("E8").value, "[test] 99 ถนนสุขุมวิท กรุงเทพฯ 10110");
   check(`${formType} ฐานภาษีเป็นตัวเลขบาท`, sheet.getCell("H8").value, 1000);
   check(`${formType} ภาษีที่หักเป็นตัวเลขบาท`, sheet.getCell("J8").value, 30);
-  check(`${formType} สูตรรวมฐาน`, (sheet.getCell("H9").value as { formula: string }).formula, "SUM(H8:H8)");
+  check(`${formType} ใบยกเลิกแสดงสถานะ`, sheet.getCell("K9").value, "ยกเลิก");
+  check(`${formType} ใบยกเลิกไม่มียอดใน Excel`, sheet.getCell("H9").value, null);
+  check(`${formType} สูตรรวมฐาน`, (sheet.getCell("H10").value as { formula: string }).formula, "SUM(H8:H9)");
   check(`${formType} ชื่อไฟล์`, whtExcelFilename(formType, 2090, 1), `${formType.toLowerCase()}-report-2090-01.xlsx`);
 }
 
