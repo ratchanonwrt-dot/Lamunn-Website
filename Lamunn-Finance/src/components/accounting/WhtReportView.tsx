@@ -88,7 +88,7 @@ export default async function WhtReportView({
           >
             <Printer size={15} /> พิมพ์ / PDF
           </Link>
-          {report.rows.length > 0 ? (
+          {report.activeCount > 0 ? (
             <a
               href={`/api/accounting/tax-reports/wht/pdf?formType=${formType}&${reportPeriodQuery(period)}`}
               className="flex items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-medium text-violet-700 hover:bg-violet-50"
@@ -157,6 +157,7 @@ export default async function WhtReportView({
                 <th className="w-12 py-2 pr-2 text-right font-medium">ลำดับ</th>
                 <th className="py-2 px-2 text-left font-medium">วันที่จ่าย</th>
                 <th className="py-2 px-2 text-left font-medium">เลขที่หนังสือรับรอง</th>
+                <th className="py-2 px-2 text-left font-medium">สถานะ</th>
                 <th className="py-2 px-2 text-left font-medium">ผู้รับเงิน</th>
                 <th className="py-2 px-2 text-left font-medium">เลขผู้เสียภาษี</th>
                 <th className="py-2 px-2 text-left font-medium">ประเภทเงินได้</th>
@@ -168,7 +169,7 @@ export default async function WhtReportView({
             </thead>
             <tbody className="tabular-nums">
               {report.rows.map((r, i) => (
-                <tr key={r.id} className="border-b border-gray-50">
+                <tr key={r.id} className={`border-b border-gray-50 ${r.voided ? "bg-red-50/60 text-gray-400" : ""}`}>
                   <td className="py-1.5 pr-2 text-right text-xs text-gray-400">{i + 1}</td>
                   <td className="py-1.5 px-2 font-mono text-xs text-gray-500">{formatAccountingDate(r.payDate)}</td>
                   <td className="py-1.5 px-2 font-mono text-xs">
@@ -179,7 +180,7 @@ export default async function WhtReportView({
                       title="เปิดหนังสือรับรอง 50 ทวิ"
                     >
                       {r.docNo}
-                      <span className="ml-1 font-sans text-[10px] text-gray-400">พิมพ์ 50 ทวิ</span>
+                      <span className="ml-1 font-sans text-[10px] text-gray-400">{r.voided ? "ดูใบยกเลิก" : "พิมพ์ 50 ทวิ"}</span>
                     </Link>
                     {r.entryId && r.entryNo && (
                       <Link
@@ -191,17 +192,22 @@ export default async function WhtReportView({
                       </Link>
                     )}
                   </td>
+                  <td className="py-1.5 px-2 text-xs">
+                    {r.voided
+                      ? <span className="rounded-full bg-red-100 px-2 py-0.5 font-medium text-red-700">ยกเลิก</span>
+                      : <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">ใช้งาน</span>}
+                  </td>
                   <td className="py-1.5 px-2 text-gray-800">
                     {formatWhtPayeeDisplayName(formType, r.payeeName, r.payeeBranchTag)}
                   </td>
                   <td className="py-1.5 px-2 font-mono text-xs text-gray-500">{r.payeeTaxId ?? "-"}</td>
                   <td className="py-1.5 px-2 text-xs text-gray-600">{r.incomeType}</td>
-                  <td className="py-1.5 px-2 text-right">{fmtSatang(r.base)}</td>
-                  <td className="py-1.5 px-2 text-right text-gray-500">{(r.rate * 100).toFixed(2)}%</td>
-                  <td className="py-1.5 pl-2 text-right font-medium">{fmtSatang(r.wht)}</td>
+                  <td className="py-1.5 px-2 text-right">{r.voided ? "-" : fmtSatang(r.base)}</td>
+                  <td className="py-1.5 px-2 text-right text-gray-500">{r.voided ? "-" : `${(r.rate * 100).toFixed(2)}%`}</td>
+                  <td className="py-1.5 pl-2 text-right font-medium">{r.voided ? "-" : fmtSatang(r.wht)}</td>
                   {canEdit && (
                     <td className="py-1.5 pl-2 text-right print:hidden">
-                      <span className="inline-flex gap-1.5"><EditWhtCertificateButton id={r.id} /><VoidDocButton endpoint="/api/accounting/wht" id={r.id} /></span>
+                      {!r.voided && <span className="inline-flex gap-1.5"><EditWhtCertificateButton id={r.id} /><VoidDocButton endpoint="/api/accounting/wht" id={r.id} /></span>}
                     </td>
                   )}
                 </tr>
@@ -209,8 +215,9 @@ export default async function WhtReportView({
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-gray-800 font-bold tabular-nums">
-                <td colSpan={6} className="py-2 pr-2">
-                  รวม {report.rows.length} รายการ · ผู้รับเงิน {report.payeeCount} ราย
+                <td colSpan={7} className="py-2 pr-2">
+                  รวมใช้งาน {report.activeCount} รายการ · ผู้รับเงิน {report.payeeCount} ราย
+                  {report.voidedCount > 0 && <span className="ml-2 font-normal text-red-600">ยกเลิก {report.voidedCount} รายการ</span>}
                 </td>
                 <td className="py-2 px-2 text-right">{fmtSatang(report.totalBase, { zeroDash: false })}</td>
                 <td />

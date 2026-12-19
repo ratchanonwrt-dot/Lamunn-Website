@@ -23,12 +23,13 @@ export async function GET(req: NextRequest) {
   }
 
   const [settings, report] = await Promise.all([getAllSettings(), buildWhtReport(start, end, formType)]);
-  if (report.rows.length === 0) {
+  const activeRows = report.rows.filter((row) => !row.voided);
+  if (activeRows.length === 0) {
     return NextResponse.json({ error: `ไม่มีหนังสือรับรอง 50 ทวิ ${formType === "PND3" ? "ภ.ง.ด.3" : "ภ.ง.ด.53"} ในงวดที่เลือก` }, { status: 404 });
   }
 
   const certificateMeta = await prisma.accWhtCertificate.findMany({
-    where: { id: { in: report.rows.map((row) => row.id) } },
+    where: { id: { in: activeRows.map((row) => row.id) } },
     select: { id: true, createdBy: true, createdAt: true, entryId: true },
   });
   const entryIds = [...new Set(certificateMeta.flatMap((certificate) => certificate.entryId ? [certificate.entryId] : []))];
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
     : period.mode === "all"
       ? "all"
       : `${period.fromText}-to-${period.toText}`;
-  const items: WhtCertificatePdfItem[] = report.rows.map((row) => ({
+  const items: WhtCertificatePdfItem[] = activeRows.map((row) => ({
     ...row,
     formType,
     signerName: signingByCertificate.get(row.id)?.signerName,
