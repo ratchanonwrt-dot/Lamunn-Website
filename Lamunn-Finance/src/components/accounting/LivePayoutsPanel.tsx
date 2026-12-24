@@ -150,7 +150,6 @@ export default function LivePayoutsPanel({
         payeeName: row.payeeName,
         hours: row.hours,
         amount: row.amount,
-        note: noteById[row.id] ?? row.note,
         transferQueued,
       }),
     });
@@ -165,7 +164,8 @@ export default function LivePayoutsPanel({
   }
 
   async function saveNote(row: DisplayLivePayout) {
-    if (!canEditNote) return;
+    const note = (noteById[row.id] ?? "").trim();
+    if (!canEditNote || !note) return;
     setBusy(`note:${row.id}`);
     setErr(null);
     const res = await fetch("/api/accounting/live-payouts/note", {
@@ -176,11 +176,7 @@ export default function LivePayoutsPanel({
         workItemId: row.workItemId,
         sourceId: row.source === "LIVE" ? row.id : null,
         date: row.date,
-        payeeName: row.payeeName,
-        hours: row.hours,
-        amount: row.amount,
-        transferQueued: queuedById[row.id] ?? row.transferQueued,
-        note: noteById[row.id] ?? "",
+        note,
       }),
     });
     setBusy(null);
@@ -449,7 +445,7 @@ export default function LivePayoutsPanel({
                     <th className="px-3 py-2 text-right">จำนวนเงิน</th>
                     <th className="px-3 py-2">อนุมัติโดย</th>
                     <th className="px-4 py-2 text-center">ขึ้นระบบโอนเงินแล้ว</th>
-                    <th className="px-3 py-2">หมายเหตุ (Admin)</th>
+                    <th className="px-3 py-2">หมายเหตุ</th>
                     <th className="px-3 py-2">สถานะ</th>
                     <th className="px-3 py-2"></th>
                   </tr>
@@ -490,12 +486,14 @@ export default function LivePayoutsPanel({
                               value={noteById[r.id] ?? ""}
                               maxLength={500}
                               onChange={(event) => setNoteById((current) => ({ ...current, [r.id]: event.target.value }))}
-                              placeholder="Admin กรอกหมายเหตุ"
+                              placeholder="กรอกหมายเหตุ (จำเป็น)"
+                              aria-label={`หมายเหตุ ${r.payeeName} ${formatAccountingDate(r.date)}`}
+                              required
                               className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-700 outline-none focus:border-brand-400"
                             />
                             <button
                               type="button"
-                              disabled={busy !== null || refreshing || (noteById[r.id] ?? "") === (r.note ?? "")}
+                              disabled={busy !== null || refreshing || !(noteById[r.id] ?? "").trim() || (noteById[r.id] ?? "").trim() === (r.note ?? "")}
                               onClick={() => saveNote(r)}
                               className="rounded-lg border border-brand-200 px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-40"
                             >

@@ -30,7 +30,6 @@ export async function POST(req: NextRequest) {
         payeeName: String(body.payeeName ?? ""),
         hours: Number(body.hours),
         amount: Number(body.amount),
-        note: typeof body.note === "string" ? body.note : null,
       },
       transferQueued,
       staff.staffName ?? null,
