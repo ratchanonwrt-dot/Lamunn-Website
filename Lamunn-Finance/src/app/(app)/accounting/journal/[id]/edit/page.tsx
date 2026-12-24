@@ -9,8 +9,17 @@ import { normalizeJournalTaxDocumentNo } from "@/lib/accounting/journalTaxInvoic
 
 export const dynamic = "force-dynamic";
 
-export default async function EditJournalEntryPage({ params }: { params: { id: string } }) {
-  await requireSectionPage("ACCOUNTING", "edit");
+export default async function EditJournalEntryPage({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams: { ledger?: string };
+}) {
+  const ledgerHref = typeof searchParams.ledger === "string"
+    ? `/accounting/ledger?${new URLSearchParams(searchParams.ledger)}`
+    : null;
+  await requireSectionPage("ACCOUNTING", ledgerHref ? "view" : "edit");
 
   const [entry, accounts, branches, partners, suggestions] = await Promise.all([
     prisma.accJournalEntry.findUnique({
@@ -23,19 +32,19 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
     getEntrySuggestions(),
   ]);
 
-  if (!entry) {
+  if (!entry || (ledgerHref && entry.status !== "POSTED")) {
     return (
       <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center">
         <p className="text-sm font-medium text-gray-700">ไม่พบใบสำคัญนี้</p>
-        <Link href="/accounting/journal" className="mt-1 inline-block text-sm text-brand-700 underline">
-          กลับไปสมุดรายวัน
+        <Link href={ledgerHref ?? "/accounting/journal"} className="mt-1 inline-block text-sm text-brand-700 underline">
+          {ledgerHref ? "กลับไปบัญชีแยกประเภท" : "กลับไปสมุดรายวัน"}
         </Link>
       </div>
     );
   }
 
   const linkedPayment = entry.journalType === "PURCHASE" || entry.journalType === "SALES" ? await prisma.accJournalEntry.findFirst({
-    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] }, sourceKey: entry.id, status: { not: "VOID" } },
+    where: { sourceType: { in: ["PV_SETTLEMENT", "PURCHASE_TAX_PAYMENT", "PURCHASE_PAYMENT_TAB", "SALES_RECEIPT_TAB"] }, sourceKey: entry.id, status: ledgerHref ? "POSTED" : { not: "VOID" } },
     include: { lines: { orderBy: { sortOrder: "asc" }, include: { account: { select: { code: true, type: true, vatRole: true } } } } },
   }) : null;
 
@@ -74,7 +83,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           ? [inferredLinkedReview]
           : [];
   const certificateEntry = linkedPayment ?? entry;
-  const canSyncWhtCertificate = certificateEntry.status === "POSTED"
+  const canSyncWhtCertificate = !ledgerHref && certificateEntry.status === "POSTED"
     && Boolean((linkedPayment ? linkedWhtReviews : entryWhtReviews).length);
 
   return (
@@ -89,7 +98,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
-            href={`/accounting/journal?year=${entry.date.getUTCFullYear()}&month=${entry.date.getUTCMonth() + 1}`}
+            href={ledgerHref ?? `/accounting/journal?year=${entry.date.getUTCFullYear()}&month=${entry.date.getUTCMonth() + 1}`}
             className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
             <ArrowLeft size={16} aria-hidden="true" /> ย้อนกลับ
@@ -169,7 +178,7 @@ export default async function EditJournalEntryPage({ params }: { params: { id: s
           })),
         }}
         readOnly={entry.status !== "DRAFT"}
-        allowPostedPayment={entry.status === "POSTED" && (entry.journalType === "PURCHASE" || entry.journalType === "SALES") && linkedPayment?.status !== "POSTED"}
+        allowPostedPayment={!ledgerHref && entry.status === "POSTED" && (entry.journalType === "PURCHASE" || entry.journalType === "SALES") && linkedPayment?.status !== "POSTED"}
       />
     </div>
   );

@@ -72,7 +72,7 @@ export default async function LedgerPage({
       {!account ? (
         <AccountIndex accounts={accounts} start={start} end={end} periodLabel={period.label} query={reportPeriodQuery(period)} />
       ) : (
-        <LedgerDetail account={account} start={start} end={end} year={year} month={month} companyName={settings.companyName} periodLabel={period.label} />
+        <LedgerDetail account={account} start={start} end={end} query={reportPeriodQuery(period)} companyName={settings.companyName} periodLabel={period.label} />
       )}
     </div>
   );
@@ -153,16 +153,14 @@ async function LedgerDetail({
   account,
   start,
   end,
-  year,
-  month,
+  query,
   companyName,
   periodLabel,
 }: {
   account: { id: string; code: string; nameTh: string; type: AccountType };
   start: Date;
   end: Date;
-  year: number;
-  month: number;
+  query: string;
   companyName: string;
   periodLabel: string;
 }) {
@@ -248,8 +246,11 @@ async function LedgerDetail({
                   <td className="py-1.5 pr-3 font-mono text-xs text-gray-500">{formatAccountingDate(r.line.date)}</td>
                   <td className="py-1.5 px-3">
                     <Link
-                      href={`/accounting/journal?year=${year}&month=${month}`}
-                      className="font-mono text-xs text-gray-600 hover:text-brand-700 hover:underline"
+                      href={{
+                        pathname: `/accounting/journal/${r.line.entry.id}/edit`,
+                        query: { ledger: `${query}&accountId=${encodeURIComponent(account.id)}` },
+                      }}
+                      className="font-mono text-xs text-brand-700 underline underline-offset-2 hover:text-brand-800"
                     >
                       {r.line.entry.entryNo}
                     </Link>
