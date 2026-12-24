@@ -91,8 +91,25 @@ export async function setManualLivePayoutNote(id: string, note: string | null) {
   return result.count === 1;
 }
 
+export async function setExternalLivePayoutNote(payout: LivePayout, note: string, createdBy: string | null) {
+  await prisma.accLivePayoutWorkItem.upsert({
+    where: { sourceId: payout.id },
+    update: { note },
+    create: {
+      sourceId: payout.id,
+      liveDate: new Date(`${payout.date}T00:00:00.000Z`),
+      payeeName: payout.payeeName,
+      hours: payout.hours,
+      amount: toBaht(toSatang(payout.amount)),
+      note,
+      transferQueued: payout.status === "PAID",
+      createdBy,
+    },
+  });
+}
+
 export async function setExternalLivePayoutTransferQueued(
-  payout: Pick<LivePayout, "id" | "date" | "payeeName" | "hours" | "amount" | "note">,
+  payout: Pick<LivePayout, "id" | "date" | "payeeName" | "hours" | "amount">,
   transferQueued: boolean,
   createdBy: string | null,
 ) {
@@ -102,7 +119,6 @@ export async function setExternalLivePayoutTransferQueued(
     payeeName: payout.payeeName,
     hours: payout.hours,
     amount: toBaht(amountSatang),
-    note: payout.note,
     transferQueued,
   });
   if (!parsed.data) throw new Error(parsed.error ?? "ข้อมูลรายการไม่ถูกต้อง");
@@ -114,7 +130,6 @@ export async function setExternalLivePayoutTransferQueued(
       payeeName: parsed.data.payeeName,
       hours: parsed.data.hours,
       amount: toBaht(parsed.data.amountSatang),
-      note: parsed.data.note,
       transferQueued,
     },
     create: {
@@ -123,7 +138,6 @@ export async function setExternalLivePayoutTransferQueued(
       payeeName: parsed.data.payeeName,
       hours: parsed.data.hours,
       amount: toBaht(parsed.data.amountSatang),
-      note: parsed.data.note,
       transferQueued,
       createdBy,
     },

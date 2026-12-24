@@ -1,6 +1,7 @@
 import { requireLivePayoutPage } from "@/lib/livePayoutAccess";
 import { fetchLivePayouts } from "@/lib/accounting/livePayouts";
 import { fetchLivePayoutWorkItems, mergeLivePayoutWorkItems } from "@/lib/accounting/livePayoutWorkItems";
+import { canEditLivePayoutNote } from "@/lib/accounting/livePayoutNoteAccess";
 import LivePayoutsPanel from "@/components/accounting/LivePayoutsPanel";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,10 @@ export default async function LivePayoutsPage({ searchParams }: { searchParams: 
   const from = isoOr(searchParams.from, new Date(Date.now() - 23 * 86400e3).toISOString().slice(0, 10));
   const to = isoOr(searchParams.to, todayTH);
   const status = searchParams.status === "APPROVED" || searchParams.status === "PAID" ? searchParams.status : "ALL";
-  const { rows: liveRows, error } = await fetchLivePayouts(from, to, status);
+  const [{ rows: liveRows, error }, canEditNote] = await Promise.all([
+    fetchLivePayouts(from, to, status),
+    canEditLivePayoutNote(staff),
+  ]);
   const workItems = await fetchLivePayoutWorkItems(from, to, liveRows.map((row) => row.id));
   const rows = mergeLivePayoutWorkItems(liveRows, workItems, status);
 
@@ -32,7 +36,7 @@ export default async function LivePayoutsPage({ searchParams }: { searchParams: 
         canAdd
         canManagePayment={staff.canQueueTransfer}
         canQueueTransfer={staff.canQueueTransfer}
-        canEditNote={staff.role === "SUPER_ADMIN"}
+        canEditNote={canEditNote}
         canEditManual={staff.role === "SUPER_ADMIN"}
       />
     </div>
