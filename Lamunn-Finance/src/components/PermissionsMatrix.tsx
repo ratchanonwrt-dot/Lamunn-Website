@@ -18,7 +18,8 @@ type Section =
   | "SETTINGS"
   | "CATERING"
   | "ACCOUNTING"
-  | "INVESTMENT_COST";
+  | "INVESTMENT_COST"
+  | "BRANCH_PROFIT";
 
 interface PermissionRow {
   role: string;
@@ -43,6 +44,7 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: "CATERING", label: "Catering" },
   { key: "ACCOUNTING", label: "ระบบบัญชี (งบการเงิน)" },
   { key: "INVESTMENT_COST", label: "ค่าใช้จ่ายลงทุน (Investment Cost)" },
+  { key: "BRANCH_PROFIT", label: "กำไร/ขาดทุนรายสาขา" },
 ];
 
 const ROLES: { key: Role; label: string }[] = [

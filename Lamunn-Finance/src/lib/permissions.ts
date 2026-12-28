@@ -20,7 +20,8 @@ export type PermissionSection =
   | "SETTINGS"
   | "CATERING"
   | "ACCOUNTING"
-  | "INVESTMENT_COST";
+  | "INVESTMENT_COST"
+  | "BRANCH_PROFIT";
 
 export const PERMISSION_SECTIONS: PermissionSection[] = [
   "DASHBOARD",
@@ -38,6 +39,7 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
   "CATERING",
   "ACCOUNTING",
   "INVESTMENT_COST",
+  "BRANCH_PROFIT",
 ];
 
 export const SECTION_LABELS: Record<PermissionSection, string> = {
@@ -56,6 +58,7 @@ export const SECTION_LABELS: Record<PermissionSection, string> = {
   CATERING: "Catering",
   ACCOUNTING: "ระบบบัญชี (งบการเงิน)",
   INVESTMENT_COST: "ค่าใช้จ่ายลงทุน (Investment Cost)",
+  BRANCH_PROFIT: "กำไร/ขาดทุนรายสาขา",
 };
 
 export type PermissionMap = Record<PermissionSection, { canView: boolean; canEdit: boolean }>;
