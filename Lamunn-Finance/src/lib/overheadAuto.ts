@@ -81,6 +81,12 @@ export function resolveAutoOverhead(year: number, month: number, hrm: HrmMonthPa
   return out;
 }
 
+/** ยอดที่ใช้จริงของหมวดหนึ่ง: แก้เองถ้ามี ไม่งั้นค่าตั้งต้น (ยังไม่มีข้อมูล = 0) */
+export function effectiveCategoryValue(rows: { name: string; amount: number }[], auto: AutoOverheadMonth, cat: OverheadCategory): number {
+  const manual = rows.filter((r) => r.name === cat);
+  return manual.length > 0 ? manual.reduce((a, r) => a + r.amount, 0) : auto[cat].amount ?? 0;
+}
+
 /** ยอดรวมค่า Operate ของเดือน: หมวดหลักใช้ยอดที่แก้เองถ้ามี ไม่มีใช้ค่าตั้งต้น + รายการอื่นทุกแถว */
 export function effectiveOverheadTotal(rows: { name: string; amount: number }[], auto: AutoOverheadMonth): number {
   const manual = new Map<string, number>();

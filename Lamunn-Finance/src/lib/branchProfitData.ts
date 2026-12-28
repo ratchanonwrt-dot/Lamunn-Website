@@ -9,7 +9,7 @@ import {
   type BranchProfitResult,
   splitOverheadByOpenDays,
 } from "@/lib/branchProfitCalc";
-import { effectiveOverheadTotal, loadAutoOverheadYear, type AutoOverheadMonth } from "@/lib/overheadAuto";
+import { effectiveCategoryValue, effectiveOverheadTotal, loadAutoOverheadYear, type AutoOverheadMonth } from "@/lib/overheadAuto";
 
 export interface BranchProfitRow extends BranchProfitResult {
   branchId: string;
@@ -19,10 +19,18 @@ export interface BranchProfitRow extends BranchProfitResult {
   hasRentConfig: boolean;
 }
 
+/** สาขา "Factory" คือครัวกลาง ไม่ใช่หน้าร้าน — เจ้าของสั่งให้ไม่นับเป็นสาขาขาดทุน และไม่รับส่วนแบ่งค่า Operate
+ * ส่วนกลาง (ตัวครัวกลางเองคือต้นทุนส่วนกลาง) แยกไปแสดงกรอบของตัวเองแทน เทียบชื่อเพราะไม่มีฟิลด์ประเภทนี้ใน DB */
+export function isCentralKitchen(branchName: string): boolean {
+  return branchName.trim().toLowerCase() === "factory";
+}
+
 export interface BranchProfitMonth {
   year: number;
   month: number; // 1-12
-  rows: BranchProfitRow[]; // เฉพาะสาขาที่มียอดขายในเดือนนั้น เรียงกำไรมาก → น้อย
+  rows: BranchProfitRow[]; // เฉพาะสาขาที่มียอดขายในเดือนนั้น (ไม่รวมครัวกลาง) เรียงกำไรมาก → น้อย
+  /** ครัวกลาง (Factory) ถ้าเดือนนั้นมียอดขาย — ไม่อยู่ใน rows จึงไม่ถูกนับในสรุปกำไร/ขาดทุน */
+  centralKitchen: BranchProfitRow | null;
   overheadTotal: number;
   /** ค่าเฉลี่ยต่อสาขา (แสดงผลเท่านั้น) — ยอดจริงแต่ละสาขาคิดรายวันตามวันที่เปิด ดู row.overhead */
   overheadShare: number;
@@ -37,12 +45,13 @@ export interface BranchProfitYear {
 
 /** คำนวณกำไร/ขาดทุนรายสาขาย้อนหลังทั้งปี (ถึงเดือน lastMonth) จากยอดขายรายวันที่มีอยู่แล้ว — ไม่ต้องกรอกอะไรเพิ่ม
  * นอกจากค่า Operate ส่วนกลาง ดึงยอดขายทั้งปีในคิวรีเดียวแล้วแบ่งเดือนในหน่วยความจำ แทนการยิง 12 รอบ */
-export async function loadBranchProfitYear(year: number, lastMonth: number): Promise<BranchProfitYear> {
+// opts.settings: สคริปต์ verify ส่งค่าตั้งค่ามาเอง เพราะ getAllSettings() ใช้แคชของ Next ซึ่งไม่มีนอกเซิร์ฟเวอร์
+export async function loadBranchProfitYear(year: number, lastMonth: number, opts: { settings?: Record<string, string> } = {}): Promise<BranchProfitYear> {
   const start = new Date(Date.UTC(year, 0, 1));
   const end = new Date(Date.UTC(year, lastMonth, 0));
 
   const [settings, branches, salesRows, gpHistories, overheadItems, autoByMonth] = await Promise.all([
-    getAllSettings(),
+    opts.settings ?? getAllSettings(),
     // ไม่กรอง isActive — สาขาที่ปิดไปแล้วยังต้องเห็นกำไร/ขาดทุนของเดือนที่เคยเปิดอยู่
     prisma.branch.findMany({ orderBy: { sortOrder: "asc" }, include: { rentConfig: true } }),
     prisma.dailySales.findMany({
@@ -105,9 +114,11 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
       baseRates,
       gpHistories.filter((h) => h.effectiveYear < year || h.effectiveMonth <= month)
     );
-    const open = [...(salesByMonth.get(month) ?? new Map<string, BranchMonthSales>()).entries()].filter(
+    const allOpen = [...(salesByMonth.get(month) ?? new Map<string, BranchMonthSales>()).entries()].filter(
       ([, s]) => s.storefront + s.grab + s.lineman + s.shopee > 0
     );
+    const open = allOpen.filter(([id]) => !isCentralKitchen(branchById.get(id)!.name));
+    const kitchen = allOpen.find(([id]) => isCentralKitchen(branchById.get(id)!.name)) ?? null;
     const overheadAuto = autoByMonth.get(month)!;
     // แถวที่กรอก/แก้เองทับค่าตั้งต้นของหมวดนั้น — หมวดที่ไม่ได้แก้ใช้ค่าคงที่/ยอดจาก HRM
     const overheadTotal = effectiveOverheadTotal(overheadRowsByMonth.get(month) ?? [], overheadAuto);
@@ -119,14 +130,25 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
     );
     const overheadShare = open.length > 0 ? overheadTotal / open.length : 0;
 
-    const rows: BranchProfitRow[] = open.map(([branchId, sales]) => {
+    const toRow = ([branchId, sales]: [string, BranchMonthSales], overhead: number): BranchProfitRow => {
       const b = branchById.get(branchId)!;
       const rentConfig = b.rentConfig ? { ...b.rentConfig, ...rates.get(b.id)! } : null;
-      const result = computeBranchProfit({ sales, rentConfig, daysInMonth, overheadShare: shareByBranch.get(branchId) ?? 0 }, assumptions);
+      const result = computeBranchProfit({ sales, rentConfig, daysInMonth, overheadShare: overhead }, assumptions);
       return { ...result, branchId, branchName: b.name, isActive: b.isActive, daysWithSales: sales.daysWithSales, hasRentConfig: !!b.rentConfig };
-    });
+    };
+    const rows: BranchProfitRow[] = open.map((o) => toRow(o, shareByBranch.get(o[0]) ?? 0));
     rows.sort((x, y) => y.profit - x.profit);
-    months.push({ year, month, rows, overheadTotal, overheadShare, overheadAuto });
+    // ครัวกลางไม่มีพนักงานหน้าร้าน (17,000/สาขา) และไม่มีค่าขนส่ง — ค่าคนของครัวกลางคือเงินเดือนพนักงานผลิต
+    // + พนักงาน Office (ยอดเดียวกับในตาราง Operate ส่วนกลาง) กรอบนี้ไม่ถูกรวมในยอดสรุป ยอดสาขาจึงไม่ถูกนับซ้ำ
+    let centralKitchen: BranchProfitRow | null = null;
+    if (kitchen) {
+      const base = toRow(kitchen, 0);
+      const monthRows = overheadRowsByMonth.get(month) ?? [];
+      const staff =
+        effectiveCategoryValue(monthRows, overheadAuto, "พนักงานผลิต") + effectiveCategoryValue(monthRows, overheadAuto, "พนักงาน Office");
+      centralKitchen = { ...base, staffCost: staff, profit: base.profit + base.staffCost - staff };
+    }
+    months.push({ year, month, rows, centralKitchen, overheadTotal, overheadShare, overheadAuto });
   }
 
   return { assumptions, months };
