@@ -144,3 +144,21 @@ export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAss
  * (เก็บในตาราง branch_overhead_items โดยใช้ชื่อหมวดเป็น name; รายการที่ชื่อไม่ตรงหมวดถือเป็น "อื่น ๆ") */
 export const OVERHEAD_CATEGORIES = ["ค่าขนส่ง", "พนักงานผลิต", "พนักงาน Office", "ค่าไฟครัวกลาง"] as const;
 export type OverheadCategory = (typeof OVERHEAD_CATEGORIES)[number];
+
+/** หารค่า Operate ส่วนกลางรายวัน: แบ่งยอดทั้งเดือนเท่ากันทุกวันที่มีสาขาเปิดอย่างน้อย 1 สาขา แล้วแต่ละวันหาร
+ * เท่ากันตามจำนวนสาขาที่เปิดวันนั้น (เช่น 1-15 เปิด 23 สาขา หาร 23 วันที่ 16 เปิดเพิ่มเป็น 24 ก็หาร 24)
+ * สาขาที่เปิดไม่กี่วันจึงรับแค่ส่วนของวันที่เปิด — และผลรวมทุกสาขาเท่ากับยอดทั้งเดือนพอดีเสมอ
+ * ตัวหารวันใช้ "วันที่มีสาขาเปิด" ไม่ใช่จำนวนวันในเดือน เพื่อให้เดือนที่ยังไม่จบ (หรือวันที่ปิดทุกสาขา) ยังกระจายยอดได้ครบ */
+export function splitOverheadByOpenDays(total: number, openDaysByBranch: Map<string, Set<number>>): Map<string, number> {
+  const openCountByDay = new Map<number, number>();
+  for (const days of openDaysByBranch.values()) for (const d of days) openCountByDay.set(d, (openCountByDay.get(d) ?? 0) + 1);
+  const out = new Map<string, number>();
+  if (openCountByDay.size === 0) return out;
+  const perDay = total / openCountByDay.size;
+  for (const [branchId, days] of openDaysByBranch) {
+    let share = 0;
+    for (const d of days) share += perDay / openCountByDay.get(d)!;
+    out.set(branchId, share);
+  }
+  return out;
+}

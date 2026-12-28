@@ -178,7 +178,7 @@ export default function BranchOverheadManager({
     <div>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
-          <span>รวมแล้วหารเท่ากันทุกสาขาที่เปิดขาย</span>
+          <span>รวมแล้วหารรายวันตามจำนวนสาขาที่เปิดวันนั้น</span>
           <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded border border-sky-200 bg-sky-50" /> ค่าตั้งต้น / จาก HRM</span>
           <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded border border-amber-300 bg-amber-50" /> แก้เอง</span>
         </div>
@@ -284,7 +284,7 @@ export default function BranchOverheadManager({
           </tr>
           {branchCount > 0 && (
             <tr>
-              <td className="pb-1 text-xs text-gray-500">÷ {branchCount} สาขาที่เปิดขาย</td>
+              <td className="pb-1 text-xs text-gray-500">เฉลี่ย {branchCount} สาขา (คิดจริงตามวันที่เปิด)</td>
               <td className="pb-1 text-right text-sm font-semibold text-brand-700">{formatBaht(Math.round(total / branchCount))} /สาขา</td>
               {canEdit && <td />}
             </tr>
