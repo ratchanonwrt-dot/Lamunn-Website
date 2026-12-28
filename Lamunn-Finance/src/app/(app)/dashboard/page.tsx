@@ -11,29 +11,22 @@ import { computeRent } from "@/lib/rentCalc";
 import { queryGpRateHistories, applyGpRateHistories } from "@/lib/gpRateHistory";
 import { computeYearOverview } from "@/lib/yearOverview";
 import YearOverview from "./YearOverview";
-
-function StatCard({ label, value, accent }: { label: string; value: string; accent?: string }) {
-  return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4">
-      <p className="text-xs text-gray-500">{label}</p>
-      <p className={`mt-1 text-lg font-bold ${accent ?? "text-gray-800"}`}>{value}</p>
-    </div>
-  );
-}
+import { Banknote, CalendarRange, Clock, Landmark, PartyPopper, ShoppingBag, Store, Truck, Wallet } from "lucide-react";
+import { HeroStat, PageHeader, Pill, ShareBar, StatTile, tableWrap, tbodyRow, tfootRow, theadRow } from "@/components/ui/FinanceUI";
 
 function DashboardSkeleton() {
   return (
     <div className="animate-pulse">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {Array.from({ length: 7 }).map((_, i) => (
-          <div key={i} className="h-20 rounded-xl border border-gray-200 bg-white p-4">
+          <div key={i} className="h-20 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
             <div className="h-3 w-16 rounded bg-gray-100" />
             <div className="mt-3 h-4 w-20 rounded bg-gray-100" />
           </div>
         ))}
       </div>
       <div className="mt-8 h-4 w-32 rounded bg-gray-200" />
-      <div className="mt-3 h-64 rounded-xl border border-gray-200 bg-white" />
+      <div className="mt-3 h-64 rounded-2xl border border-gray-100 bg-white shadow-sm" />
     </div>
   );
 }
@@ -49,26 +42,33 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-gray-800">
-          ภาพรวมยอดขาย
-          {/* จำนวนสาขาอยู่ใน Suspense ของตัวเอง — เดิม await ตรงนี้ก่อน return ทำให้หัวหน้า+ตัวกรองเดือน
-              ต้องรอ DB หนึ่งรอบก่อนจะโชว์อะไรได้เลย ตอนนี้ shell ขึ้นทันที ตัวเลขตามมาเอง */}
-          <Suspense fallback={null}>
-            <ActiveBranchCount />
-          </Suspense>
-        </h1>
-        <Link href="/reconciliation" className="text-xs font-medium text-gray-400 underline-offset-2 hover:text-brand-600 hover:underline">
-          เช็คยอด POS →
-        </Link>
-      </div>
+      <PageHeader
+        title={
+          <>
+            ภาพรวมยอดขาย
+            {/* จำนวนสาขาอยู่ใน Suspense ของตัวเอง — เดิม await ตรงนี้ก่อน return ทำให้หัวหน้า+ตัวกรองเดือน
+                ต้องรอ DB หนึ่งรอบก่อนจะโชว์อะไรได้เลย ตอนนี้ shell ขึ้นทันที ตัวเลขตามมาเอง */}
+            <Suspense fallback={null}>
+              <ActiveBranchCount />
+            </Suspense>
+          </>
+        }
+        right={
+          <Link href="/reconciliation" className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-500 shadow-sm hover:border-brand-200 hover:text-brand-600">
+            เช็คยอด POS →
+          </Link>
+        }
+      />
 
       {/* ภาพรวมทั้งปีอยู่บนสุด — ดูยอดสะสมและแนวโน้มทั้งปีก่อน แล้วค่อยลงรายละเอียดรายเดือนด้านล่าง */}
-      <Suspense fallback={<div className="mb-8 h-72 animate-pulse rounded-xl border border-gray-200 bg-white" />}>
+      <Suspense fallback={<div className="mb-8 h-72 animate-pulse rounded-2xl border border-gray-100 bg-white shadow-sm" />}>
         <YearSection year={year} month={month} />
       </Suspense>
 
-      <h2 className="mb-3 text-base font-bold text-gray-800">รายละเอียดรายเดือน</h2>
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-gray-900">
+        <CalendarRange className="h-5 w-5 text-brand-500" />
+        รายละเอียดรายเดือน
+      </h2>
       <MonthFilterBar basePath="/dashboard" year={year} month={month} />
 
       <Suspense fallback={<DashboardSkeleton />}>
@@ -161,28 +161,27 @@ async function DashboardData({ year, month }: { year: number; month: number }) {
           <BackgroundSync />
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <StatCard label="ยอดขายรวมทั้งหมด" value={formatBaht(grandTotal)} accent="text-brand-700" />
-        <StatCard label="หน้าร้าน (Storefront)" value={formatBaht(totalStorefront)} />
-        <StatCard label="Delivery (Grab+Lineman+Shopee)" value={formatBaht(totalDelivery)} />
-        <StatCard label="E-Commerce" value={formatBaht(ecomTotal)} />
-        <StatCard label="Event ชั่วคราว" value={formatBaht(eventTotal)} />
-        <StatCard label="ค่าเช่ารวม (ประมาณการ)" value={formatBaht(totalRent)} />
-        <StatCard label="Credit Term ค้างห้าง" value={formatBaht(creditTermOutstanding)} accent="text-amber-600" />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <HeroStat label="ยอดขายรวมทั้งหมด" value={formatBaht(grandTotal)} tone="brand" icon={Wallet} sub="ทุกช่องทางของเดือนนี้" />
+        <HeroStat label="เงินสดสะสมในมือ (ครัวกลาง)" value={formatBaht(cashOnHand.balance)} tone="violet" icon={Banknote} sub={`ยอดยกมาก่อนเริ่มระบบ ${formatBaht(cashOnHand.openingBalance)}`} />
+        <HeroStat label="Credit Term ค้างห้าง" value={formatBaht(creditTermOutstanding)} tone="amber" icon={Clock} sub="ยังไม่ได้รับเงิน" />
       </div>
 
-      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <StatCard label="เงินสดสะสมในมือ (ครัวกลาง)" value={`${formatBaht(cashOnHand.balance)} บาท`} accent="text-violet-600" />
-        <StatCard
-          label="ยอดยกมาก่อนเริ่มระบบ"
-          value={`${formatBaht(cashOnHand.openingBalance)} บาท`}
-        />
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <StatTile label="หน้าร้าน" value={formatBaht(totalStorefront)} tone="brand" icon={Store} sub={grandTotal ? `${formatPercent(totalStorefront / grandTotal)} ของยอดรวม` : undefined} />
+        <StatTile label="Delivery (Grab+Lineman+Shopee)" value={formatBaht(totalDelivery)} tone="emerald" icon={Truck} sub={grandTotal ? `${formatPercent(totalDelivery / grandTotal)} ของยอดรวม` : undefined} />
+        <StatTile label="E-Commerce" value={formatBaht(ecomTotal)} tone="amber" icon={ShoppingBag} />
+        <StatTile label="Event ชั่วคราว" value={formatBaht(eventTotal)} tone="fuchsia" icon={PartyPopper} />
+        <StatTile label="ค่าเช่ารวม (ประมาณการ)" value={formatBaht(totalRent)} tone="slate" icon={Landmark} />
       </div>
 
-      <h2 className="mb-3 mt-8 text-sm font-semibold text-gray-700">ยอดขายรายสาขา</h2>
-      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <h2 className="mb-3 mt-8 flex items-center gap-2 text-lg font-bold text-gray-900">
+        <Store className="h-5 w-5 text-brand-500" />
+        ยอดขายรายสาขา
+      </h2>
+      <div className={tableWrap}>
         <table className="w-full min-w-[900px] text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className={theadRow}>
             <tr>
               <th className="px-3 py-2">No.</th>
               <th className="px-3 py-2">สาขา</th>
@@ -197,24 +196,44 @@ async function DashboardData({ year, month }: { year: number; month: number }) {
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={r.branch.id} className="border-t border-gray-100">
+              <tr key={r.branch.id} className={tbodyRow}>
                 <td className="px-3 py-2 text-gray-400">{i + 1}</td>
                 <td className="px-3 py-2 font-medium text-gray-800">
                   {r.branch.name}
                   {!r.branch.isActive && <span className="ml-1.5 text-xs font-normal text-gray-400">(ปิดสาขาแล้ว)</span>}
                 </td>
-                <td className="px-3 py-2 text-gray-500">{r.branch.type === "CREDIT_TERM" ? "Credit Term" : "เงินสด"}</td>
+                <td className="px-3 py-2">
+                  {r.branch.type === "CREDIT_TERM" ? <Pill tone="amber">Credit Term</Pill> : <Pill tone="emerald">เงินสด</Pill>}
+                </td>
                 <td className="px-3 py-2 text-right">{formatBaht(r.storefront)}</td>
                 <td className="px-3 py-2 text-right">{formatBaht(r.delivery)}</td>
-                <td className="px-3 py-2 text-right font-medium">{formatBaht(r.total)}</td>
-                <td className="px-3 py-2 text-right text-gray-500">{r.total ? formatPercent(r.storefront / r.total) : "-"}</td>
-                <td className="px-3 py-2 text-right text-gray-500">{r.total ? formatPercent(r.delivery / r.total) : "-"}</td>
+                <td className="px-3 py-2 text-right font-bold text-gray-900">{formatBaht(r.total)}</td>
+                <td className="px-3 py-2 text-right text-gray-500">
+                  {r.total ? (
+                    <span className="inline-flex items-center gap-2">
+                      <ShareBar value={r.storefront / r.total} tone="brand" />
+                      {formatPercent(r.storefront / r.total)}
+                    </span>
+                  ) : (
+                    "-"
+                  )}
+                </td>
+                <td className="px-3 py-2 text-right text-gray-500">
+                  {r.total ? (
+                    <span className="inline-flex items-center gap-2">
+                      <ShareBar value={r.delivery / r.total} tone="emerald" />
+                      {formatPercent(r.delivery / r.total)}
+                    </span>
+                  ) : (
+                    "-"
+                  )}
+                </td>
                 <td className="px-3 py-2 text-right text-gray-500">{formatBaht(r.rent)}</td>
               </tr>
             ))}
           </tbody>
           <tfoot>
-            <tr className="border-t-2 border-gray-200 bg-gray-50 font-semibold">
+            <tr className={tfootRow}>
               <td className="px-3 py-2" colSpan={3}>
                 รวมทั้งหมด (+ E-Commerce {formatBaht(ecomTotal)} + Event {formatBaht(eventTotal)})
               </td>

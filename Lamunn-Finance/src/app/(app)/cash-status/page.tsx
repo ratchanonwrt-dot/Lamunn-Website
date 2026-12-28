@@ -7,15 +7,17 @@ import { loadCashRaw, computeCashBalance } from "@/lib/finance";
 import { getAllSettings } from "@/lib/settings";
 import AddCashAdjustmentForm from "@/components/AddCashAdjustmentForm";
 import DeleteCashAdjustmentButton from "@/components/DeleteCashAdjustmentButton";
+import { ArrowDownUp, Banknote, CalendarDays, History, PiggyBank } from "lucide-react";
+import { HeroStat, PageHeader, Panel, StatTile, tbodyRow, theadRow } from "@/components/ui/FinanceUI";
 
 function CashStatusSkeleton() {
   return (
     <div className="mt-6 animate-pulse">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="h-16 rounded-xl border border-gray-200 bg-white" />
-        <div className="h-16 rounded-xl border border-gray-200 bg-white" />
+        <div className="h-24 rounded-2xl border border-gray-100 bg-white shadow-sm" />
+        <div className="h-24 rounded-2xl border border-gray-100 bg-white shadow-sm" />
       </div>
-      <div className="mt-6 h-64 rounded-xl border border-gray-200 bg-white" />
+      <div className="mt-6 h-64 rounded-2xl border border-gray-100 bg-white shadow-sm" />
     </div>
   );
 }
@@ -30,10 +32,7 @@ export default async function CashStatusPage({ searchParams }: { searchParams: {
 
   return (
     <div>
-      <h1 className="mb-2 text-xl font-bold text-gray-800">สถานะเงินสด — เงินสดจริงที่ส่งกลับครัวกลาง</h1>
-      <p className="mb-6 text-sm text-gray-500">
-        นับเฉพาะ &quot;เงินสดนับ&quot; ของสาขาที่ไม่ใช่ Credit Term — ไม่รวมเงินโอน/Grab/Lineman เพราะเข้าบัญชีธนาคารโดยตรง
-      </p>
+      <PageHeader title="สถานะเงินสด" subtitle="เงินสดจริงที่สาขาส่งกลับครัวกลาง (ไม่รวมเงินโอน/Grab/Lineman ที่เข้าบัญชีโดยตรง)" />
 
       <AddCashAdjustmentForm />
 
@@ -100,24 +99,30 @@ async function CashStatusData({ year, month }: { year: number; month: number }) 
     rows.push({ date: new Date(d), today, adjustment: adj?.total ?? 0, adjustmentLabels: adj?.labels ?? [], running: counted ? running : null });
   }
 
+  // ตัวเลขสรุปของเดือนที่เลือก — รวมจากแถวที่คำนวณไว้ด้านบนเท่านั้น (แสดงผล ไม่ได้เปลี่ยนสูตรยอดสะสม)
+  const monthCash = rows.reduce((s, r) => s + (r.running === null ? 0 : r.today), 0);
+  const monthAdj = rows.reduce((s, r) => s + (r.running === null ? 0 : r.adjustment), 0);
+  const maxDay = Math.max(1, ...rows.map((r) => r.today));
+
   return (
     <>
+      <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <HeroStat label="เงินสดสะสมในมือตอนนี้" value={formatBaht(balance)} tone="violet" icon={Banknote} sub="อัปเดต real-time" />
+        <HeroStat
+          label={<>ยอดยกมาก่อน {formatThaiDate(new Date(openingDate.getTime() + 86400000))}</>}
+          value={formatBaht(openingBalance)}
+          tone="slate"
+          icon={PiggyBank}
+        />
+      </div>
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">เงินสดสะสมในมือตอนนี้ (real-time)</p>
-          <p className="mt-1 text-lg font-bold text-brand-700">{formatBaht(balance)} บาท</p>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">
-            ยอดยกมาก่อน {formatThaiDate(new Date(openingDate.getTime() + 86400000))}
-          </p>
-          <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(openingBalance)} บาท</p>
-        </div>
+        <StatTile label="เงินสดเข้าเดือนนี้" value={formatBaht(monthCash)} tone="emerald" icon={CalendarDays} />
+        <StatTile label="ปรับปรุงเดือนนี้ (ปันผล/แก้ไข)" value={formatBaht(monthAdj)} tone={monthAdj < 0 ? "rose" : "slate"} icon={ArrowDownUp} />
       </div>
 
-      <div className="mb-8 overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <Panel title="เงินสดรายวัน" icon={CalendarDays} tone="violet" className="mb-8" bodyClassName="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className={theadRow}>
             <tr>
               <th className="px-4 py-2">วันที่</th>
               <th className="px-4 py-2 text-right">เงินสดนับวันนี้</th>
@@ -127,15 +132,22 @@ async function CashStatusData({ year, month }: { year: number; month: number }) 
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.date.toISOString()} className={`border-t border-gray-100 ${r.running === null ? "text-gray-400" : ""}`}>
+              <tr key={r.date.toISOString()} className={`${tbodyRow} ${r.running === null ? "text-gray-400" : ""}`}>
                 <td className="px-4 py-2">
                   {formatThaiDate(r.date)}
                   {r.running === null && <span className="ml-2 text-[11px]">(ก่อนยอดยกมา — รวมอยู่ในยอดยกมาแล้ว)</span>}
                 </td>
-                <td className="px-4 py-2 text-right">{formatBaht(r.today)}</td>
+                <td className="px-4 py-2 text-right">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="inline-block h-1.5 w-20 overflow-hidden rounded-full bg-gray-100">
+                      <span className="block h-full rounded-full bg-violet-400" style={{ width: `${(r.today / maxDay) * 100}%` }} />
+                    </span>
+                    <span className="w-20 text-right font-medium text-gray-800">{formatBaht(r.today)}</span>
+                  </span>
+                </td>
                 <td className="px-4 py-2 text-right" title={r.adjustmentLabels.join(", ")}>
                   {r.adjustment !== 0 ? (
-                    <span className={r.adjustment < 0 ? "text-red-600" : "text-emerald-600"}>{formatBaht(r.adjustment)}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.adjustment < 0 ? "bg-rose-50 text-rose-600" : "bg-emerald-50 text-emerald-600"}`}>{formatBaht(r.adjustment)}</span>
                   ) : (
                     "-"
                   )}
@@ -154,12 +166,11 @@ async function CashStatusData({ year, month }: { year: number; month: number }) 
             )}
           </tbody>
         </table>
-      </div>
+      </Panel>
 
-      <h2 className="mb-3 text-sm font-semibold text-gray-700">ประวัติการปรับปรุงยอดเงินสด (ปันผล/แก้ไข)</h2>
-      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <Panel title="ประวัติการปรับปรุงยอดเงินสด" subtitle="ปันผล / แก้ไขยอด" icon={History} tone="slate" bodyClassName="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className={theadRow}>
             <tr>
               <th className="px-4 py-2">วันที่</th>
               <th className="px-4 py-2">รายการ</th>
@@ -170,11 +181,11 @@ async function CashStatusData({ year, month }: { year: number; month: number }) 
           </thead>
           <tbody>
             {adjustments.map((a) => (
-              <tr key={a.id} className="border-t border-gray-100">
+              <tr key={a.id} className={tbodyRow}>
                 <td className="px-4 py-2">{formatThaiDate(a.date)}</td>
                 <td className="px-4 py-2 font-medium text-gray-800">{a.label}</td>
-                <td className={`px-4 py-2 text-right font-medium ${a.amount < 0 ? "text-red-600" : "text-emerald-600"}`}>
-                  {formatBaht(a.amount)}
+                <td className="px-4 py-2 text-right">
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${a.amount < 0 ? "bg-rose-50 text-rose-600" : "bg-emerald-50 text-emerald-600"}`}>{formatBaht(a.amount)}</span>
                 </td>
                 <td className="px-4 py-2 text-gray-500">{a.note ?? "-"}</td>
                 <td className="px-4 py-2">
@@ -191,7 +202,7 @@ async function CashStatusData({ year, month }: { year: number; month: number }) 
             )}
           </tbody>
         </table>
-      </div>
+      </Panel>
     </>
   );
 }

@@ -10,6 +10,8 @@ import DonutChart, { CHART_COLORS } from "@/components/charts/DonutChart";
 import ExportPanel from "@/components/ExportPanel";
 import { monthRange } from "@/lib/dates";
 import { formatBaht } from "@/lib/format";
+import { CalendarDays, ChartPie, PencilLine, ShoppingBag, Store, Trophy, Truck, Wallet, Bike, Package } from "lucide-react";
+import { HeroStat, PageHeader, Panel, StatTile } from "@/components/ui/FinanceUI";
 
 const thaiMonthsShort = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const weekdaysShort = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
@@ -17,13 +19,13 @@ const weekdaysShort = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "�
 function MonthlySkeleton() {
   return (
     <div className="mt-6 animate-pulse">
-      <div className="h-20 rounded-xl border border-gray-200 bg-white" />
+      <div className="h-20 rounded-2xl border border-gray-100 bg-white shadow-sm" />
       <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="h-20 rounded-xl border border-gray-200 bg-white" />
+          <div key={i} className="h-20 rounded-2xl border border-gray-100 bg-white shadow-sm" />
         ))}
       </div>
-      <div className="mt-6 h-64 rounded-xl border border-gray-200 bg-white" />
+      <div className="mt-6 h-64 rounded-2xl border border-gray-100 bg-white shadow-sm" />
     </div>
   );
 }
@@ -38,8 +40,10 @@ export default async function MonthlyOverviewPage({ searchParams }: { searchPara
 
   return (
     <div>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">ยอดขายรายวัน — มุมมองรายเดือน</h1>
+      <PageHeader
+        title="ยอดขายรายวัน"
+        subtitle="ทุกช่องทางแยกรายวันในเดือนเดียว — กรอก/แก้ย้อนหลังได้ในตารางด้านล่าง"
+        right={
         <ExportPanel
           apiPath="/api/export/monthly"
           extraParams={{ year: String(year), month: String(month) }}
@@ -49,10 +53,8 @@ export default async function MonthlyOverviewPage({ searchParams }: { searchPara
             { key: "ranking", label: "Ranking สาขา (รวมทั้งเดือน)" },
           ]}
         />
-      </div>
-      <p className="mb-6 text-sm text-gray-500">
-        ดูยอดขายทุกช่องทางแยกรายวันในเดือนเดียว แก้ไข TikTok / FB-Line / รับหน้าร้าน / Catering / ยอดเข้าบัญชี ได้ตรงนี้เลย (เหมาะสำหรับกรอกย้อนหลัง)
-      </p>
+        }
+      />
 
       <MonthFilterBar basePath="/monthly" year={year} month={month} />
 
@@ -259,69 +261,51 @@ async function MonthlyData({ year, month }: { year: number; month: number }) {
           <BackgroundSync />
         </div>
       )}
-      <div className="mb-6 mt-6 rounded-xl border border-gray-200 bg-white p-4">
-        <p className="text-sm font-medium text-gray-600">ยอดขายรวมทุกช่องทางเดือนนี้</p>
-        <p className="mt-1 text-xl font-bold text-brand-700">{formatBaht(monthGrandTotal)}</p>
-        {eventTotal > 0 && (
-          <p className="mt-1 text-xs text-gray-400">รวม Event ชั่วคราว {formatBaht(eventTotal)} บาท</p>
-        )}
+      <div className="mb-3 mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <HeroStat
+          label="ยอดขายรวมทุกช่องทางเดือนนี้"
+          value={formatBaht(monthGrandTotal)}
+          tone="brand"
+          icon={Wallet}
+          sub={eventTotal > 0 ? `รวม Event ชั่วคราว ${formatBaht(eventTotal)} บาท` : undefined}
+        />
+        <HeroStat label="เฉลี่ยต่อวัน (ทุกช่องทาง)" value={formatBaht(avgDaily)} tone="sky" icon={CalendarDays} />
       </div>
 
-      <div className={`mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 ${shopeeTotal > 0 ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">เฉลี่ย/วัน (ทุกช่องทาง)</p>
-          <p className="mt-1 text-base font-bold text-brand-700">{formatBaht(avgDaily)}</p>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">ยอดรวม Lineman</p>
-          <p className="mt-1 text-base font-bold text-gray-800">{formatBaht(linemanTotal)}</p>
-          <p className="mt-0.5 text-[11px] text-gray-400">เฉลี่ย {formatBaht(avgLineman)}/วัน</p>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">ยอดรวม Grab</p>
-          <p className="mt-1 text-base font-bold text-gray-800">{formatBaht(grabTotal)}</p>
-          <p className="mt-0.5 text-[11px] text-gray-400">เฉลี่ย {formatBaht(avgGrab)}/วัน</p>
-        </div>
+      <div className={`mb-6 grid grid-cols-2 gap-3 ${shopeeTotal > 0 ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+        <StatTile label="หน้าร้าน" value={formatBaht(storefrontTotal)} tone="brand" icon={Store} sub={`เฉลี่ย ${formatBaht(storefrontTotal / daysElapsed)}/วัน`} />
+        <StatTile label="Grab" value={formatBaht(grabTotal)} tone="emerald" icon={Bike} sub={`เฉลี่ย ${formatBaht(avgGrab)}/วัน`} />
+        <StatTile label="Lineman" value={formatBaht(linemanTotal)} tone="teal" icon={Truck} sub={`เฉลี่ย ${formatBaht(avgLineman)}/วัน`} />
         {shopeeTotal > 0 && (
-          <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
-            <p className="text-xs text-orange-700">ยอดรวม Shopee</p>
-            <p className="mt-1 text-base font-bold text-orange-800">{formatBaht(shopeeTotal)}</p>
-            <p className="mt-0.5 text-[11px] text-orange-600">เฉลี่ย {formatBaht(shopeeTotal / daysElapsed)}/วัน</p>
-          </div>
+          <StatTile label="Shopee" value={formatBaht(shopeeTotal)} tone="amber" icon={Package} sub={`เฉลี่ย ${formatBaht(shopeeTotal / daysElapsed)}/วัน`} />
         )}
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">ยอดรวมหน้าร้าน</p>
-          <p className="mt-1 text-base font-bold text-gray-800">{formatBaht(storefrontTotal)}</p>
-          <p className="mt-0.5 text-[11px] text-gray-400">เฉลี่ย {formatBaht(storefrontTotal / daysElapsed)}/วัน</p>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">ยอดรวม E-Commerce</p>
-          <p className="mt-1 text-base font-bold text-gray-800">{formatBaht(ecomTotal)}</p>
-          <p className="mt-0.5 text-[11px] text-gray-400">เฉลี่ย {formatBaht(ecomTotal / daysElapsed)}/วัน</p>
-        </div>
+        <StatTile label="E-Commerce" value={formatBaht(ecomTotal)} tone="fuchsia" icon={ShoppingBag} sub={`เฉลี่ย ${formatBaht(ecomTotal / daysElapsed)}/วัน`} />
       </div>
 
       <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <h2 className="mb-4 text-sm font-semibold text-gray-700">สัดส่วนช่องทางการขาย (เดือนนี้)</h2>
+        <Panel title="สัดส่วนช่องทางการขาย" icon={ChartPie} tone="brand">
           <DonutChart data={channelSlices} />
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <h2 className="mb-4 text-sm font-semibold text-gray-700">สัดส่วน E-Commerce ย่อย (เดือนนี้)</h2>
+        </Panel>
+        <Panel title="สัดส่วน E-Commerce ย่อย" icon={ShoppingBag} tone="fuchsia">
           <DonutChart data={ecomSlices} />
-        </div>
+        </Panel>
       </div>
 
-      <h2 className="mb-3 text-sm font-semibold text-gray-700">Ranking สาขา — เดือนนี้ (หน้าร้าน vs Delivery)</h2>
-      <div className="mb-8 rounded-xl border border-gray-200 bg-white p-5">
+      <Panel title="Ranking สาขา — เดือนนี้" subtitle="หน้าร้าน vs Delivery" icon={Trophy} tone="amber" className="mb-8">
         <BranchRankingChart rows={rankingRows} />
-      </div>
+      </Panel>
 
-      <h2 className="mb-3 text-sm font-semibold text-gray-700">สรุปรายวัน — แก้ไข E-Commerce ได้ตรงนี้</h2>
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-gray-900">
+        <PencilLine className="h-5 w-5 text-brand-500" />
+        สรุปรายวัน
+        <span className="text-xs font-normal text-gray-400">แก้ไข E-Commerce ได้ในตาราง</span>
+      </h2>
       <EditableMonthlyChannelTable rows={dayRows} />
 
-      <h2 className="mb-3 mt-8 text-sm font-semibold text-gray-700">
-        ยอดขายรายสาขา — ดูทีละวัน แก้ไขหน้าร้าน/Grab/Lineman/เงินสดนับ/เช็คยอด POS ได้ตรงนี้เลย
+      <h2 className="mb-3 mt-8 flex items-center gap-2 text-lg font-bold text-gray-900">
+        <Store className="h-5 w-5 text-brand-500" />
+        ยอดขายรายสาขา — ดูทีละวัน
+        <span className="text-xs font-normal text-gray-400">แก้หน้าร้าน / Grab / Lineman / เงินสดนับ ได้ในตาราง</span>
       </h2>
       <BranchDailyMatrix
         branches={branches.map((b) => ({ id: b.id, code: b.code, name: b.name, isActive: b.isActive, type: b.type }))}

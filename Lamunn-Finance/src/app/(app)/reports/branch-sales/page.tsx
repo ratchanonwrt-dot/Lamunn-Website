@@ -72,7 +72,7 @@ export default async function BranchSalesReportPage({
 
   return (
     <div>
-      <h1 className="mb-1 text-xl font-bold text-gray-900">ยอดขายรายสาขา</h1>
+      <h1 className="mb-1 text-2xl font-bold tracking-tight text-gray-900">ยอดขายรายสาขา</h1>
       <p className="mb-4 text-sm text-gray-500">เลือกสาขาและช่วงวันที่ ดูยอดขายแต่ละวันแยกช่องทาง (หน้าร้าน / Grab / Lineman) แล้ว Export ออกเป็น Excel ได้</p>
 
       <BranchSalesFilterBar branches={branches} branchId={branchId} from={from} to={to} />
@@ -89,33 +89,33 @@ export default async function BranchSalesReportPage({
       </div>
 
       <div className={`mb-6 grid grid-cols-2 gap-3 ${hasShopee ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
+        <div className="rounded-2xl border border-gray-100 bg-white shadow-sm p-4">
           <p className="text-xs text-gray-500">หน้าร้านรวม</p>
           <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(sum.storefront)}</p>
         </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
+        <div className="rounded-2xl border border-gray-100 bg-white shadow-sm p-4">
           <p className="text-xs text-gray-500">Grab รวม</p>
           <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(sum.grab)}</p>
         </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
+        <div className="rounded-2xl border border-gray-100 bg-white shadow-sm p-4">
           <p className="text-xs text-gray-500">Lineman รวม</p>
           <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(sum.lineman)}</p>
         </div>
         {hasShopee && (
-          <div className="rounded-xl border border-gray-200 bg-white p-4">
+          <div className="rounded-2xl border border-gray-100 bg-white shadow-sm p-4">
             <p className="text-xs text-gray-500">Shopee รวม</p>
             <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(sum.shopee)}</p>
           </div>
         )}
-        <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
-          <p className="text-xs text-brand-700">รวมทั้งหมด</p>
-          <p className="mt-1 text-lg font-bold text-brand-700">{formatBaht(sum.total)}</p>
+        <div className="rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-600 p-4 text-white shadow-md">
+          <p className="text-xs text-white/90">รวมทั้งหมด</p>
+          <p className="mt-1 text-lg font-bold">{formatBaht(sum.total)}</p>
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
         <table className="w-full min-w-[600px] text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className="bg-gray-50/80 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
             <tr>
               {showBranchColumn && <th className="px-4 py-2">สาขา</th>}
               <th className="px-4 py-2">วันที่</th>
@@ -128,7 +128,7 @@ export default async function BranchSalesReportPage({
           </thead>
           <tbody>
             {tableRows.map((r) => (
-              <tr key={r.id} className="border-t border-gray-100">
+              <tr key={r.id} className="border-t border-gray-100 transition-colors hover:bg-brand-50/40">
                 {showBranchColumn && <td className="px-4 py-2 text-gray-700">{r.branch}</td>}
                 <td className="px-4 py-2 text-gray-500">{formatThaiDate(r.date)}</td>
                 <td className="px-4 py-2 text-right text-gray-800">{formatBaht(r.storefront)}</td>

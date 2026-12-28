@@ -51,7 +51,7 @@ export default async function BranchRankingPage({
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">อันดับยอดขายรายสาขา</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-gray-900">อันดับยอดขายรายสาขา</h1>
         <Link href="/reports" className="text-sm text-brand-600 hover:underline">
           ← กลับไปหน้ารายงาน/วิเคราะห์
         </Link>
@@ -69,16 +69,16 @@ export default async function BranchRankingPage({
       </p>
 
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">ยอดขายรวมทั้งหมด</p>
-          <p className="mt-1 text-lg font-bold text-brand-700">{formatBaht(grand.total)} บาท</p>
+        <div className="rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-600 p-4 text-white shadow-md">
+          <p className="text-xs text-white/90">ยอดขายรวมทั้งหมด</p>
+          <p className="mt-1 text-2xl font-bold">{formatBaht(grand.total)} บาท</p>
         </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
+        <div className="rounded-2xl border border-gray-100 bg-white shadow-sm p-4">
           <p className="text-xs text-gray-500">หน้าร้าน (Storefront)</p>
           <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(grand.storefront)} บาท</p>
           <p className="mt-0.5 text-[11px] text-gray-400">{grand.total ? formatPercent(grand.storefront / grand.total) : "-"} ของยอดรวม</p>
         </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
+        <div className="rounded-2xl border border-gray-100 bg-white shadow-sm p-4">
           <p className="text-xs text-gray-500">Delivery (Grab + Lineman)</p>
           <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(grand.delivery)} บาท</p>
           <p className="mt-0.5 text-[11px] text-gray-400">{grand.total ? formatPercent(grand.delivery / grand.total) : "-"} ของยอดรวม</p>
@@ -88,7 +88,7 @@ export default async function BranchRankingPage({
       {/* มือถือ: การ์ดรายการ */}
       <div className="flex flex-col gap-2 sm:hidden">
         {ranked.map((r, i) => (
-          <div key={r.branch.id} className="rounded-xl border border-gray-200 bg-white p-3">
+          <div key={r.branch.id} className="rounded-2xl border border-gray-100 bg-white shadow-sm p-3">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 font-medium text-gray-800">
                 <span className="text-xs text-gray-400">#{i + 1}</span>
@@ -120,9 +120,9 @@ export default async function BranchRankingPage({
       </div>
 
       {/* จอใหญ่: ตาราง */}
-      <div className="hidden overflow-x-auto rounded-xl border border-gray-200 bg-white sm:block">
+      <div className="hidden overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm sm:block">
         <table className="w-full min-w-[720px] text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className="bg-gray-50/80 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
             <tr>
               <th className="px-3 py-2">อันดับ</th>
               <th className="px-3 py-2">สาขา</th>
@@ -135,8 +135,12 @@ export default async function BranchRankingPage({
           </thead>
           <tbody>
             {ranked.map((r, i) => (
-              <tr key={r.branch.id} className="border-t border-gray-100">
-                <td className="px-3 py-2 text-gray-400">{i + 1}</td>
+              <tr key={r.branch.id} className="border-t border-gray-100 transition-colors hover:bg-brand-50/40">
+                <td className="px-3 py-2">
+                  <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${i === 0 ? "bg-amber-400 text-white" : i === 1 ? "bg-slate-300 text-white" : i === 2 ? "bg-orange-300 text-white" : "bg-gray-100 text-gray-500"}`}>
+                    {i + 1}
+                  </span>
+                </td>
                 <td className="px-3 py-2 font-medium text-gray-800">
                   {r.branch.name}
                   {!r.branch.isActive && <span className="ml-1.5 text-xs font-normal text-gray-400">(ปิดสาขาแล้ว)</span>}
@@ -162,7 +166,7 @@ export default async function BranchRankingPage({
           </tbody>
           {ranked.length > 0 && (
             <tfoot>
-              <tr className="border-t-2 border-gray-200 bg-gray-50 font-semibold">
+              <tr className="border-t-2 border-gray-200 bg-gray-50 font-semibold text-gray-900">
                 <td className="px-3 py-2" colSpan={2}>
                   รวมทั้งหมด ({ranked.length} สาขา)
                 </td>

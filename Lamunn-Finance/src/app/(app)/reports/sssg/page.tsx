@@ -23,8 +23,8 @@ function ChangeBadge({ value, size = "xs" }: { value: number | null; size?: "xs"
 function SssgSkeleton() {
   return (
     <div className="mt-6 animate-pulse">
-      <div className="h-40 rounded-xl border border-gray-200 bg-white" />
-      <div className="mt-6 h-96 rounded-xl border border-gray-200 bg-white" />
+      <div className="h-40 rounded-2xl border border-gray-100 bg-white shadow-sm" />
+      <div className="mt-6 h-96 rounded-2xl border border-gray-100 bg-white shadow-sm" />
     </div>
   );
 }
@@ -41,7 +41,7 @@ export default async function SssgPage({ searchParams }: { searchParams: { year?
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">SSSG — ยอดขายสาขาเดิม (Same-Store Sales Growth)</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-gray-900">SSSG — ยอดขายสาขาเดิม (Same-Store Sales Growth)</h1>
         <Link href={`/reports?year=${year}&month=${month}`} className="text-xs font-medium text-gray-400 underline-offset-2 hover:text-brand-600 hover:underline">
           ← กลับหน้ารายงาน/วิเคราะห์
         </Link>
@@ -104,7 +104,7 @@ async function SssgData({ year, month, sort }: { year: number; month: number; so
 
   return (
     <>
-      <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-5">
+      <div className="mb-6 rounded-2xl border border-l-4 border-amber-100 border-l-amber-400 bg-white p-5 shadow-sm">
         <h2 className="mb-1 text-sm font-semibold text-amber-800">
           สาขาเดิม {sssg.comparable.length} สาขา — {thisLabel} vs {prevLabel}
         </h2>
@@ -113,7 +113,7 @@ async function SssgData({ year, month, sort }: { year: number; month: number; so
           <p className="text-sm text-gray-500">ไม่มีสาขาที่มีวันเปิดขายทั้งสองเดือน</p>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-amber-200 bg-white p-4 sm:col-span-1">
+            <div className="rounded-2xl bg-amber-50/70 p-4 sm:col-span-1">
               <p className="text-xs text-gray-500">รวมเฉลี่ย/วัน — {thisLabel}</p>
               <p className="mt-1 text-2xl font-bold text-gray-800">{formatBaht(sssg.current.avgPerDay)}</p>
               <ChangeBadge value={sssg.change} size="lg" />
@@ -124,7 +124,7 @@ async function SssgData({ year, month, sort }: { year: number; month: number; so
                 นับวันเปิดจริงรวม {sssg.current.openDays} สาขา-วัน เทียบ {sssg.previous.openDays} สาขา-วัน
               </p>
             </div>
-            <div className="rounded-xl border border-amber-200 bg-white p-4 sm:col-span-2">
+            <div className="rounded-2xl bg-amber-50/70 p-4 sm:col-span-2">
               <p className="mb-2 text-xs text-gray-500">แยกช่องทาง (เฉลี่ย/วันที่เปิดจริง รวมสาขาเดิม)</p>
               <table className="w-full text-sm">
                 <thead className="text-left text-xs text-gray-400">
@@ -174,7 +174,7 @@ async function SssgData({ year, month, sort }: { year: number; month: number; so
       {/* มือถือ: การ์ด */}
       <div className="flex flex-col gap-2 sm:hidden">
         {rows.map((r, i) => (
-          <div key={r.branch.id} className="rounded-xl border border-gray-200 bg-white p-3">
+          <div key={r.branch.id} className="rounded-2xl border border-gray-100 bg-white shadow-sm p-3">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 font-medium text-gray-800">
                 <span className="text-xs text-gray-400">#{i + 1}</span>
@@ -195,9 +195,9 @@ async function SssgData({ year, month, sort }: { year: number; month: number; so
       </div>
 
       {/* จอใหญ่: ตาราง */}
-      <div className="hidden overflow-x-auto rounded-xl border border-gray-200 bg-white sm:block">
+      <div className="hidden overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm sm:block">
         <table className="w-full min-w-[820px] text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className="bg-gray-50/80 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
             <tr>
               <th className="px-3 py-2">#</th>
               <th className="px-3 py-2">{sortLink("name", "สาขา", "left")}</th>
@@ -211,7 +211,7 @@ async function SssgData({ year, month, sort }: { year: number; month: number; so
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={r.branch.id} className="border-t border-gray-100">
+              <tr key={r.branch.id} className="border-t border-gray-100 transition-colors hover:bg-brand-50/40">
                 <td className="px-3 py-2 text-gray-400">{i + 1}</td>
                 <td className="px-3 py-2 font-medium text-gray-800">
                   {r.branch.name}

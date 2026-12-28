@@ -13,6 +13,41 @@ import AddDividendForm from "@/components/AddDividendForm";
 import DeleteDividendButton from "@/components/DeleteDividendButton";
 import DividendSourceToggle from "@/components/DividendSourceToggle";
 import type { DividendSource } from "@/lib/dividendSource";
+import { Banknote, Building2, Clock, Gift, Landmark, Lock, Music2, PiggyBank, Waves } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { PageHeader, Panel, Pill, tbodyRow, theadRow, type Tone } from "@/components/ui/FinanceUI";
+
+/** การ์ดแหล่งเงินแต่ละก้อน — ไอคอนสีบอกประเภท, ป้าย "กรอกเอง/จากระบบ" แทนข้อความในวงเล็บ */
+const ICON_TONE: Record<Tone, string> = {
+  brand: "bg-brand-50 text-brand-600",
+  sky: "bg-sky-50 text-sky-600",
+  emerald: "bg-emerald-50 text-emerald-600",
+  rose: "bg-rose-50 text-rose-600",
+  amber: "bg-amber-50 text-amber-600",
+  violet: "bg-violet-50 text-violet-600",
+  fuchsia: "bg-fuchsia-50 text-fuchsia-600",
+  teal: "bg-teal-50 text-teal-600",
+  slate: "bg-slate-100 text-slate-600",
+};
+function SourceCard({ label, icon: Icon, tone, manual, href, children }: { label: string; icon: LucideIcon; tone: Tone; manual?: boolean; href?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+      <div className="mb-2 flex items-center gap-2">
+        <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${ICON_TONE[tone]}`}>
+          <Icon className="h-5 w-5" />
+        </span>
+        <p className="text-sm font-semibold text-gray-700">{label}</p>
+        <Pill tone={manual ? "amber" : "slate"} className="ml-auto">{manual ? "กรอกเอง" : "จากระบบ"}</Pill>
+      </div>
+      <div className="flex-1">{children}</div>
+      {href && (
+        <Link href={href} className="mt-2 self-start text-xs font-medium text-brand-600 hover:underline">
+          ดูรายละเอียด →
+        </Link>
+      )}
+    </div>
+  );
+}
 
 export default async function CompanyStatusPage() {
   await requirePageOwner();
@@ -44,76 +79,72 @@ export default async function CompanyStatusPage() {
   return (
     <CompanyStatusProvider initialBank={bankBalance} initialTiktok={tiktokOutstanding}>
     <div>
-      <div className="mb-2 flex items-center gap-2">
-        <span className="rounded-full bg-purple-100 px-2.5 py-1 text-xs font-semibold text-purple-700">🔒 ส่วนตัว — เห็นได้คนเดียว</span>
-      </div>
-      <h1 className="mb-6 text-xl font-bold text-gray-800">สถานะการเงินบริษัท</h1>
+      <PageHeader
+        title="สถานะการเงินบริษัท"
+        right={
+          <Pill tone="violet">
+            <Lock className="h-3 w-3" /> ส่วนตัว — เห็นได้คนเดียว
+          </Pill>
+        }
+      />
 
-      <div className="mb-4 rounded-xl border border-brand-200 bg-brand-50 p-5">
-        <p className="text-sm font-medium text-brand-700">สินทรัพย์รวมโดยประมาณ (เงินในบัญชี + เงินสด + Credit Term ค้างรับ + เงินมัดจำ + เงินปันผลที่จ่ายไปแล้ว + เงินค้าง Tiktok)</p>
-        <p className="mt-1 text-3xl font-bold text-brand-700"><LiveTotal base={totalAssetsBase} /></p>
-      </div>
-
-      <div className="mb-8 rounded-xl border border-emerald-200 bg-emerald-50 p-5">
-        <p className="text-sm font-medium text-emerald-700">Cashflow ในบริษัท (เงินสด + เงินในบัญชี + Credit Term + เงินค้าง Tiktok)</p>
-        <p className="mt-1 text-3xl font-bold text-emerald-700"><LiveTotal base={cashflowBase} /></p>
+      <div className="mb-8 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-600 p-6 text-white shadow-md">
+          <Building2 className="absolute -right-4 -top-4 h-28 w-28 opacity-20" />
+          <p className="text-sm font-medium opacity-90">สินทรัพย์รวมโดยประมาณ</p>
+          <p className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl"><LiveTotal base={totalAssetsBase} /></p>
+          <p className="mt-2 text-xs opacity-80">บัญชี + เงินสด + Credit Term + มัดจำ + ปันผลที่จ่ายแล้ว + Tiktok</p>
+        </div>
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 p-6 text-white shadow-md">
+          <Waves className="absolute -right-4 -top-4 h-28 w-28 opacity-20" />
+          <p className="text-sm font-medium opacity-90">Cashflow ในบริษัท</p>
+          <p className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl"><LiveTotal base={cashflowBase} /></p>
+          <p className="mt-2 text-xs opacity-80">เงินสด + บัญชี + Credit Term + Tiktok</p>
+        </div>
       </div>
 
       <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <p className="text-xs text-gray-500">เงินในบัญชี (กรอกเอง)</p>
+        <SourceCard label="เงินในบัญชี" icon={Landmark} tone="sky" manual>
           <BankBalanceEdit />
-        </div>
+        </SourceCard>
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <p className="text-xs text-gray-500">เงินสด (ดึงจากระบบ)</p>
-          <p className="mt-1 text-2xl font-bold text-gray-800">{formatBaht(cash.balance)} บาท</p>
-          <Link href="/cash-status" className="mt-1 inline-block text-xs text-brand-600 hover:underline">
-            ดูรายละเอียด →
-          </Link>
-        </div>
+        <SourceCard label="เงินสด" icon={Banknote} tone="violet" href="/cash-status">
+          <p className="text-2xl font-bold text-gray-900">{formatBaht(cash.balance)} บาท</p>
+        </SourceCard>
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <p className="text-xs text-gray-500">Credit Term ค้างรับ (ดึงจากระบบ)</p>
-          <p className="mt-1 text-2xl font-bold text-gray-800">{formatBaht(creditTermOutstanding)} บาท</p>
-          <Link href="/credit-term" className="mt-1 inline-block text-xs text-brand-600 hover:underline">
-            ดูรายละเอียด →
-          </Link>
-        </div>
+        <SourceCard label="Credit Term ค้างรับ" icon={Clock} tone="amber" href="/credit-term">
+          <p className="text-2xl font-bold text-gray-900">{formatBaht(creditTermOutstanding)} บาท</p>
+        </SourceCard>
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <p className="text-xs text-gray-500">เงินค้าง Tiktok (กรอกเอง)</p>
+        <SourceCard label="เงินค้าง Tiktok" icon={Music2} tone="fuchsia" manual>
           <TiktokOutstandingEdit />
-        </div>
+        </SourceCard>
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <p className="text-xs text-gray-500">เงินมัดจำ (ดึงจากระบบ)</p>
-          <p className="mt-1 text-2xl font-bold text-gray-800">{formatBaht(depositTotal)} บาท</p>
-          <p className="mt-1 text-[11px] text-gray-400">ยอดที่จะได้คืนจริง — ถอด VAT ออกจากยอดที่กรอกแบบรวม VAT แล้ว</p>
+        <SourceCard label="เงินมัดจำ" icon={PiggyBank} tone="teal" href="/held-deposits">
+          <p className="text-2xl font-bold text-gray-900">{formatBaht(depositTotal)} บาท</p>
+          <p className="mt-1 text-[11px] text-gray-400">ยอดที่จะได้คืนจริง (ถอด VAT แล้ว)</p>
           {sumUnspecified > 0 && (
             <p className="mt-0.5 text-[11px] text-amber-600">มี {formatBaht(sumUnspecified)} บาท ยังไม่ระบุ VAT (นับตามหน้าตั๋วไปก่อน)</p>
           )}
-          <Link href="/held-deposits" className="mt-1 inline-block text-xs text-brand-600 hover:underline">
-            ดูรายละเอียด →
-          </Link>
-        </div>
+        </SourceCard>
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <p className="text-xs text-gray-500">เงินจ่ายปันผลแล้วสะสม (กรอกเอง)</p>
-          <p className="mt-1 text-2xl font-bold text-gray-800">{formatBaht(dividendTotal)} บาท</p>
-          <div className="mt-2 flex flex-col gap-0.5 text-xs">
-            <span className="text-amber-700">เงินสด {formatBaht(dividendCash)}</span>
-            <span className="text-sky-700">บัญชีบริษัท {formatBaht(dividendBank)}</span>
-            {dividendUnset > 0 && <span className="text-gray-400">ยังไม่ระบุ {formatBaht(dividendUnset)}</span>}
+        <SourceCard label="เงินจ่ายปันผลแล้วสะสม" icon={Gift} tone="rose" manual>
+          <p className="text-2xl font-bold text-gray-900">{formatBaht(dividendTotal)} บาท</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <Pill tone="amber">เงินสด {formatBaht(dividendCash)}</Pill>
+            <Pill tone="sky">บัญชีบริษัท {formatBaht(dividendBank)}</Pill>
+            {dividendUnset > 0 && <Pill tone="slate">ยังไม่ระบุ {formatBaht(dividendUnset)}</Pill>}
           </div>
-        </div>
+        </SourceCard>
       </div>
 
-      <h2 className="mb-3 text-sm font-semibold text-gray-700">ประวัติเงินปันผลที่จ่ายไป</h2>
-      <AddDividendForm />
-      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <Panel title="ประวัติเงินปันผลที่จ่ายไป" icon={Gift} tone="rose" bodyClassName="p-0">
+        <div className="px-5 pt-4">
+          <AddDividendForm />
+        </div>
+        <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className={theadRow}>
             <tr>
               <th className="px-4 py-2">วันที่</th>
               <th className="px-4 py-2 text-right">จำนวนเงิน</th>
@@ -124,9 +155,9 @@ export default async function CompanyStatusPage() {
           </thead>
           <tbody>
             {dividends.map((d) => (
-              <tr key={d.id} className="border-t border-gray-100">
+              <tr key={d.id} className={tbodyRow}>
                 <td className="px-4 py-2">{formatThaiDate(d.date)}</td>
-                <td className="px-4 py-2 text-right font-medium text-gray-800">{formatBaht(d.amount)}</td>
+                <td className="px-4 py-2 text-right font-bold text-gray-900">{formatBaht(d.amount)}</td>
                 <td className="px-4 py-2">
                   <DividendSourceToggle id={d.id} source={(d.source as DividendSource | null) ?? null} />
                 </td>
@@ -145,7 +176,8 @@ export default async function CompanyStatusPage() {
             )}
           </tbody>
         </table>
-      </div>
+        </div>
+      </Panel>
     </div>
     </CompanyStatusProvider>
   );

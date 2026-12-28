@@ -22,6 +22,8 @@ import { computeBranchDailyStats } from "@/lib/branchDailyStats";
 import BranchDailyAnalysis, { ANALYSIS_SORTS, type AnalysisSort, type AnalysisParams } from "./BranchDailyAnalysis";
 import SalesExplorer, { type ExplorerParams } from "./SalesExplorer";
 import { computeSalesExplorer } from "@/lib/salesExplorer";
+import { CalendarDays, CalendarRange, Gauge, History, Wallet } from "lucide-react";
+import { HeroStat, PageHeader, StatTile, tbodyRow, theadRow } from "@/components/ui/FinanceUI";
 
 function pct(current: number, previous: number): number | null {
   if (previous === 0) return current === 0 ? 0 : null;
@@ -32,10 +34,16 @@ function ChangeBadge({ value }: { value: number | null }) {
   if (value === null) return <span className="text-xs text-gray-400">-</span>;
   const up = value >= 0;
   return (
-    <span className={`text-xs font-medium ${up ? "text-emerald-600" : "text-red-600"}`}>
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${up ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"}`}>
       {up ? "▲" : "▼"} {formatPercent(Math.abs(value))}
     </span>
   );
+}
+
+/** ข้อความ ▲/▼ % สำหรับวางบนการ์ดพื้นสี (ป้ายสีเขียว/แดงของ ChangeBadge จะจมบนพื้นไล่โทน) */
+function fmtChange(value: number | null) {
+  if (value === null) return "-";
+  return `${value >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(value))}`;
 }
 
 function ReportsSkeleton() {
@@ -43,11 +51,11 @@ function ReportsSkeleton() {
     <div className="mt-6 animate-pulse">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="h-20 rounded-xl border border-gray-200 bg-white" />
+          <div key={i} className="h-20 rounded-2xl border border-gray-100 bg-white shadow-sm" />
         ))}
       </div>
-      <div className="mt-6 h-40 rounded-xl border border-gray-200 bg-white" />
-      <div className="mt-6 h-64 rounded-xl border border-gray-200 bg-white" />
+      <div className="mt-6 h-40 rounded-2xl border border-gray-100 bg-white shadow-sm" />
+      <div className="mt-6 h-64 rounded-2xl border border-gray-100 bg-white shadow-sm" />
     </div>
   );
 }
@@ -66,7 +74,7 @@ export default async function ReportsPage({
   const explorer = explorerParams(searchParams, year, month);
   return (
     <div>
-      <h1 className="mb-6 text-xl font-bold text-gray-800">ภาพรวมและวิเคราะห์ยอดขาย</h1>
+      <PageHeader title="รายงานการวิเคราะห์" subtitle="ภาพรวมยอดขาย เทียบเดือนก่อน/ปีก่อน และเจาะรายสาขา" />
       <MonthFilterBar basePath="/reports" year={year} month={month} />
       <Suspense fallback={<ReportsSkeleton />}>
         <ReportsData year={year} month={month} analysis={analysis.params} analysisRequested={analysis.requested} explorer={explorer.params} explorerRequested={explorer.requested} />
@@ -405,34 +413,46 @@ async function ReportsData({
 
   return (
     <>
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">ยอดขายรวมเดือนนี้ ({daysSoFar} วัน)</p>
-          <p className="mt-1 text-lg font-bold text-brand-700">{formatBaht(thisMonthTotal)}</p>
-          <ChangeBadge value={pct(thisMonthTotal, lastMonthMatchedTotal)} />
-          <span className="ml-1 text-xs text-gray-400">เทียบ {daysSoFar} วันแรกเดือนก่อน</span>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">เฉลี่ยต่อวัน (เดือนนี้)</p>
-          <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(dailyAverage)}</p>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">7 วันล่าสุด</p>
-          <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(thisWeekTotal)}</p>
-          <ChangeBadge value={pct(thisWeekTotal, prevWeekTotal)} />
-          <span className="ml-1 text-xs text-gray-400">เทียบ 7 วันก่อนหน้า</span>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">เดือนก่อน (เต็มเดือน)</p>
-          <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(lastMonthTotal)}</p>
-          <p className="mt-0.5 text-[11px] text-gray-400">{daysSoFar} วันแรก: {formatBaht(lastMonthMatchedTotal)}</p>
-        </div>
-        <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
-          <p className="text-xs text-brand-700">ยอดขายรวมทั้งปี {year + 543} (ถึง {thaiMonthLabel(year, month - 1)})</p>
-          <p className="mt-1 text-lg font-bold text-brand-700">{formatBaht(yearTotal)}</p>
-          <ChangeBadge value={pct(yearTotal, lastYearTotal)} />
-          <span className="ml-1 text-xs text-brand-600">เทียบปีก่อนช่วงเดียวกัน ({formatBaht(lastYearTotal)})</span>
-        </div>
+      <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <HeroStat
+          label={`ยอดขายรวมเดือนนี้ (${daysSoFar} วัน)`}
+          value={formatBaht(thisMonthTotal)}
+          tone="brand"
+          icon={Wallet}
+          sub={
+            <span className="inline-flex items-center gap-1.5">
+              <span className="rounded-full bg-white/20 px-2 py-0.5 font-semibold">{fmtChange(pct(thisMonthTotal, lastMonthMatchedTotal))}</span>
+              เทียบ {daysSoFar} วันแรกเดือนก่อน
+            </span>
+          }
+        />
+        <HeroStat
+          label={`ยอดขายรวมทั้งปี ${year + 543} (ถึง ${thaiMonthLabel(year, month - 1)})`}
+          value={formatBaht(yearTotal)}
+          tone="violet"
+          icon={CalendarRange}
+          sub={
+            <span className="inline-flex items-center gap-1.5">
+              <span className="rounded-full bg-white/20 px-2 py-0.5 font-semibold">{fmtChange(pct(yearTotal, lastYearTotal))}</span>
+              เทียบปีก่อนช่วงเดียวกัน ({formatBaht(lastYearTotal)})
+            </span>
+          }
+        />
+      </div>
+      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatTile label="เฉลี่ยต่อวัน (เดือนนี้)" value={formatBaht(dailyAverage)} tone="sky" icon={Gauge} />
+        <StatTile
+          label="7 วันล่าสุด"
+          value={formatBaht(thisWeekTotal)}
+          tone="emerald"
+          icon={CalendarDays}
+          sub={
+            <span className="inline-flex items-center gap-1.5">
+              <ChangeBadge value={pct(thisWeekTotal, prevWeekTotal)} /> เทียบ 7 วันก่อนหน้า
+            </span>
+          }
+        />
+        <StatTile label="เดือนก่อน (เต็มเดือน)" value={formatBaht(lastMonthTotal)} tone="slate" icon={History} sub={`${daysSoFar} วันแรก: ${formatBaht(lastMonthMatchedTotal)}`} />
       </div>
 
       <ReportSection
@@ -460,16 +480,16 @@ async function ReportsData({
           <p className="text-sm text-gray-500">ไม่มีสาขาที่มีวันเปิดขายทั้งสองเดือน</p>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-amber-200 bg-white p-4">
+            <div className="rounded-2xl bg-amber-50/70 p-4">
               <p className="text-xs text-gray-500">รวมเฉลี่ย/วัน สาขาเดิม — {thaiMonthLabel(year, month - 1)}</p>
-              <p className="mt-1 text-lg font-bold text-gray-800">{formatBaht(sssg.current.avgPerDay)}</p>
+              <p className="mt-1 text-2xl font-bold text-gray-900">{formatBaht(sssg.current.avgPerDay)}</p>
               <ChangeBadge value={sssg.change} />
               <span className="ml-1 text-xs text-gray-400">เทียบ {formatBaht(sssg.previous.avgPerDay)}/วัน ({sssgPrevLabel})</span>
               <p className="mt-2 border-t border-amber-100 pt-2 text-[11px] text-gray-400">
                 วันเปิดจริงรวม {sssg.current.openDays} สาขา-วัน เทียบ {sssg.previous.openDays} สาขา-วัน
               </p>
             </div>
-            <div className="rounded-xl border border-amber-200 bg-white p-4">
+            <div className="rounded-2xl bg-amber-50/70 p-4">
               <p className="text-xs text-gray-500">แยกช่องทาง (เฉลี่ย/วันที่เปิดจริง)</p>
               <div className="mt-2 flex flex-col gap-1 text-xs">
                 {(
@@ -510,7 +530,7 @@ async function ReportsData({
         >
           <div className="flex flex-col gap-1.5">
             {branchesUp.map((r) => (
-              <div key={r.branch.id} className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm">
+              <div key={r.branch.id} className="flex items-center justify-between rounded-xl bg-emerald-50/60 px-3 py-2 text-sm">
                 <span className="text-gray-800">
                   {r.branch.name}
                   {r.isPartialLastMonth && <span className="ml-1 text-xs font-normal text-amber-600">({r.matchedDays} วัน)</span>}
@@ -532,7 +552,7 @@ async function ReportsData({
         >
           <div className="flex flex-col gap-1.5">
             {branchesDown.map((r) => (
-              <div key={r.branch.id} className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm">
+              <div key={r.branch.id} className="flex items-center justify-between rounded-xl bg-rose-50/60 px-3 py-2 text-sm">
                 <span className="text-gray-800">
                   {r.branch.name}
                   {r.isPartialLastMonth && <span className="ml-1 text-xs font-normal text-amber-600">({r.matchedDays} วัน)</span>}
@@ -576,7 +596,7 @@ async function ReportsData({
               <span className="w-20 shrink-0 text-xs text-gray-500">{thaiMonthLabel(year, r.month).split(" ")[0]}</span>
               <div className="h-5 flex-1 overflow-hidden rounded-full bg-gray-100">
                 <div
-                  className="h-full rounded-full bg-brand-500"
+                  className="h-full rounded-full bg-gradient-to-r from-brand-400 to-indigo-500"
                   style={{ width: `${Math.max(2, (r.total / maxMonthlyTotal) * 100)}%` }}
                 />
               </div>
@@ -620,7 +640,7 @@ async function ReportsData({
       {/* มือถือ: การ์ดรายการ ไม่ต้องเลื่อนแนวนอน */}
       <div className="flex flex-col gap-2 sm:hidden">
         {ranking.map((r, i) => (
-          <div key={r.branch.id} className="rounded-xl border border-gray-200 bg-white p-3">
+          <div key={r.branch.id} className="rounded-2xl border border-gray-100 bg-white p-3 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 font-medium text-gray-800">
                 <span className="text-xs text-gray-400">#{i + 1}</span>
@@ -640,9 +660,9 @@ async function ReportsData({
       </div>
 
       {/* จอใหญ่: ตาราง */}
-      <div className="hidden overflow-x-auto rounded-xl border border-gray-200 bg-white sm:block">
+      <div className="hidden overflow-x-auto rounded-2xl border border-gray-100 bg-white sm:block">
         <table className="w-full min-w-[600px] text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className={theadRow}>
             <tr>
               <th className="px-3 py-2">อันดับ</th>
               <th className="px-3 py-2">สาขา</th>
@@ -653,15 +673,19 @@ async function ReportsData({
           </thead>
           <tbody>
             {ranking.map((r, i) => (
-              <tr key={r.branch.id} className="border-t border-gray-100">
-                <td className="px-3 py-2 text-gray-400">{i + 1}</td>
+              <tr key={r.branch.id} className={tbodyRow}>
+                <td className="px-3 py-2">
+                  <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${i === 0 ? "bg-amber-400 text-white" : i === 1 ? "bg-slate-300 text-white" : i === 2 ? "bg-orange-300 text-white" : "bg-gray-100 text-gray-500"}`}>
+                    {i + 1}
+                  </span>
+                </td>
                 <td className="px-3 py-2 font-medium text-gray-800">
                   {r.branch.name}
                   {!r.branch.isActive && <span className="ml-1.5 text-xs font-normal text-gray-400">(ปิดสาขาแล้ว)</span>}
                   {r.isNewBranch && <span className="ml-1.5 text-xs font-normal text-amber-600">(สาขาใหม่)</span>}
                   {r.isPartialLastMonth && <span className="ml-1.5 text-xs font-normal text-amber-600">(เทียบ {r.matchedDays} วัน)</span>}
                 </td>
-                <td className="px-3 py-2 text-right font-medium">{formatBaht(r.thisTotal)}</td>
+                <td className="px-3 py-2 text-right font-bold text-gray-900">{formatBaht(r.thisTotal)}</td>
                 <td className="px-3 py-2 text-right text-gray-500">{formatBaht(r.lastTotal)}</td>
                 <td className="px-3 py-2 text-right">
                   <ChangeBadge value={r.change} />
