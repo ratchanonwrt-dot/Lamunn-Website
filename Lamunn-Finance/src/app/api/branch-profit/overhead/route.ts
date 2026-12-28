@@ -59,3 +59,35 @@ export async function POST(req: NextRequest) {
   });
   return NextResponse.json({ item });
 }
+
+/** กรอกยอดของหมวดตายตัว (ค่าขนส่ง / พนักงานผลิต ฯลฯ) — หาแถวของหมวดนั้นในเดือนนั้น มีแล้วแก้ ไม่มีสร้างใหม่
+ * ไม่ได้ทำ unique index ที่ DB เลยรวมแถวซ้ำ (ถ้าเคยกดเพิ่มชื่อเดียวกันไว้) ให้เหลือแถวเดียวที่นี่ ยอดจะไม่ถูกนับซ้ำ */
+export async function PUT(req: NextRequest) {
+  const staff = await requireSectionApi("BRANCH_PROFIT", "edit");
+  if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const body = await req.json().catch(() => ({}));
+  const ym = parseYearMonth(body.year, body.month);
+  if (!ym) return NextResponse.json({ error: "เดือนไม่ถูกต้อง" }, { status: 400 });
+  const name = String(body.name ?? "").trim();
+  const amount = Number(body.amount);
+  if (!name) return NextResponse.json({ error: "กรอกชื่อรายการ" }, { status: 400 });
+  if (!Number.isFinite(amount) || amount < 0) return NextResponse.json({ error: "จำนวนเงินไม่ถูกต้อง" }, { status: 400 });
+
+  const existing = await prisma.branchOverheadItem.findMany({ where: { ...ym, name }, orderBy: { createdAt: "asc" } });
+  let item;
+  if (existing.length > 0) {
+    item = await prisma.branchOverheadItem.update({ where: { id: existing[0].id }, data: { amount } });
+    if (existing.length > 1) await prisma.branchOverheadItem.deleteMany({ where: { id: { in: existing.slice(1).map((e) => e.id) } } });
+  } else {
+    item = await prisma.branchOverheadItem.create({ data: { ...ym, name, amount } });
+  }
+  await logActivity({
+    staffId: staff.staffId,
+    staffName: staff.staffName,
+    action: "UPDATE",
+    entity: "BranchOverheadItem",
+    summary: `ค่า Operate ส่วนกลาง ${ym.month}/${ym.year}: ${name} = ${amount.toLocaleString("th-TH")} บาท`,
+  });
+  return NextResponse.json({ item });
+}

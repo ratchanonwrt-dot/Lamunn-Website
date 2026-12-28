@@ -57,6 +57,7 @@ async function BranchProfitData({ year, month, now }: { year: number; month: num
     { settingKey: BRANCH_PROFIT_SETTING_KEYS.setPrice, label: "ราคาต่อชุด", value: a.setPrice, kind: "baht" },
     { settingKey: BRANCH_PROFIT_SETTING_KEYS.setCost, label: "ต้นทุนวัตถุดิบ/ชุด", value: a.setCost, kind: "baht" },
     { settingKey: BRANCH_PROFIT_SETTING_KEYS.staffCostMonthly, label: "ค่าพนักงาน/สาขา/เดือน", value: a.staffCostMonthly, kind: "baht" },
+    { settingKey: BRANCH_PROFIT_SETTING_KEYS.internetCostMonthly, label: "ค่าเน็ต+โทร/สาขา/เดือน", value: a.internetCostMonthly, kind: "baht" },
   ];
 
   return (
@@ -65,7 +66,7 @@ async function BranchProfitData({ year, month, now }: { year: number; month: num
         <p className="mb-2 text-xs font-medium text-gray-500">สมมติฐานที่ใช้คำนวณ (กดเพื่อแก้ — มีผลกับทุกเดือนย้อนหลัง)</p>
         <BranchProfitAssumptionsEditor fields={fields} />
         <p className="mt-2 text-[11px] text-gray-400">
-          ค่าเช่าคิดแบบเดียวกับหน้า &quot;ค่าเช่า&quot; (หน้าร้าน×GP + Grab/Lineman×GP Delivery เทียบ Minimum) — ค่าเช่าคงที่/Minimum และค่าพนักงานคิดตามสัดส่วนวันที่มียอดขายจริง · VAT {formatPercent(a.vatRate)} ถอดจากยอดรวม VAT (×{Math.round(a.vatRate * 100)}/{100 + Math.round(a.vatRate * 100)}) — VAT ขายหักออก, VAT ค่าเช่า+GP ได้คืน
+          ค่าเช่าคิดแบบเดียวกับหน้า &quot;ค่าเช่า&quot; (หน้าร้าน×GP + Grab/Lineman×GP Delivery เทียบ Minimum) — ค่าเช่าคงที่/Minimum ค่าพนักงาน และค่าเน็ต+โทร คิดตามสัดส่วนวันที่มียอดขายจริง · VAT {formatPercent(a.vatRate)} ถอดจากยอดรวม VAT (×{Math.round(a.vatRate * 100)}/{100 + Math.round(a.vatRate * 100)}) — VAT ขายหักออก, VAT ค่าเช่า+GP ได้คืน
         </p>
       </div>
 
@@ -109,7 +110,7 @@ function MonthSummary({ m, isCurrentMonth }: { m: BranchProfitMonth; isCurrentMo
       </div>
       {isCurrentMonth && (
         <p className="mt-2 text-xs text-amber-600">
-          * เดือนนี้ยังไม่จบ — ค่าเช่า/ค่าพนักงานคิดตามวันที่มียอดถึงตอนนี้ แต่ค่า Operate ส่วนกลางคิดเต็มเดือนแล้ว กำไรจึงดูต่ำกว่าจริงจนกว่าจะปิดเดือน
+          * เดือนนี้ยังไม่จบ — ค่าเช่า/ค่าพนักงาน/ค่าเน็ตคิดตามวันที่มียอดถึงตอนนี้ แต่ค่า Operate ส่วนกลางคิดเต็มเดือนแล้ว กำไรจึงดูต่ำกว่าจริงจนกว่าจะปิดเดือน
         </p>
       )}
     </div>
@@ -121,6 +122,7 @@ const COLS: { key: keyof BranchProfitRow; label: string; sign: "+" | "-" }[] = [
   { key: "deliveryGp", label: "GP Delivery", sign: "-" },
   { key: "materialCost", label: "วัตถุดิบ", sign: "-" },
   { key: "staffCost", label: "พนักงาน", sign: "-" },
+  { key: "internetCost", label: "เน็ต+โทร", sign: "-" },
   { key: "overhead", label: "Operate กลาง", sign: "-" },
   { key: "outputVat", label: "VAT ขาย", sign: "-" },
   { key: "inputVat", label: "VAT คืน", sign: "+" },
@@ -135,7 +137,7 @@ function MonthTable({ m }: { m: BranchProfitMonth }) {
   const totalProfit = sum("profit");
   return (
     <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-      <table className="w-full min-w-[1100px] text-sm">
+      <table className="w-full min-w-[1200px] text-sm">
         <thead className="bg-gray-50 text-right text-xs text-gray-500">
           <tr>
             <th className="sticky left-0 bg-gray-50 px-3 py-2 text-left">สาขา — {thaiMonthLabel(m.year, m.month - 1)}</th>

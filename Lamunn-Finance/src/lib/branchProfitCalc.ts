@@ -8,6 +8,7 @@ export interface BranchProfitAssumptions {
   setPrice: number; // ราคาขายต่อชุด — ใช้แปลงยอดขายเป็นจำนวนชุด
   setCost: number; // ต้นทุนวัตถุดิบต่อชุด
   staffCostMonthly: number; // ค่าพนักงานต่อสาขาต่อเดือน (เต็มเดือน)
+  internetCostMonthly: number; // ค่าเน็ต+โทรศัพท์ต่อสาขาต่อเดือน (เต็มเดือน)
   vatRate: number;
 }
 
@@ -18,6 +19,7 @@ export const BRANCH_PROFIT_SETTING_KEYS = {
   setPrice: "branchProfitSetPrice",
   setCost: "branchProfitSetCost",
   staffCostMonthly: "branchProfitStaffCost",
+  internetCostMonthly: "branchProfitInternetCost",
 } as const satisfies Record<Exclude<keyof BranchProfitAssumptions, "vatRate">, string>;
 
 export const BRANCH_PROFIT_DEFAULTS: Omit<BranchProfitAssumptions, "vatRate"> = {
@@ -27,6 +29,7 @@ export const BRANCH_PROFIT_DEFAULTS: Omit<BranchProfitAssumptions, "vatRate"> = 
   setPrice: 139,
   setCost: 38,
   staffCostMonthly: 17000,
+  internetCostMonthly: 500,
 };
 
 /** อ่านสมมติฐานจากก้อน settings — ค่าที่ไม่เคยตั้ง/อ่านไม่ออกใช้ค่าเริ่มต้นที่เจ้าของกำหนดไว้ */
@@ -44,6 +47,7 @@ export function readBranchProfitAssumptions(settings: Record<string, string>): B
     setPrice: pick("setPrice"),
     setCost: pick("setCost"),
     staffCostMonthly: pick("staffCostMonthly"),
+    internetCostMonthly: pick("internetCostMonthly"),
     vatRate: Number.isFinite(vat) ? vat : 0.07,
   };
 }
@@ -71,6 +75,7 @@ export interface BranchProfitResult {
   sets: number;
   materialCost: number;
   staffCost: number;
+  internetCost: number;
   overhead: number;
   outputVat: number; // VAT ขายที่ต้องนำส่ง (หักออก)
   inputVat: number; // VAT ซื้อจากค่าเช่า+GP ที่ได้คืน (บวกกลับ)
@@ -110,12 +115,13 @@ export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAss
 
   // สาขาที่เปิด/ปิดกลางเดือน คิดค่าพนักงานตามวันที่มียอดขายจริง ไม่ใช่เต็ม 17,000
   const staffCost = a.staffCostMonthly * dayRatio;
+  const internetCost = a.internetCostMonthly * dayRatio;
 
   const vatFraction = a.vatRate / (1 + a.vatRate);
   const outputVat = totalSales * vatFraction;
   const inputVat = (rent + deliveryGp) * vatFraction;
 
-  const profit = totalSales - rent - deliveryGp - materialCost - staffCost - input.overheadShare - outputVat + inputVat;
+  const profit = totalSales - rent - deliveryGp - materialCost - staffCost - internetCost - input.overheadShare - outputVat + inputVat;
 
   return {
     totalSales,
@@ -125,6 +131,7 @@ export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAss
     sets,
     materialCost,
     staffCost,
+    internetCost,
     overhead: input.overheadShare,
     outputVat,
     inputVat,
@@ -132,3 +139,7 @@ export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAss
     margin: totalSales > 0 ? profit / totalSales : null,
   };
 }
+
+/** หมวดค่า Operate ส่วนกลางที่ต้องกรอกทุกเดือน — แสดงเป็นช่องตายตัวให้กรอกครบ ไม่ต้องพิมพ์ชื่อเอง
+ * (เก็บในตาราง branch_overhead_items โดยใช้ชื่อหมวดเป็น name; รายการที่ชื่อไม่ตรงหมวดถือเป็น "อื่น ๆ") */
+export const OVERHEAD_CATEGORIES = ["ค่าขนส่ง", "พนักงานขนส่ง", "พนักงานผลิต", "พนักงาน Office", "ค่าไฟครัวกลาง"] as const;
