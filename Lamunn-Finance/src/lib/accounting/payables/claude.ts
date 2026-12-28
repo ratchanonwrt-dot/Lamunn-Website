@@ -164,7 +164,6 @@ const clean = (value: string | null) => value?.trim() || null;
 const dateOrNull = (value: string | null) => (isIsoDate(value) ? value : null);
 
 export async function extractBills(data: Buffer, mimeType: string, branchNames: string[] = []): Promise<ExtractedBill[]> {
-  if (mimeType === "application/pdf" && data.includes("/Encrypt")) throw new Error("ไฟล์นี้ติดรหัสผ่าน AI อ่านไม่ได้ ให้ถ่ายรูปบิลแล้วส่งใหม่ หรือกด \"กรอกเอง\"");
   const result = await askClaude([fileBlock(data, mimeType), { type: "text", text: `${BILL_PROMPT}\n- rentBranch เลือกจากสาขาเหล่านี้ (บิลอาจพิมพ์เป็นภาษาไทย) ไม่แน่ใจให้เป็น null: ${branchNames.join(", ")}` }], billSchema, billParser, "medium");
   return result.bills.map((bill) => {
     const amountSatang = parseBaht(bill.amount);

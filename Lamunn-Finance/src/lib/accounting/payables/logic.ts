@@ -343,3 +343,6 @@ export function splitForLine(text: string, max = 4500): string[] {
   if (current) chunks.push(current);
   return chunks;
 }
+
+/** ขึ้นต้นข้อความของไฟล์ที่ยังไม่มีรหัสเปิด หน้าจอใช้ดูว่าต้องโชว์ช่องใส่รหัสไหม */
+export const LOCKED_FILE = "ไฟล์นี้ติดรหัสผ่าน";

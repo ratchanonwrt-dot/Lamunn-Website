@@ -10,7 +10,7 @@ import type { ExtractedBill, ExtractedStatement } from "../src/lib/accounting/pa
 import { checkStatementTotals, mergeStatements, sniffMime, statementContent } from "../src/lib/accounting/payables/claude";
 import { categoryGuide, CATEGORY_GROUPS, isCategory, summarizeExpenses, type ExpenseEntry } from "../src/lib/accounting/payables/categories";
 import { compareRent, findBranch, isRentBill, type RentBasis } from "../src/lib/accounting/payables/rentLogic";
-import { billTiming, dayLabel, invoiceKeyOf, matchTransfers, morningNotice, nextPayoutDate, payoutWeek, normalizePayee, parseBaht, pickVendor, normalizeAddress, roundNotice, splitForLine, type MatchItem, type MatchLine } from "../src/lib/accounting/payables/logic";
+import { billTiming, dayLabel, invoiceKeyOf, LOCKED_FILE, matchTransfers, morningNotice, nextPayoutDate, payoutWeek, normalizePayee, parseBaht, pickVendor, normalizeAddress, roundNotice, splitForLine, type MatchItem, type MatchLine } from "../src/lib/accounting/payables/logic";
 
 const host = (() => { try { return new URL(process.env.DATABASE_URL ?? "").hostname; } catch { return ""; } })();
 if (!["localhost", "127.0.0.1"].includes(host)) throw new Error("หยุด: สคริปต์นี้รันได้เฉพาะ DATABASE_URL ที่เป็น localhost");
@@ -208,6 +208,44 @@ async function claudeWorkspace() {
   check(sent[0].get("anthropic-workspace-id") === "wrkspc_test" && !sent[1].has("anthropic-workspace-id"), "ส่งรหัส workspace ให้ Claude เฉพาะเมื่อตั้งค่าไว้");
 }
 
+/** PDF จริงที่เข้ารหัสด้วยไลบรารีอื่น จะได้ไม่ใช่การตรวจโค้ดตัวเองกับตัวเอง */
+async function makePdf(text: string, options: object): Promise<Buffer> {
+  // @ts-expect-error ไลบรารีนี้ไม่มี type
+  const { default: PDFDocument } = await import("@react-pdf/pdfkit");
+  const doc = new PDFDocument({ info: { Title: "[test] (bill)" }, ...options });
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Uint8Array) => chunks.push(Buffer.from(chunk)));
+  const ended = new Promise((resolve) => doc.on("end", resolve));
+  doc.font("Helvetica").text(text);
+  doc.addPage().text("page two");
+  doc.end();
+  await ended;
+  return Buffer.concat(chunks);
+}
+
+async function readPdf(data: Buffer): Promise<{ text: string; title: string; pages: number }> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise;
+  const content = await (await doc.getPage(1)).getTextContent();
+  const info = (await doc.getMetadata()).info as { Title?: string };
+  return { text: content.items.map((i) => ("str" in i ? i.str : "")).join(""), title: info.Title ?? "", pages: doc.numPages };
+}
+
+async function lockedPdf() {
+  const { unlockPdf } = await import("../src/lib/accounting/payables/pdfUnlock");
+  for (const [pdfVersion, name] of [["1.3", "RC4 40 บิต"], ["1.4", "RC4 128 บิต"], ["1.6", "AES-128"]]) {
+    const locked = await makePdf("Total 12,881.00", { pdfVersion, userPassword: "12345678", ownerPassword: "owner" });
+    const opened = unlockPdf(locked, ["", "wrong", "12345678"]);
+    const read = opened && (await readPdf(opened));
+    check(!!opened && !opened.includes("/Encrypt") && read?.text === "Total 12,881.00" && read.title === "[test] (bill)" && read.pages === 2, `เปิดไฟล์ติดรหัสแบบ ${name} ได้ครบทุกหน้า`);
+    check(unlockPdf(locked, ["", "wrong"]) === null, `รหัสผิดเปิดไฟล์แบบ ${name} ไม่ได้`);
+  }
+  const printOnly = unlockPdf(await makePdf("open", { pdfVersion: "1.4", ownerPassword: "owner" }), [""]);
+  check(!!printOnly && (await readPdf(printOnly)).text === "open", "ไฟล์ที่ล็อกแค่การแก้ไขเปิดได้โดยไม่ต้องใส่รหัส");
+  const plain = await makePdf("plain", {});
+  check(unlockPdf(plain, []) === plain, "ไฟล์ปกติไม่ถูกแตะ");
+}
+
 async function googleIdentity() {
   const { generateKeyPairSync, sign } = await import("node:crypto");
   const { isOurGmailScript } = await import("../src/lib/accounting/payables/googleIdentity");
@@ -274,6 +312,26 @@ async function database() {
 
     const failing = await service.storeInbox({ source: "EMAIL", sourceRef: `[test]:${stamp}:fail`, data: PNG, fileName: "[test].png" });
     inboxIds.push(failing.id);
+    const secret = `[test]${stamp}`;
+    const lockedBill = await makePdf("locked bill", { pdfVersion: "1.6", userPassword: secret, ownerPassword: "owner" });
+    const lockedFile = await service.storeInbox({ source: "UPLOAD", sourceRef: `[test]${stamp}:locked`, data: lockedBill, fileName: "[test] locked.pdf" });
+    inboxIds.push(lockedFile.id);
+    const seen: Buffer[] = [];
+    const readLocked = () => service.processInbox(lockedFile.id, async (data) => { seen.push(data); return [bill("ร้านติดรหัส", 1288100)]; });
+    await readLocked();
+    const waiting = await prisma.accPayableInbox.findUniqueOrThrow({ where: { id: lockedFile.id } });
+    check(waiting.status === "FAILED" && !!waiting.errorMessage?.startsWith(LOCKED_FILE) && seen.length === 0, "ไฟล์ติดรหัสรอให้ใส่รหัส ไม่ส่งไปให้ AI");
+    const refused = await service.savePdfPassword(lockedFile.id, "wrong", "[test]").then(() => null, (e) => e);
+    check(refused instanceof service.PayableError && (await prisma.accPayablePdfPassword.count({ where: { password: "wrong" } })) === 0, "รหัสผิดแจ้งพนักงานและไม่ถูกจำ");
+    try {
+      await service.savePdfPassword(lockedFile.id, secret, "[test]");
+      const read = await readLocked();
+      for (const p of read ?? []) payableIds.add(p.id);
+      const after = await prisma.accPayableInbox.findUniqueOrThrow({ where: { id: lockedFile.id } });
+      check(read?.length === 1 && (await readPdf(seen[0])).text === "locked bill" && !Buffer.from(after.data).includes("/Encrypt"), "ใส่รหัสครั้งเดียว AI อ่านได้ และกดดูไฟล์ไม่ต้องใส่รหัสอีก");
+    } finally {
+      await prisma.accPayablePdfPassword.deleteMany({ where: { password: secret } });
+    }
     await service.processInbox(failing.id, async () => { throw new Error("AI ล่ม"); });
     check((await prisma.accPayableInbox.findUniqueOrThrow({ where: { id: failing.id } })).status === "FAILED", "AI ล่ม ไฟล์ยังอยู่และขึ้นสถานะไม่สำเร็จ");
     const retried = await service.processInbox(failing.id, async () => [bill("ร้านอ่านซ้ำ", 7000)]);
@@ -528,7 +586,7 @@ async function database() {
 
 pure();
 gmailScript();
-claudeWorkspace().then(googleIdentity).then(database).then(
+claudeWorkspace().then(lockedPdf).then(googleIdentity).then(database).then(
   () => console.log("✅ verify-payables ผ่านทั้งหมด"),
   (error) => { console.error(error); process.exitCode = 1; }
 );

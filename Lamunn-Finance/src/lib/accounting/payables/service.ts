@@ -5,7 +5,8 @@ import type { PayableActor } from "./access";
 import { isCategory } from "./categories";
 import { checkRents, NOT_RENT_WHERE, RENT_WHERE } from "./rent";
 import { isRentBill } from "./rentLogic";
-import { accountDigits, dedupeKeyOf, invoiceKeyOf, normalizeAddress, normalizePayee, pickVendor } from "./logic";
+import { unlockPdf } from "./pdfUnlock";
+import { accountDigits, dedupeKeyOf, invoiceKeyOf, LOCKED_FILE, normalizeAddress, normalizePayee, pickVendor } from "./logic";
 
 export type Tx = Prisma.TransactionClient;
 type Extractor = (data: Buffer, mimeType: string) => Promise<ExtractedBill[]>;
@@ -227,6 +228,32 @@ const readBills: Extractor = async (data, mimeType) => {
   return extractBills(data, mimeType, branches.map((b) => b.name));
 };
 
+/** ลองรหัสที่เคยใส่ไว้ทั้งหมด รวมไฟล์ที่ไม่ตั้งรหัสเปิด (ล็อกแค่การแก้ไข) และเลขทะเบียนบริษัทที่ห้างนิยมใช้เป็นรหัส */
+async function openPdf(data: Buffer): Promise<Buffer> {
+  if (!data.includes("/Encrypt")) return data;
+  const [saved, taxId] = await Promise.all([
+    prisma.accPayablePdfPassword.findMany({ select: { password: true } }),
+    prisma.setting.findUnique({ where: { key: "companyTaxId" } }),
+  ]);
+  const opened = unlockPdf(data, ["", accountDigits(taxId?.value), ...saved.map((s) => s.password)]);
+  if (!opened) throw new Error(`${LOCKED_FILE} ใส่รหัสครั้งเดียว ครั้งหน้าระบบเปิดให้เอง`);
+  return opened;
+}
+
+/** จำรหัสไว้เฉพาะเมื่อเปิดไฟล์นี้ได้จริง */
+export async function savePdfPassword(id: string, password: string, createdBy: string): Promise<void> {
+  const inbox = await prisma.accPayableInbox.findUnique({ where: { id }, select: { data: true } });
+  if (!inbox) throw new PayableError("ไม่พบไฟล์");
+  let opened: Buffer | null;
+  try {
+    opened = unlockPdf(Buffer.from(inbox.data), [password]);
+  } catch {
+    throw new PayableError("ระบบเปิดไฟล์แบบนี้ไม่ได้ ให้เปิดไฟล์แล้วพิมพ์เอง");
+  }
+  if (!opened) throw new PayableError("รหัสไม่ถูกต้อง ลองดูวิธีใส่รหัสในอีเมลที่ส่งบิลมา");
+  await prisma.accPayablePdfPassword.createMany({ data: [{ password, createdBy }], skipDuplicates: true });
+}
+
 export async function processInbox(id: string, extractor: Extractor = readBills): Promise<CreatedPayable[] | null> {
   const claimed = await prisma.accPayableInbox.updateMany({
     where: {
@@ -238,11 +265,14 @@ export async function processInbox(id: string, extractor: Extractor = readBills)
   if (claimed.count === 0) return null;
   const inbox = await prisma.accPayableInbox.findUniqueOrThrow({ where: { id } });
   try {
-    const bills = await extractor(Buffer.from(inbox.data), inbox.mimeType);
+    const original = Buffer.from(inbox.data);
+    const data = inbox.mimeType === "application/pdf" ? await openPdf(original) : original;
+    const bills = await extractor(data, inbox.mimeType);
     return await prisma.$transaction(async (tx) => {
       const closed = await tx.accPayableInbox.updateMany({
         where: { id, status: "PROCESSING", lockedAt: inbox.lockedAt },
-        data: { status: bills.length ? "DONE" : "IGNORED", lockedAt: null },
+        // เก็บฉบับที่ปลดรหัสแล้ว พนักงานกดดูบิลจะได้ไม่ต้องใส่รหัสอีก
+        data: { status: bills.length ? "DONE" : "IGNORED", lockedAt: null, ...(data !== original && { data }) },
       });
       if (closed.count === 0) return [];
       const created: CreatedPayable[] = [];

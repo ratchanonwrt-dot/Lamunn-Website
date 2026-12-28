@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@lamunn/db-finance";
 import { logActivity } from "@/lib/activityLog";
 import { requireSectionApi } from "@/lib/permissions";
-import { respond } from "@/lib/accounting/payables/http";
-import { PayableError, processInbox } from "@/lib/accounting/payables/service";
+import { requiredText, respond } from "@/lib/accounting/payables/http";
+import { PayableError, processInbox, savePdfPassword } from "@/lib/accounting/payables/service";
 
 export const maxDuration = 60;
 
@@ -34,10 +34,12 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   });
 }
 
-export async function POST(_req: Request, { params }: { params: { id: string } }) {
+export async function POST(req: Request, { params }: { params: { id: string } }) {
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   return respond(async () => {
+    const body = await req.json().catch(() => null);
+    if (body?.password !== undefined) await savePdfPassword(params.id, requiredText(body.password, "รหัสเปิดไฟล์", 127), staff.staffName);
     const created = await processInbox(params.id);
     if (created) return { created };
     const row = await prisma.accPayableInbox.findUnique({ where: { id: params.id }, select: { errorMessage: true } });

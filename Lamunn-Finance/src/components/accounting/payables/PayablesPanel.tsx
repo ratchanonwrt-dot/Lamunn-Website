@@ -8,7 +8,7 @@ import { AlertTriangle, ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft
 import AccountingDateInput from "../AccountingDateInput";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang, toBaht } from "@/lib/accounting/money";
-import { addDays, dayLabel, dayName, monthLabel, parseBaht, payoutWeek, type BillTiming, type PayableStatus } from "@/lib/accounting/payables/logic";
+import { addDays, dayLabel, dayName, LOCKED_FILE, monthLabel, parseBaht, payoutWeek, type BillTiming, type PayableStatus } from "@/lib/accounting/payables/logic";
 import { categoryLabel, categoryShort } from "@/lib/accounting/payables/categories";
 import { blankItem, CategorySelect, ItemsEditor, itemsTotal, type ItemForm } from "./CategoryFields";
 import type { RentCheck } from "@/lib/accounting/payables/rentLogic";
@@ -400,6 +400,8 @@ function PayableDetail({ row, waiting, canAct, branches }: { row: PayableRow; wa
 
 function FailedCard({ row, canEdit }: { row: FailedInbox; canEdit: boolean }) {
   const { call, busy, error } = usePayableApi();
+  const [password, setPassword] = useState("");
+  const locked = row.errorMessage?.startsWith(LOCKED_FILE);
   return (
     <li className="flex flex-wrap items-center gap-4 rounded-2xl border border-gray-200 bg-white px-4 py-3.5">
       <span aria-hidden className="h-10 w-1.5 shrink-0 rounded-full bg-gray-500" />
@@ -407,10 +409,16 @@ function FailedCard({ row, canEdit }: { row: FailedInbox; canEdit: boolean }) {
         <p className="break-words text-base font-semibold text-gray-900">{row.fileName}</p>
         <p className="text-sm text-gray-600">{[SOURCE_LABEL[row.source], row.sender, row.subject, formatAccountingDate(row.createdAt)].filter(Boolean).join(" · ")}</p>
         <p className="mt-1 text-sm font-medium text-red-700">{error ?? row.errorMessage}</p>
+        {canEdit && locked && (
+          <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void call(fileUrl(row.id), "POST", { password }); }}>
+            <input aria-label="รหัสเปิดไฟล์" placeholder="รหัสเปิดไฟล์" required maxLength={127} autoComplete="off" className={clsx(inputCls, "max-w-56")} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <button className={primaryBtn} disabled={busy}>{busy ? "กำลังอ่าน…" : "เปิดไฟล์ให้ AI อ่าน"}</button>
+          </form>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         {row.mimeType && <a href={fileUrl(row.id)} target="_blank" rel="noreferrer" className={secondaryBtn}><FileText size={15} />ดูไฟล์</a>}
-        {canEdit && row.mimeType && <button className={primaryBtn} disabled={busy} onClick={() => call(fileUrl(row.id), "POST")}>{busy ? "กำลังอ่าน…" : "ให้ AI อ่านอีกครั้ง"}</button>}
+        {canEdit && row.mimeType && <button className={locked ? secondaryBtn : primaryBtn} disabled={busy} onClick={() => call(fileUrl(row.id), "POST")}>{busy ? "กำลังอ่าน…" : "ให้ AI อ่านอีกครั้ง"}</button>}
         {canEdit && <button className={secondaryBtn} disabled={busy} onClick={() => call(fileUrl(row.id), "PATCH")}>พิมพ์เองแล้ว</button>}
       </div>
     </li>
