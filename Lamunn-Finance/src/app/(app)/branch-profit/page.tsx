@@ -74,7 +74,7 @@ async function BranchProfitData({ year, month, now }: { year: number; month: num
         tone={current.overheadTotal > 0 ? "fuchsia" : "amber"}
         defaultOpen={current.overheadTotal === 0}
       >
-        <BranchOverheadManager key={`${year}-${month}`} year={year} month={month} items={overheadItems} branchCount={current.rows.length} />
+        <BranchOverheadManager key={`${year}-${month}`} year={year} month={month} items={overheadItems} auto={current.overheadAuto} branchCount={current.rows.length} />
       </Collapsible>
 
       <Collapsible title="รายละเอียดค่าใช้จ่ายรายสาขา" badge={`${current.rows.length} สาขา`} tone="slate">
