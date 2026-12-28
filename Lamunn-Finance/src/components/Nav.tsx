@@ -133,7 +133,6 @@ const accountingLinks: NavLink[] = [
   { href: "/credit-term/billing", label: "วางบิล (Credit Term)", icon: Receipt, color: "bg-rose-100 text-rose-500", section: "CREDIT_TERM" },
   { href: "/accounting/live-payouts", label: "ทำจ่ายคนไลฟ์", icon: Banknote, color: "bg-lime-100 text-lime-600", section: "ACCOUNTING" },
   { href: "/accounting/payables", label: "รายการต้องชำระ", icon: FileInput, color: "bg-amber-100 text-amber-600", section: "ACCOUNTING" },
-  { href: "/accounting/rent-check", label: "ตรวจค่าเช่า", icon: Building2, color: "bg-rose-100 text-rose-600", section: "ACCOUNTING" },
   { href: "/accounting/payout-rounds", label: "รอบการตั้งโอน", icon: Send, color: "bg-sky-100 text-sky-600", section: "ACCOUNTING" },
   { href: "/accounting/payout-reconciliation", label: "กระทบยอดโอน", icon: FileCheck, color: "bg-emerald-100 text-emerald-600", section: "ACCOUNTING" },
   { href: "/accounting/payable-vendors", label: "คู่ค้ารับโอน", icon: Handshake, color: "bg-violet-100 text-violet-600", section: "ACCOUNTING" },
@@ -231,7 +230,6 @@ function usePayableBadges(enabled: boolean, pathname: string): Record<string, nu
       const c = await res.json();
       setBadges({
         "/accounting/payables": c.payables,
-        "/accounting/rent-check": c.rent,
         "/accounting/payout-rounds": c.rounds,
         "/accounting/payout-reconciliation": c.reconciliation,
       });

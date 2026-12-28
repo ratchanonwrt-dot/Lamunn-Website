@@ -69,7 +69,7 @@ async function main() {
   const add = async (b: ExtractedBill, day: string, approve = false) => {
     const { id } = await createManualPayable(b, "[test]");
     await arrived([id], day);
-    if (approve) await approvePayable(id, approver, false, "งวดก่อนเริ่มใช้ระบบเทียบ POS");
+    if (approve) await approvePayable(id, approver);
     return id;
   };
   const advance = async (name: string, items: [string, string, number][], day: string, approve: boolean, over: Partial<ExtractedBill> = {}) => {
@@ -79,7 +79,7 @@ async function main() {
     if (approve) await approvePayable(id, approver);
     return id;
   };
-  // สาขาและยอดขายเดือนก่อน ให้หน้าตรวจค่าเช่ามีตัวเลขเทียบ
+  // สาขาและยอดขายเดือนก่อน ให้บิลค่าเช่ามีตัวเลขเทียบ
   const branch = async (code: string, name: string, storefront: number, delivery: number, rentConfig: { gpPercentStorefront: number; gpPercentDelivery: number; minAmount?: number }) => {
     const { id } = await prisma.branch.upsert({ where: { code }, create: { code, name, type: "CASH", rentConfig: { create: { rentType: "GP", ...rentConfig } } }, update: {} });
     const days = Array.from({ length: 31 }, (_, i) => new Date(Date.UTC(2091, 11, i + 1)));
@@ -98,7 +98,7 @@ async function main() {
   };
 
   // รอบวันพฤหัสก่อน: โอนครบแต่หาไม่เจอหนึ่งยอด ให้เห็นหน้าเช็คยอดที่มีงานค้าง
-  const rent = bill("บริษัท ห้างบางนา จำกัด", 45000, "ค่าเช่าสาขาบางนา เดือน ธ.ค.", { whtSatang: 225000, invoiceNo: "R-2091-12", category: "branch.rent" });
+  const rent = bill("บริษัท ห้างบางนา จำกัด", 45000, "ค่าส่วนกลางสาขาบางนา เดือน ธ.ค.", { whtSatang: 225000, invoiceNo: "R-2091-12", category: "branch.utility" });
   // ยอดที่โอนแล้วหลายหมวด ให้หน้าสรุปค่าใช้จ่ายมีของให้ดู
   const settled: [string, number, string, string][] = [
     ["บริษัท เนยพรีเมียม จำกัด", 68400, "ค่าเนยและครีม เดือน ธ.ค.", "cogs.ingredient"],

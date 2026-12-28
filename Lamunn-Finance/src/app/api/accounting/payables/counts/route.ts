@@ -12,7 +12,6 @@ export async function GET() {
   const [counts, duties] = await Promise.all([payableCounts(), getDuties(staff)]);
   return NextResponse.json({
     payables: duties.APPROVER.mine ? counts.pending + counts.duplicate + counts.failed : 0,
-    rent: duties.APPROVER.mine ? counts.rent : 0,
     rounds: duties.PAYER.mine ? counts.approved + counts.inRound : 0,
     reconciliation: duties.RECONCILER.mine ? counts.unmatched + counts.sent : 0,
   });

@@ -42,11 +42,19 @@ export default async function ExpenseSummaryPage({ searchParams }: { searchParam
   const staff = await requireSectionPage("ACCOUNTING");
   const thisMonth = todayTH().slice(0, 7);
   const month = isIsoDate(`${searchParams.month}-01`) ? searchParams.month! : thisMonth;
-  const inMonth = { round: { plannedDate: { gte: new Date(`${month}-01T00:00:00Z`), lt: new Date(`${shiftMonth(month, 1)}-01T00:00:00Z`) } } };
+  const from = `${month}-01`;
+  const until = `${shiftMonth(month, 1)}-01`;
+  const inMonth = { round: { plannedDate: { gte: new Date(`${from}T00:00:00Z`), lt: new Date(`${until}T00:00:00Z`) } } };
 
   const [paid, missing, counts, duties] = await Promise.all([
     prisma.accPayable.findMany({
-      where: { status: { in: ["SENT", "PAID"] }, ...inMonth },
+      where: {
+        OR: [
+          { status: { in: ["SENT", "PAID"] }, ...inMonth },
+          // ปิดด้วยปุ่ม "จ่ายแล้ว" ไม่มีรอบโอน ใช้วันที่กดแทน (เวลาไทย)
+          { status: "PAID", roundId: null, approvedAt: { gte: new Date(`${from}T00:00:00+07:00`), lt: new Date(`${until}T00:00:00+07:00`) } },
+        ],
+      },
       include: { items: { orderBy: { seq: "asc" } }, round: { select: { plannedDate: true } } },
     }),
     prisma.accPayable.count({ where: { status: "UNMATCHED", ...inMonth } }),
@@ -56,7 +64,7 @@ export default async function ExpenseSummaryPage({ searchParams }: { searchParam
 
   // ใช้ยอดเต็มตามบิล: ภาษีที่หักไว้ก็เป็นค่าใช้จ่ายของบริษัท แค่นำส่งสรรพากรแทนที่จะโอนให้คู่ค้า
   const entries: ExpenseEntry[] = paid.flatMap((p) => {
-    const shared = { payeeName: p.payeeName, date: p.round!.plannedDate.toISOString().slice(0, 10), confirmed: p.status === "PAID", isAdvance: p.isAdvance };
+    const shared = { payeeName: p.payeeName, date: p.round ? p.round.plannedDate.toISOString().slice(0, 10) : todayTH(p.approvedAt!), confirmed: p.status === "PAID", isAdvance: p.isAdvance };
     return p.items.length
       ? p.items.map((i) => ({ ...shared, id: i.id, category: i.category, satang: toSatang(i.amount), description: i.description }))
       : [{ ...shared, id: p.id, category: p.category, satang: toSatang(p.amount), description: p.purpose }];
@@ -77,7 +85,7 @@ export default async function ExpenseSummaryPage({ searchParams }: { searchParam
         eyebrow={`ค่าใช้จ่ายเดือน ${monthLabel(month)}`}
         title={`${fmtSatang(expenseSatang)} บาท`}
         notes={[
-          "นับจากบิลที่ตั้งโอนแล้ว ตามวันของรอบโอน",
+          "นับจากบิลที่ตั้งโอนหรือจ่ายแล้ว ตามวันของรอบโอนหรือวันที่กดจ่ายแล้ว",
           unconfirmedSatang > 0 && `${fmtSatang(unconfirmedSatang)} บาท ยังรอเห็นใน statement`,
           missing > 0 && `ไม่พบยอดโอน ${missing} รายการ ยังไม่นับรวม`,
           separate && `แยกต่างหากอีก ${fmtSatang(separate.satang)} บาท ไม่รวมในยอดนี้`,

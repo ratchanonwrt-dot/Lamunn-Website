@@ -46,6 +46,7 @@ function pure() {
   const work = { toReview: 2, late: 1, duplicate: 0, failed: 0, toPay: { count: 3, satang: 100000 }, waitingStatement: 0 };
   check(morningNotice({ ...work, today: "2091-01-08" })!.includes("วันนี้วันโอน") && !morningNotice({ ...work, today: "2091-01-09" })!.includes("วันนี้วันโอน"), "แจ้ง Reiko เฉพาะวันจันทร์และพฤหัส");
   check(morningNotice({ ...work, toReview: 0, toPay: { count: 0, satang: 0 }, today: "2091-01-08" }) === null, "ไม่มีงานค้าง ไม่ส่ง LINE");
+  check(morningNotice({ ...work, rentBlocked: 2, today: "2091-01-09" })!.includes("ค่าเช่ายังไม่ตรงกับ POS 2 ใบ"), "สรุปงานเช้าบอกจำนวนบิลค่าเช่าที่ยังอนุมัติไม่ได้");
   const purposes = [
     { addressKey: normalizeAddress("ห้างทดสอบ สาขาบางนา กรุงเทพ 10260"), purpose: "ค่าเช่าบางนา" },
     { addressKey: normalizeAddress("ห้างทดสอบ สาขาเชียงใหม่ 50000"), purpose: "ค่าเช่าเชียงใหม่" },
@@ -273,7 +274,7 @@ async function googleIdentity() {
 async function database() {
   const { prisma } = await import("@lamunn/db-finance");
   const service = await import("../src/lib/accounting/payables/service");
-  const { checkRents, NOT_RENT_WHERE } = await import("../src/lib/accounting/payables/rent");
+  const { checkRents } = await import("../src/lib/accounting/payables/rent");
   const rounds = await import("../src/lib/accounting/payables/rounds");
   const statements = await import("../src/lib/accounting/payables/statements");
   const approver = { staffId: `[test]-a-${stamp}`, staffName: "[test] ผู้อนุมัติ", role: "STAFF" as const };
@@ -383,7 +384,7 @@ async function database() {
     await rejects(service.editPayable(other.id, changed), "มีอยู่ในระบบแล้ว", "แก้เลขที่บิลให้ชนใบเดิมไม่ได้");
     await service.approvePayable(invoice.id, approver, false);
     await prisma.accPayable.update({ where: { id: other.id }, data: { invoiceNo: "INV-7701" } });
-    await rejects(service.approvePayable(other.id, approver, false), "อนุมัติซ้ำไม่ได้", "อนุมัติบิลเลขที่เดียวกันสองใบไม่ได้");
+    await rejects(service.approvePayable(other.id, approver, false), "ทำซ้ำไม่ได้", "อนุมัติบิลเลขที่เดียวกันสองใบไม่ได้");
     const twins = (await Promise.all([ingest(bill("ร้านแฝด", 5100, { invoiceNo: "TW-001" })), ingest(bill("ร้านแฝด", 5200, { invoiceNo: "TW-001" }))])).flat();
     check(twins.filter((p) => p.duplicate).length === 1, "บิลเลขที่เดียวกันเข้าพร้อมกัน รับใบเดียว");
     const [wrong] = await ingest(bill("ร้านออกบิลผิด", 6000, { invoiceNo: "W-001" }));
@@ -395,9 +396,9 @@ async function database() {
     // อนุมัติ + จำว่าเป็นค่าอะไร + เตือนบัญชีเปลี่ยน
     const address = "99 ห้างทดสอบ สาขาบางนา";
     const [rent] = await ingest(bill("บริษัท ห้างทดสอบ จำกัด", 2000000, { payeeAddress: address, bankAccountNo: "111-1-11111-1", whtSatang: 100000 }));
-    const edit = { payeeName: "[test] บริษัท ห้างทดสอบ จำกัด", amountSatang: 2000000, whtSatang: 100000, purpose: "[test] ค่าเช่าสาขาบางนา", invoiceNo: null, dueDate: null, bankName: null, bankAccountNo: "111-1-11111-1", payeeAddress: address, category: "branch.rent", items: [] };
+    const edit = { payeeName: "[test] บริษัท ห้างทดสอบ จำกัด", amountSatang: 2000000, whtSatang: 100000, purpose: "[test] ค่าเช่าสาขาบางนา", invoiceNo: null, dueDate: null, bankName: null, bankAccountNo: "111-1-11111-1", payeeAddress: address, category: "branch.utility", items: [] };
     await service.editPayable(rent.id, edit);
-    await service.approvePayable(rent.id, approver, "vendor+purpose", "[test] เทียบไม่ได้");
+    await service.approvePayable(rent.id, approver, "vendor+purpose");
     const [nextRent] = await ingest(bill("บจก. ห้างทดสอบ", 2100000, { payeeAddress: address, bankAccountNo: "222-2-22222-2" }));
     const nextRow = await get(nextRent.id);
     check(nextRow.purpose === "[test] ค่าเช่าสาขาบางนา", "บิลเดือนถัดไปรู้เองว่าเป็นค่าอะไรจากชื่อและที่อยู่");
@@ -466,10 +467,8 @@ async function database() {
     const [good] = await ingest(mallBill(19000));
     const goodCheck = await rentOf(good.id);
     check(goodCheck.state === "match" && goodCheck.expectedSatang === 1900000 && goodCheck.guessed.length === 0, "บิลค่าเช่าเทียบกับยอดขายจริงของสาขาเฉพาะเดือนนั้น (ไม่รวม Shopee) ตรงทุกสตางค์");
-    const hidden = await prisma.accPayable.findMany({ where: { id: { in: [good.id, early1.id] }, ...NOT_RENT_WHERE }, select: { id: true } });
-    check(hidden.length === 1 && hidden[0].id === early1.id, "บิลค่าเช่าไม่ปนในหน้าตรวจบิล");
-    const [uncategorized] = await ingest(bill("ร้านไม่รู้หมวด", 1234, { category: null }));
-    check((await prisma.accPayable.count({ where: { id: uncategorized.id, ...NOT_RENT_WHERE } })) === 1, "บิลที่ยังไม่มีหมวดยังอยู่ในหน้าตรวจบิล");
+    const waitingBills = await prisma.accPayable.count({ where: { status: "PENDING" } });
+    check((await service.payableCounts()).pending === waitingBills, "ตัวเลขบิลรอตรวจนับค่าเช่ารวมอยู่ด้วย");
     await service.approvePayable(good.id, approver);
     check(Number((await get(good.id)).rentExpected) === 19000, "ค่าเช่าตรง อนุมัติได้เลย และเก็บยอดที่คำนวณไว้");
     const [again] = await ingest(mallBill(19001, { rentMonth: "2091-01" }));
@@ -478,7 +477,7 @@ async function database() {
     const [february] = await ingest(mallBill(27300, { rentMonth: "2091-02" }));
     const febCheck = await rentOf(february.id);
     check(febCheck.expectedSatang === 2500000 && febCheck.diffSatang === 230000, "ใช้ GP ที่ปรับใหม่ตามเดือนของบิล และบอกส่วนต่าง");
-    await rejects(service.approvePayable(february.id, approver), "ไม่ตรงกับยอดที่คำนวณจาก POS", "ค่าเช่าไม่ตรง อนุมัติโดยไม่ใส่เหตุผลไม่ได้");
+    await rejects(service.approvePayable(february.id, approver), "ไม่ตรงกับยอดที่คำนวณจาก POS", "ค่าเช่าไม่ตรง อนุมัติไม่ได้");
     const febEdit = { payeeName: "[test] ห้างค่าเช่า", amountSatang: 2730000, whtSatang: 0, purpose: "[test] ค่าเช่าและค่าไฟ", invoiceNo: null, dueDate: null, bankName: null, bankAccountNo: null, payeeAddress: "ชั้น G ห้องทดสอบ", category: null, items: [{ description: "[test] ค่าเช่า", category: "branch.rent", amountSatang: 2500000 }, { description: "[test] ค่าไฟ", category: "branch.utility", amountSatang: 230000 }] };
     await service.editPayable(february.id, febEdit);
     check((await rentOf(february.id)).state === "match", "แยกค่าไฟออกจากบิลแล้ว เทียบเฉพาะส่วนค่าเช่า");
@@ -492,8 +491,24 @@ async function database() {
     await service.setRentTarget(stranger.id, mall.id, "2091-03");
     check((await rentOf(stranger.id)).hints[0].includes("ไม่มียอดขาย"), "เดือนที่ไม่มียอดขาย ขึ้นว่าเทียบไม่ได้");
     await rejects(service.setRentTarget(stranger.id, "ไม่มีจริง", "2091-03"), "ไม่พบสาขา", "เลือกสาขาที่ไม่มีจริงไม่ได้");
-    await service.approvePayable(stranger.id, approver, false, "[test] เช็คกับห้างแล้ว");
-    check((await get(stranger.id)).rentNote === "[test] เช็คกับห้างแล้ว", "เก็บเหตุผลที่อนุมัติทั้งที่เทียบไม่ได้");
+    await rejects(service.approvePayable(stranger.id, approver), "ยังเทียบค่าเช่าไม่ได้", "ค่าเช่าเทียบไม่ได้ อนุมัติไม่ได้");
+    check((await get(stranger.id)).status === "PENDING", "อนุมัติไม่ผ่านแล้วบิลยังรอตรวจอยู่");
+
+    // จ่ายแล้วนอกรอบ
+    await service.markPaid(stranger.id, approver);
+    const strangerPaid = await get(stranger.id);
+    check(strangerPaid.status === "PAID" && strangerPaid.roundId === null && strangerPaid.approvedByName === approver.staffName && strangerPaid.statusNote!.includes("จ่ายแล้วนอกรอบ"), "ค่าเช่าที่จ่ายไปแล้วบันทึกว่าจ่ายได้ และรู้ว่าใครกด");
+    await rejects(service.markPaid(stranger.id, approver), "เปลี่ยนสถานะไปแล้ว", "กดจ่ายแล้วซ้ำไม่ได้");
+    await rejects(rounds.openRound("2091-01-05", [stranger.id], payer), "ถูกย้ายไปแล้ว", "บิลที่จ่ายแล้วดึงเข้ารอบตั้งโอนไม่ได้");
+    const [cash] = await ingest(bill("ร้านจ่ายสด", 45600, { invoiceNo: "INV-8801" }));
+    await service.markPaid(cash.id, approver);
+    const [cashAgain] = await ingest(bill("ร้านจ่ายสด", 45700, { invoiceNo: "INV-8801" }));
+    check(cashAgain.duplicate, "บิลเลขที่เดิมที่จ่ายแล้วส่งมาอีก ถูกจับว่าซ้ำ");
+    await service.restorePayable(cash.id);
+    const undone = await get(cash.id);
+    check(undone.status === "PENDING" && undone.approvedByName === null && undone.statusNote === null, "กดจ่ายแล้วผิดใบ ย้อนกลับมารอตรวจได้");
+    const [noCategory] = await ingest(bill("ร้านไม่รู้หมวด", 1234, { category: null }));
+    await rejects(service.markPaid(noCategory.id, approver), "เลือกหมวด", "ไม่มีหมวด กดจ่ายแล้วไม่ได้");
 
     // รอบตั้งโอน
     const names = ["ร้านหนึ่ง", "ร้านสอง", "ร้านสาม", "ร้านสี่"];

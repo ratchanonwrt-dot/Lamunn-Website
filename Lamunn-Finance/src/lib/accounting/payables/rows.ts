@@ -1,6 +1,7 @@
 import type { Prisma } from "@lamunn/db-finance";
 import type { PayableRow } from "@/components/accounting/payables/PayablesPanel";
 import { toSatang } from "../money";
+import type { RentCheck } from "./rentLogic";
 import { billTiming, todayTH } from "./logic";
 
 export const ROW_INCLUDE = {
@@ -13,8 +14,7 @@ export type KnownVendor = { nameKey: string; companyKey: string; category: strin
 
 const iso = (date: Date | null | undefined) => date?.toISOString().slice(0, 10) ?? null;
 
-/** แถวบิลที่หน้าตรวจบิลและหน้าตรวจค่าเช่าใช้การ์ดเดียวกันแสดง */
-export function toPayableRow(r: Payable, vendors: KnownVendor[], today: string): PayableRow {
+export function toPayableRow(r: Payable, vendors: KnownVendor[], today: string, rent: RentCheck | null): PayableRow {
   const arrivedOn = todayTH(r.createdAt);
   const waiting = ["PENDING", "DUPLICATE", "APPROVED"].includes(r.status);
   const timing = waiting ? billTiming({ arrivedOn, dueDate: iso(r.dueDate), today }) : null;
@@ -48,6 +48,9 @@ export function toPayableRow(r: Payable, vendors: KnownVendor[], today: string):
     payoutDate: iso(r.round?.plannedDate) ?? timing?.payout ?? null,
     timing,
     duplicate: null,
-    rent: null,
+    rent,
+    rentExpectedSatang: r.rentExpected === null ? null : toSatang(r.rentExpected),
+    // ปิดด้วยปุ่ม "จ่ายแล้ว" ไม่ได้ผ่านรอบโอน จึงยังย้อนกลับได้ถ้ากดผิด
+    canUndoPaid: r.status === "PAID" && !r.roundId && !r.statementLineId,
   };
 }

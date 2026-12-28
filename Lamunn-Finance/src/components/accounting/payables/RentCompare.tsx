@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { AlertTriangle, Check } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown } from "lucide-react";
 import { fmtSatang } from "@/lib/accounting/money";
 import { monthLabel, shiftMonth } from "@/lib/accounting/payables/logic";
 import type { RentCheck } from "@/lib/accounting/payables/rentLogic";
@@ -15,12 +15,26 @@ export function rentVerdict(rent: RentCheck): string {
   return `บิล${rent.state === "over" ? "มากกว่า" : "น้อยกว่า"} ${fmtSatang(Math.abs(rent.diffSatang!))}`;
 }
 
+/** ป้ายบนแถวบิลที่ปนกับบิลอื่น จึงต้องขึ้นต้นว่า "ค่าเช่า" ให้รู้ว่าตัวเลขต่างคือเรื่องอะไร */
 export function RentChip({ rent }: { rent: RentCheck }) {
   const color = rent.state === "match" ? "bg-emerald-100 text-emerald-800" : rent.state === "unknown" ? "bg-amber-100 text-amber-900" : "bg-red-100 text-red-800";
-  return <span className={clsx("rounded-full px-2.5 py-0.5 text-xs font-semibold", color)}>{rentVerdict(rent)}</span>;
+  return <span className={clsx("rounded-full px-2.5 py-0.5 text-xs font-semibold", color)}>{rent.diffSatang === null || rent.state === "match" ? `ค่าเช่า${rentVerdict(rent)}` : `ค่าเช่า${rent.state === "over" ? "เกิน" : "ขาด"} ${fmtSatang(Math.abs(rent.diffSatang))}`}</span>;
 }
 
-/** คำถามเดียวของหน้านี้: บิลห้างกับยอดที่เราคำนวณต่างกันเท่าไร จึงวางสองยอดคู่กันและส่วนต่างตัวใหญ่ */
+/** แจ้งเตือนบรรทัดเดียวบนบิล กดแล้วค่อยเห็นว่าคำนวณมาอย่างไร บิลอื่นในหน้าเดียวกันจะได้ไม่ถูกเบียด */
+export function RentNotice({ rent, open, onToggle }: { rent: RentCheck; open: boolean; onToggle: () => void }) {
+  const good = rent.state === "match";
+  const text = good ? "ค่าเช่าตรงกับ POS อนุมัติได้" : rent.state === "unknown" ? "ยังเทียบค่าเช่าไม่ได้ อนุมัติไม่ได้" : `ค่าเช่าไม่ตรง ${rentVerdict(rent)} บาท อนุมัติไม่ได้`;
+  return (
+    <button type="button" aria-expanded={open} onClick={onToggle} className={clsx("flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left", good ? "border-emerald-300 bg-emerald-50 text-emerald-900" : rent.state === "unknown" ? "border-amber-400 bg-amber-50 text-amber-950" : "border-red-300 bg-red-50 text-red-900")}>
+      {good ? <Check size={20} strokeWidth={3} className="shrink-0" aria-hidden /> : <AlertTriangle size={20} className="shrink-0" aria-hidden />}
+      <span className="min-w-0 flex-1 text-base font-bold">{text}</span>
+      <span className="flex shrink-0 items-center gap-1 text-sm font-semibold underline underline-offset-4">{open ? "ซ่อน" : "ดูรายละเอียด"}<ChevronDown size={16} className={clsx("transition-transform", open && "rotate-180")} aria-hidden /></span>
+    </button>
+  );
+}
+
+/** คำถามเดียวของส่วนนี้: บิลห้างกับยอดที่เราคำนวณต่างกันเท่าไร จึงวางสองยอดคู่กันและส่วนต่างตัวใหญ่ */
 export default function RentCompare({ rent, branches, canAct, busy, onTarget }: {
   rent: RentCheck;
   branches: { id: string; name: string }[];

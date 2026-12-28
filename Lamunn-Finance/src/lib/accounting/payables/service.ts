@@ -3,7 +3,7 @@ import { fmtSatang, toBaht, toSatang } from "../money";
 import { extractBills, sniffMime, type ExtractedBill } from "./claude";
 import type { PayableActor } from "./access";
 import { isCategory } from "./categories";
-import { checkRents, NOT_RENT_WHERE, RENT_WHERE } from "./rent";
+import { checkRents } from "./rent";
 import { isRentBill } from "./rentLogic";
 import { unlockPdf } from "./pdfUnlock";
 import { accountDigits, dedupeKeyOf, invoiceKeyOf, LOCKED_FILE, normalizeAddress, normalizePayee, pickVendor } from "./logic";
@@ -393,33 +393,48 @@ export async function editPayable(id: string, edit: PayableEdit): Promise<void> 
   }
 }
 
-export async function approvePayable(id: string, actor: PayableActor, remember: false | "vendor" | "vendor+purpose" = false, rentNote: string | null = null): Promise<void> {
+type Remember = false | "vendor" | "vendor+purpose";
+
+export const approvePayable = (id: string, actor: PayableActor, remember: Remember = false) => settle(id, actor, remember, false);
+
+/** บิลที่จ่ายไปแล้วนอกระบบ (โอนด่วน เงินสด หักบัญชี): ปิดบิลโดยไม่เข้ารอบตั้งโอน ไม่งั้นจะถูกโอนซ้ำ
+ * ค่าเช่าที่ยอดไม่ตรงก็บันทึกได้ เพราะเงินออกไปแล้ว การห้ามมีแต่ทำให้บิลค้าง */
+export const markPaid = (id: string, actor: PayableActor, remember: Remember = false) => settle(id, actor, remember, true);
+
+async function settle(id: string, actor: PayableActor, remember: Remember, paid: boolean): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const row = await tx.accPayable.findUnique({ where: { id }, include: { items: true } });
     if (!row) throw new PayableError("ไม่พบรายการ");
-    if (!row.purpose.trim()) throw new PayableError("กรุณาระบุว่าเป็นค่าอะไรก่อนอนุมัติ");
-    if (row.items.length === 0 && !row.category) throw new PayableError("กรุณาเลือกหมวดค่าใช้จ่ายก่อนอนุมัติ");
+    if (!row.purpose.trim()) throw new PayableError("กรุณาระบุก่อนว่าเป็นค่าอะไร");
+    if (row.items.length === 0 && !row.category) throw new PayableError("กรุณาเลือกหมวดค่าใช้จ่ายก่อน");
     if (toSatang(row.amount) - toSatang(row.whtAmount) <= 0) throw new PayableError("ยอดโอนต้องมากกว่า 0 บาท");
     // ด่านสุดท้ายก่อนเงินออก: เลขที่บิลอาจเพิ่งถูกแก้ให้ตรงกับใบที่อนุมัติไปแล้ว
     await lockDedupe(tx);
     if (!row.dedupeKey?.endsWith(`#${id}`) && (await findSameInvoice(tx, row, COMMITTED))) {
-      throw new PayableError(`บิลเลขที่ ${row.invoiceNo} ของรายนี้อนุมัติไปแล้ว อนุมัติซ้ำไม่ได้`);
+      throw new PayableError(`บิลเลขที่ ${row.invoiceNo} ของรายนี้อนุมัติหรือจ่ายไปแล้ว ทำซ้ำไม่ได้`);
     }
     // คำนวณใหม่ตรงนี้ ไม่เชื่อผลจากหน้าจอ เพราะยอด POS หรือบิลใบอื่นของสาขาอาจเพิ่งเปลี่ยน
     const rent = isRentBill(row) ? (await checkRents([row], tx)).get(id)! : null;
-    if (rent && rent.state !== "match" && !rentNote) {
-      throw new PayableError("ค่าเช่าไม่ตรงกับยอดที่คำนวณจาก POS กรุณาใส่เหตุผลในหน้าตรวจค่าเช่าก่อนอนุมัติ");
+    if (!paid && rent && rent.state !== "match") {
+      throw new PayableError(rent.state === "unknown" ? `ยังเทียบค่าเช่าไม่ได้ จึงอนุมัติไม่ได้: ${rent.hints[0]}` : "ค่าเช่าไม่ตรงกับยอดที่คำนวณจาก POS จึงอนุมัติไม่ได้");
     }
     const rentData = rent && {
       rentBranchId: rent.branchId,
       rentMonth: rent.month,
       rentExpected: rent.expectedSatang === null ? null : toBaht(rent.expectedSatang),
-      rentNote: rent.state === "match" ? null : rentNote,
+      rentNote: null,
     };
     const result = await tx.accPayable.updateMany({
       // updatedAt: ถ้ามีคนแก้ยอดระหว่างที่อีกคนกดอนุมัติ ต้องไม่อนุมัติยอดที่ผู้อนุมัติไม่ได้เห็น
       where: { id, status: "PENDING", updatedAt: row.updatedAt },
-      data: { status: "APPROVED", approvedById: actor.staffId, approvedByName: actor.staffName, approvedAt: new Date(), statusNote: null, ...rentData },
+      data: {
+        status: paid ? "PAID" : "APPROVED",
+        approvedById: actor.staffId,
+        approvedByName: actor.staffName,
+        approvedAt: new Date(),
+        statusNote: paid ? `จ่ายแล้วนอกรอบตั้งโอน (โดย ${actor.staffName})` : null,
+        ...rentData,
+      },
     });
     if (result.count === 0) throw new PayableError("รายการนี้เปลี่ยนสถานะไปแล้ว กรุณารีเฟรช");
     if (remember) await rememberVendor(tx, row, remember === "vendor+purpose", actor.staffName);
@@ -518,24 +533,26 @@ export async function confirmNotDuplicate(id: string, actor: PayableActor): Prom
   await transition(id, "DUPLICATE", { status: "PENDING", dedupeKey: `${dedupeKeyOf(row.payeeKey, toSatang(row.amount))}#${id}` });
 }
 
+/** บิลที่ปิดด้วยปุ่ม "จ่ายแล้ว" ไม่เคยอยู่ในรอบโอนและไม่ได้จับคู่กับ statement */
+const OUTSIDE_ROUND = { roundId: null, statementLineId: null };
+
 export async function restorePayable(id: string): Promise<void> {
   const row = await prisma.accPayable.findUnique({ where: { id }, select: { dedupeKey: true } });
   if (!row) throw new PayableError("ไม่พบรายการ");
-  await transition(id, "REJECTED", { status: row.dedupeKey ? "PENDING" : "DUPLICATE", statusNote: null });
+  const back = { status: row.dedupeKey ? ("PENDING" as const) : ("DUPLICATE" as const), statusNote: null, approvedById: null, approvedByName: null, approvedAt: null, rentExpected: null };
+  // เผื่อกด "จ่ายแล้ว" ผิดใบ ย้อนได้เฉพาะที่ไม่ได้ผ่านรอบโอน ที่โอนจริงแล้วห้ามกลับมาจ่ายอีก
+  const result = await prisma.accPayable.updateMany({ where: { id, OR: [{ status: "REJECTED" }, { status: "PAID", ...OUTSIDE_ROUND }] }, data: back });
+  if (result.count === 0) throw new PayableError("รายการนี้เปลี่ยนสถานะไปแล้ว กรุณารีเฟรช");
 }
 
 export async function payableCounts() {
-  const [groups, pending, rent, failed] = await Promise.all([
+  const [groups, failed] = await Promise.all([
     prisma.accPayable.groupBy({ by: ["status"], _count: { _all: true } }),
-    prisma.accPayable.count({ where: { status: "PENDING", ...NOT_RENT_WHERE } }),
-    prisma.accPayable.count({ where: { status: "PENDING", ...RENT_WHERE } }),
     prisma.accPayableInbox.count({ where: { status: "FAILED" } }),
   ]);
   const count = (status: string) => groups.find((g) => g.status === status)?._count._all ?? 0;
   return {
-    /** ไม่รวมค่าเช่า ซึ่งตรวจที่หน้าแยก */
-    pending,
-    rent,
+    pending: count("PENDING"),
     duplicate: count("DUPLICATE"),
     approved: count("APPROVED"),
     inRound: count("IN_ROUND"),
