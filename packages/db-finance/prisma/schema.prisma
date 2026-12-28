@@ -1405,3 +1405,219 @@ model AccStaffSignature {
   @@index([staffId, createdAt])
   @@map("acc_staff_signatures")
 }
+
+// ================================================================
+// ตรวจสอบยอดโอน: บิลจาก LINE/อีเมล → บัญชีอนุมัติ → การเงินตั้งโอนเป็นรอบ → กระทบกับ statement
+// เป็นงานติดตามการจ่ายเงินเท่านั้น ไม่ลงบัญชีและไม่สั่งธนาคารโอนเอง
+// ================================================================
+
+enum AccPayableSource {
+  LINE
+  EMAIL
+  UPLOAD
+  MANUAL
+
+  @@map("acc_payable_source")
+}
+
+enum AccPayableInboxStatus {
+  QUEUED
+  PROCESSING
+  DONE
+  IGNORED // AI อ่านแล้วไม่ใช่บิลที่ต้องจ่าย (รูปทั่วไป สลิป ใบเสร็จ)
+  FAILED
+
+  @@map("acc_payable_inbox_status")
+}
+
+enum AccPayableStatus {
+  PENDING // รอบัญชีตรวจ/อนุมัติ
+  DUPLICATE // ชื่อ+ยอดตรงกับรายการเดิม รอคนยืนยันว่าซ้ำจริงหรือไม่
+  APPROVED // รอการเงินดึงเข้ารอบ
+  IN_ROUND // อยู่ในรอบที่ยังไม่ส่ง
+  SENT // การเงินแจ้งว่าตั้งโอนแล้ว รอพิสูจน์กับ statement
+  PAID // เจอเงินออกจริง หรือคนยืนยันพร้อมเหตุผล
+  UNMATCHED // statement ครอบคลุมวันโอนแล้วแต่หายอดไม่เจอ
+  REJECTED
+
+  @@map("acc_payable_status")
+}
+
+enum AccPayoutRoundStatus {
+  OPEN
+  SUBMITTED
+
+  @@map("acc_payout_round_status")
+}
+
+enum AccPayableDutyType {
+  APPROVER
+  PAYER
+  RECONCILER
+
+  @@map("acc_payable_duty_type")
+}
+
+enum AccLineNoticeStatus {
+  NONE
+  SENT
+  FAILED
+
+  @@map("acc_line_notice_status")
+}
+
+// ไฟล์ต้นทางเก็บก่อนส่งให้ AI เสมอ เพราะ LINE ลบไฟล์ทิ้งเองและ AI อาจล่มชั่วคราว จะได้อ่านซ้ำได้
+model AccPayableInbox {
+  id           String                @id @default(cuid())
+  source       AccPayableSource
+  sourceRef    String                @unique // id ข้อความ LINE / อีเมล+ลำดับไฟล์แนบ — กันระบบต้นทางส่งซ้ำ
+  sender       String?
+  subject      String?
+  fileName     String
+  mimeType     String
+  data         Bytes
+  status       AccPayableInboxStatus @default(QUEUED)
+  attempts     Int                   @default(0)
+  lockedAt     DateTime?
+  errorMessage String?
+  createdBy    String?
+  payables     AccPayable[]
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  @@index([status, createdAt])
+  @@map("acc_payable_inbox")
+}
+
+model AccPayable {
+  id            String           @id @default(cuid())
+  source        AccPayableSource
+  inboxId       String?
+  inbox         AccPayableInbox? @relation(fields: [inboxId], references: [id], onDelete: SetNull)
+  payeeName     String
+  payeeKey      String // ชื่อที่ตัดคำนำหน้า/ช่องว่างแล้ว ใช้เทียบซ้ำและจับคู่ statement
+  dedupeKey     String?          @unique // ชื่อ+ยอด — ให้ฐานข้อมูลกันซ้ำแม้บิลเข้าพร้อมกันสองทาง
+  duplicateOfId String?
+  amount        Decimal          @db.Decimal(15, 2) // ยอดเต็มตามบิล
+  whtAmount     Decimal          @default(0) @db.Decimal(15, 2) // ยอดโอนจริง = amount - whtAmount
+  invoiceNo     String?
+  invoiceDate   DateTime?        @db.Date
+  dueDate       DateTime?        @db.Date
+  payeeTaxId    String?
+  payeeAddress  String?
+  bankName      String?
+  bankAccountNo String?
+  purpose       String // ค่าอะไร — ข้อความที่เจ้าของเห็นใน LINE
+  warnings      String[]         @default([])
+  status        AccPayableStatus @default(PENDING)
+  statusNote    String?
+
+  approvedById   String?
+  approvedByName String?
+  approvedAt     DateTime?
+
+  roundId  String?
+  round    AccPayoutRound? @relation(fields: [roundId], references: [id], onDelete: SetNull)
+  tickedAt DateTime?
+  tickedBy String?
+
+  statementLineId String?
+  statementLine   AccPayoutStatementLine? @relation(fields: [statementLineId], references: [id], onDelete: SetNull)
+
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([payeeKey])
+  @@index([roundId])
+  @@index([statementLineId])
+  @@map("acc_payables")
+}
+
+model AccPayoutRound {
+  id            String               @id @default(cuid())
+  plannedDate   DateTime             @db.Date
+  status        AccPayoutRoundStatus @default(OPEN)
+  createdBy     String?
+  submittedById String?
+  submittedBy   String?
+  submittedAt   DateTime?
+  lineStatus    AccLineNoticeStatus  @default(NONE)
+  lineError     String?
+  payables      AccPayable[]
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  @@index([status, plannedDate])
+  @@map("acc_payout_rounds")
+}
+
+model AccPayoutStatement {
+  id           String                   @id @default(cuid())
+  fileName     String
+  mimeType     String
+  fileHash     String                   @unique
+  data         Bytes
+  status       AccPayableInboxStatus    @default(QUEUED)
+  lockedAt     DateTime?
+  errorMessage String?
+  periodFrom   DateTime?                @db.Date
+  periodTo     DateTime?                @db.Date
+  warnings     String[]                 @default([])
+  lineStatus   AccLineNoticeStatus      @default(NONE)
+  lineError    String?
+  createdBy    String?
+  lines        AccPayoutStatementLine[]
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+
+  @@index([createdAt])
+  @@map("acc_payout_statements")
+}
+
+model AccPayoutStatementLine {
+  id           String             @id @default(cuid())
+  statementId  String
+  statement    AccPayoutStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  seq          Int
+  txnDate      DateTime           @db.Date
+  amount       Decimal            @db.Decimal(15, 2)
+  balanceAfter Decimal?           @db.Decimal(15, 2)
+  description  String
+  counterparty String?
+  accountHint  String? // เลขบัญชีปลายทางเท่าที่ statement แสดง (มักเห็นแค่ 4 ตัวท้าย)
+  isRepeat     Boolean            @default(false) // เคยอยู่ใน statement ที่อัปโหลดก่อนหน้า ห้ามใช้จับคู่ซ้ำ
+  payables     AccPayable[]
+
+  @@unique([statementId, seq])
+  @@index([txnDate, amount])
+  @@map("acc_payout_statement_lines")
+}
+
+// ชื่อคู่ค้า + ที่อยู่ → เป็นค่าอะไร (เจ้าหนี้รายเดียวมีได้หลายที่อยู่ เช่น ห้างเดียวหลายสาขา)
+model AccPayeePurpose {
+  id         String   @id @default(cuid())
+  payeeName  String
+  payeeKey   String
+  address    String   @default("")
+  addressKey String   @default("")
+  purpose    String
+  createdBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([payeeKey, addressKey])
+  @@map("acc_payee_purposes")
+}
+
+// ใครอนุมัติ / ใครตั้งโอน — แยกจาก RolePermission เพราะต้องกำหนดเป็นรายคน ไม่ใช่รายตำแหน่ง
+model AccPayableDuty {
+  id        String             @id @default(cuid())
+  staffId   String
+  duty      AccPayableDutyType
+  createdAt DateTime           @default(now())
+
+  @@unique([staffId, duty])
+  @@map("acc_payable_duties")
+}

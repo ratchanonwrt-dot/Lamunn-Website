@@ -5,7 +5,8 @@ import type { NextRequest } from "next/server";
 export default async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  if (pathname !== "/login" && !pathname.startsWith("/api/auth") && !pathname.startsWith("/api/cron")) {
+  // /api/external/payables รับบิลจาก LINE และ Gmail ซึ่งไม่มี cookie — แต่ละ route ตรวจลายเซ็น/รหัสลับเอง
+  if (pathname !== "/login" && !pathname.startsWith("/api/auth") && !pathname.startsWith("/api/cron") && !pathname.startsWith("/api/external/payables/")) {
     const token = await getToken({
       req,
       secret: process.env.NEXTAUTH_SECRET,

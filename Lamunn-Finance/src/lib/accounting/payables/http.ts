@@ -1,0 +1,56 @@
+import { NextResponse } from "next/server";
+import { isIsoDate, parseBaht } from "./logic";
+import { PayableError, type PayableEdit } from "./service";
+
+/** ครอบทุก route: ข้อผิดพลาดที่ผู้ใช้แก้ได้ตอบ 409 พร้อมข้อความ ส่วนที่เหลือปล่อยเป็น 500 ให้เห็นใน log */
+export async function respond(work: () => Promise<unknown>): Promise<NextResponse> {
+  try {
+    return NextResponse.json((await work()) ?? { ok: true });
+  } catch (error) {
+    if (error instanceof PayableError) return NextResponse.json({ error: error.message }, { status: 409 });
+    throw error;
+  }
+}
+
+export const forbidden = (message = "คุณไม่มีหน้าที่ทำรายการนี้") => NextResponse.json({ error: message }, { status: 403 });
+
+export function requiredText(value: unknown, label: string, max = 500): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) throw new PayableError(`กรุณากรอก${label}`);
+  return text.slice(0, max);
+}
+
+const optionalText = (value: unknown, max = 500) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
+
+export function requiredIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 500 || value.some((id) => typeof id !== "string")) {
+    throw new PayableError("กรุณาเลือกอย่างน้อย 1 รายการ");
+  }
+  return value as string[];
+}
+
+export function parseEdit(body: Record<string, unknown>): PayableEdit {
+  const amountSatang = parseBaht(body.amount);
+  const whtSatang = body.whtAmount === "" || body.whtAmount === undefined ? 0 : parseBaht(body.whtAmount);
+  if (!amountSatang) throw new PayableError("จำนวนเงินต้องมากกว่า 0 บาท");
+  if (whtSatang === null || whtSatang >= amountSatang) throw new PayableError("ภาษีหัก ณ ที่จ่ายต้องน้อยกว่ายอดบิล");
+  return {
+    payeeName: requiredText(body.payeeName, "ชื่อผู้รับเงิน", 255),
+    amountSatang,
+    whtSatang,
+    purpose: requiredText(body.purpose, "ว่าเป็นค่าอะไร"),
+    invoiceNo: optionalText(body.invoiceNo, 100),
+    dueDate: isIsoDate(body.dueDate) ? body.dueDate : null,
+    bankName: optionalText(body.bankName, 100),
+    bankAccountNo: optionalText(body.bankAccountNo, 50),
+    payeeAddress: optionalText(body.payeeAddress),
+  };
+}
+
+/** อ่านไฟล์จากฟอร์ม — จำกัด 4 MB เพราะ Vercel ตัดคำขอที่ใหญ่กว่า 4.5 MB ก่อนถึงโค้ดเรา */
+export async function readUpload(req: Request): Promise<{ data: Buffer; name: string }> {
+  const file = (await req.formData()).get("file");
+  if (!(file instanceof File) || file.size === 0) throw new PayableError("กรุณาเลือกไฟล์");
+  if (file.size > 4 * 1024 * 1024) throw new PayableError("ไฟล์ใหญ่เกิน 4 MB");
+  return { data: Buffer.from(await file.arrayBuffer()), name: file.name || "ไฟล์" };
+}

@@ -45,6 +45,9 @@ import {
   Boxes,
   Hourglass,
   ClipboardCheck,
+  FileInput,
+  Send,
+  FileCheck,
 } from "lucide-react";
 import type { PermissionMap, PermissionSection } from "@/lib/permissions";
 
@@ -64,6 +67,8 @@ interface NavLink {
   section: PermissionSection;
   exact?: boolean;
   activePrefixes?: string[];
+  /** จำนวนงานค้างที่ต้องทำในหน้านั้น (ดู usePayableBadges) */
+  count?: number;
 }
 
 interface NavMenuGroup {
@@ -127,6 +132,9 @@ const accountingLinks: NavLink[] = [
   { href: "/reports/branch-sales", label: "ดึงยอดขายรายสาขา", icon: FileSpreadsheet, color: "bg-cyan-100 text-cyan-600", section: "REPORTS" },
   { href: "/credit-term/billing", label: "วางบิล (Credit Term)", icon: Receipt, color: "bg-rose-100 text-rose-500", section: "CREDIT_TERM" },
   { href: "/accounting/live-payouts", label: "ทำจ่ายคนไลฟ์", icon: Banknote, color: "bg-lime-100 text-lime-600", section: "ACCOUNTING" },
+  { href: "/accounting/payables", label: "รายการต้องชำระ", icon: FileInput, color: "bg-amber-100 text-amber-600", section: "ACCOUNTING" },
+  { href: "/accounting/payout-rounds", label: "รอบการตั้งโอน", icon: Send, color: "bg-sky-100 text-sky-600", section: "ACCOUNTING" },
+  { href: "/accounting/payout-reconciliation", label: "กระทบยอดโอน", icon: FileCheck, color: "bg-emerald-100 text-emerald-600", section: "ACCOUNTING" },
 ];
 
 // แยกงบการเงินออกจากงานบัญชี เพื่อให้หมวดรีพอร์ตไม่กางรายการยาวจนหาเมนูยาก
@@ -206,6 +214,43 @@ const cateringLinks: NavLink[] = [
   { href: "/catering/menu", label: "จัดการเมนู/ราคา", icon: Utensils, color: "bg-lime-100 text-lime-600", section: "CATERING" },
   { href: "/catering/pickup-orders", label: "ออเดอร์รับที่ร้าน", icon: ShoppingBag, color: "bg-rose-100 text-rose-600", section: "CATERING" },
 ];
+
+/** แจ้งเตือนงานค้างของระบบตรวจสอบยอดโอนบนเมนู — โหลดจากฝั่ง client แทนใน layout
+ * เพื่อไม่ให้ทุกหน้าต้องรอคิวรีนี้ก่อนเริ่ม render */
+function usePayableBadges(enabled: boolean, pathname: string): Record<string, number> {
+  const [badges, setBadges] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    const load = async () => {
+      const res = await fetch("/api/accounting/payables/counts").catch(() => null);
+      if (!active || !res?.ok || res.redirected) return;
+      const c = await res.json();
+      setBadges({
+        "/accounting/payables": c.payables,
+        "/accounting/payout-rounds": c.rounds,
+        "/accounting/payout-reconciliation": c.reconciliation,
+      });
+    };
+    load();
+    const onChanged = () => void load();
+    window.addEventListener("payables-changed", onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener("payables-changed", onChanged);
+    };
+  }, [enabled, pathname]);
+  return badges;
+}
+
+function CountBadge({ count }: { count?: number }) {
+  if (!count) return null;
+  return (
+    <span className="ml-auto shrink-0 rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-[18px] text-white" aria-label={`งานค้าง ${count} รายการ`}>
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
 
 function isActiveLink(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(href + "/");
@@ -300,6 +345,7 @@ function NavLinkRow({
         )}
       />
       <span className="truncate">{link.label}</span>
+      <CountBadge count={link.count} />
     </Link>
   );
 }
@@ -329,6 +375,7 @@ function NavGroup({ title, tone, links, pathname, colorful = false }: { title: s
       >
         <span className={clsx("h-3.5 w-1 shrink-0 rounded-full", t.bar)} />
         <p className={clsx("flex-1 text-[11px] font-semibold uppercase tracking-[0.12em]", t.title)}>{title}</p>
+        {!open && <CountBadge count={links.reduce((sum, l) => sum + (l.count ?? 0), 0)} />}
         {hasActive && !open && <span className={clsx("h-1.5 w-1.5 shrink-0 rounded-full", t.bar)} />}
         <ChevronDown
           size={13}
@@ -456,9 +503,10 @@ export default function Nav({
   const isMarketing = role === "MARKETING";
   const canView = (l: NavLink) => role === "SUPER_ADMIN" || permissions[l.section]?.canView;
   const finance = financeLinks.filter(canView);
+  const badges = usePayableBadges(!isMarketing && (role === "SUPER_ADMIN" || Boolean(permissions.ACCOUNTING?.canView)), pathname);
   const accounting = isMarketing
     ? accountingLinks.filter((link) => link.href === "/accounting/live-payouts")
-    : accountingLinks.filter(canView);
+    : accountingLinks.filter(canView).map((link) => ({ ...link, count: badges[link.href] }));
   const other: (NavLink & { badge?: boolean })[] = otherLinks.filter(canView);
   const catering = cateringLinks.filter(canView);
   const reports = reportMenuGroups.flatMap((group) => {
