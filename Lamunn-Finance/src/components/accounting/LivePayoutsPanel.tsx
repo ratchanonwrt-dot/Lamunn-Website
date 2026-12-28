@@ -61,7 +61,7 @@ export default function LivePayoutsPanel({
   const [err, setErr] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<DisplayLivePayout | null>(null);
-  const [manual, setManual] = useState({ liveDate: to, payeeName: "", hours: "", amount: "", transferQueued: false });
+  const [manual, setManual] = useState({ liveDate: to, payeeName: "", hours: "", amount: "", note: "", transferQueued: false });
   const [queuedById, setQueuedById] = useState<Record<string, boolean>>(() => Object.fromEntries(rows.map((row) => [row.id, row.transferQueued])));
   const [noteById, setNoteById] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((row) => [row.id, row.note ?? ""])));
 
@@ -91,18 +91,21 @@ export default function LivePayoutsPanel({
 
   function openAdd() {
     setEditing(null);
-    setManual({ liveDate: to, payeeName: "", hours: "", amount: "", transferQueued: false });
+    setErr(null);
+    setManual({ liveDate: to, payeeName: "", hours: "", amount: "", note: "", transferQueued: false });
     setShowAdd(true);
   }
 
   function openEdit(row: DisplayLivePayout) {
     if (!canEditManual || row.source !== "MANUAL" || !row.workItemId) return;
+    setErr(null);
     setEditing(row);
     setManual({
       liveDate: row.date,
       payeeName: row.payeeName,
       hours: String(row.hours),
       amount: row.amount.toFixed(2),
+      note: row.note ?? "",
       transferQueued: queuedById[row.id] ?? row.transferQueued,
     });
     setShowAdd(true);
@@ -115,13 +118,18 @@ export default function LivePayoutsPanel({
 
   async function saveManual(event: FormEvent) {
     event.preventDefault();
+    const note = manual.note.trim();
+    if (!note) {
+      setErr("กรุณากรอกหมายเหตุก่อนบันทึกรายการ");
+      return;
+    }
     setBusy(editing ? `edit:${editing.id}` : "add");
     setErr(null);
     const url = editing?.workItemId ? `/api/accounting/live-payouts/manual/${editing.workItemId}` : "/api/accounting/live-payouts/manual";
     const res = await fetch(url, {
       method: editing ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...manual, note: editing?.note ?? null }),
+      body: JSON.stringify({ ...manual, note }),
     });
     setBusy(null);
     if (!res.ok) {
@@ -130,7 +138,6 @@ export default function LivePayoutsPanel({
       return;
     }
     closeManualModal();
-    setManual({ liveDate: to, payeeName: "", hours: "", amount: "", transferQueued: false });
     refresh();
   }
 
@@ -340,10 +347,15 @@ export default function LivePayoutsPanel({
                 <span className="mb-1 block text-sm font-medium text-gray-700">จำนวนเงิน (บาท)</span>
                 <input required inputMode="decimal" value={manual.amount} onChange={(event) => setManual((current) => ({ ...current, amount: event.target.value }))} className={`${inputCls} w-full`} placeholder="เช่น 1,500.00" />
               </label>
+              <label className="block sm:col-span-2">
+                <span className="mb-1 block text-sm font-medium text-gray-700">หมายเหตุ (จำเป็น)</span>
+                <textarea required maxLength={500} rows={2} value={manual.note} onChange={(event) => setManual((current) => ({ ...current, note: event.target.value }))} className={`${inputCls} w-full`} placeholder="กรอกหมายเหตุก่อนบันทึกรายการ" />
+              </label>
             </div>
+            {err && <p role="alert" className="mt-3 text-sm text-red-600">{err}</p>}
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={closeManualModal} className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">ยกเลิก</button>
-              <button type="submit" disabled={busy !== null || refreshing} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">{editing ? "บันทึกการแก้ไข" : "บันทึกรายการ"}</button>
+              <button type="submit" disabled={busy !== null || refreshing || !manual.note.trim()} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">{editing ? "บันทึกการแก้ไข" : "บันทึกรายการ"}</button>
             </div>
           </form>
         </div>

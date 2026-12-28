@@ -29,14 +29,16 @@ export interface ManualLivePayoutInput {
   transferQueued?: unknown;
 }
 
-export type ValidManualLivePayoutInput = {
+type ValidLivePayoutDetails = {
   liveDate: string;
   payeeName: string;
   hours: string;
   amountSatang: number;
-  note: string | null;
   transferQueued: boolean;
 };
+
+export type ValidManualLivePayoutInput = ValidLivePayoutDetails & { note: string };
+export const LIVE_PAYOUT_NOTE_REQUIRED = "กรุณากรอกหมายเหตุก่อนบันทึกรายการ";
 
 export function normalizeLivePayoutNote(value: unknown): string | null {
   const note = String(value ?? "").trim().slice(0, 500);
@@ -50,7 +52,7 @@ function validIsoDate(value: string) {
 }
 
 /** ตรวจข้อมูลก่อนบันทึก เพื่อไม่ให้ยอดเงินหรือชั่วโมงที่พิมพ์ผิดหลุดเข้ารายการทำจ่าย */
-export function parseManualLivePayoutInput(input: ManualLivePayoutInput): { data?: ValidManualLivePayoutInput; error?: string } {
+export function parseLivePayoutDetails(input: ManualLivePayoutInput): { data?: ValidLivePayoutDetails; error?: string } {
   const liveDate = String(input.liveDate ?? "").trim();
   if (!validIsoDate(liveDate)) return { error: "กรุณาเลือกวันที่ไลฟ์" };
 
@@ -71,10 +73,18 @@ export function parseManualLivePayoutInput(input: ManualLivePayoutInput): { data
       payeeName,
       hours,
       amountSatang,
-      note: normalizeLivePayoutNote(input.note),
       transferQueued: input.transferQueued === true,
     },
   };
+}
+
+export function parseManualLivePayoutInput(input: ManualLivePayoutInput): { data?: ValidManualLivePayoutInput; error?: string } {
+  const parsed = parseLivePayoutDetails(input);
+  if (!parsed.data) return { error: parsed.error };
+
+  const note = typeof input.note === "string" ? normalizeLivePayoutNote(input.note) : null;
+  if (!note) return { error: LIVE_PAYOUT_NOTE_REQUIRED };
+  return { data: { ...parsed.data, note } };
 }
 
 /** รวมรายการจากเว็บ Live กับรายการเพิ่มเอง โดยเก็บสถานะขึ้นระบบโอนไว้ฝั่งบัญชี */

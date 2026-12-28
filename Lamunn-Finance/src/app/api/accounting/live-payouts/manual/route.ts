@@ -7,7 +7,7 @@ export async function POST(req: NextRequest) {
   const staff = await requireLivePayoutApi();
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
   if (staff.role === "MARKETING" && body.transferQueued === true) {
     return NextResponse.json({ error: "Marketing ไม่มีสิทธิ์ติ๊กขึ้นระบบโอนเงินแล้ว" }, { status: 403 });
   }

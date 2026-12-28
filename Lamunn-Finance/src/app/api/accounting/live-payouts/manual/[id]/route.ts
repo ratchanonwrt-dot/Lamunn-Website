@@ -10,7 +10,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ error: "เฉพาะ Admin เท่านั้นที่แก้ไขรายการได้" }, { status: 403 });
   }
 
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
   const parsed = parseManualLivePayoutInput(body);
   if (!parsed.data) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
