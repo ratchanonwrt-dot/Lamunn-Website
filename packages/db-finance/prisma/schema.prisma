@@ -67,6 +67,7 @@ enum PermissionSection {
   CATERING // Catering ทั้งหมด (จอง/ลูกค้า/แพคเกจ/นัดรับ/รายงาน)
   ACCOUNTING // ระบบบัญชี (ผังบัญชี/สมุดรายวัน/งบทดลอง/งบการเงิน/ใบกำกับภาษี)
   INVESTMENT_COST // ค่าใช้จ่ายลงทุนก้อนใหญ่ (จดสะสม)
+  BRANCH_PROFIT // กำไร/ขาดทุนรายสาขา + ค่า Operate ส่วนกลาง
 }
 
 // สิทธิ์ดู/แก้ไขต่อ (ตำแหน่ง, ส่วนของระบบ) — กำหนดได้จากหน้า "จัดการสิทธิ์ตำแหน่ง" แทนที่ค่า hardcode เดิม
@@ -140,6 +141,22 @@ model DividendPayment {
   createdAt DateTime @default(now())
 
   @@map("dividend_payments")
+}
+
+// ค่า Operate ส่วนกลางรายเดือน (เช่น ครัวกลาง ค่าน้ำไฟ ออฟฟิศ) — กรอกเป็นรายการต่อเดือน
+// หน้า "กำไร/ขาดทุนรายสาขา" เอายอดรวมของเดือนไปหารเฉลี่ยให้ทุกสาขาที่มียอดขายในเดือนนั้น
+model BranchOverheadItem {
+  id        String   @id @default(cuid())
+  year      Int
+  month     Int // 1-12
+  name      String
+  amount    Float
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([year, month])
+  @@map("branch_overhead_items")
 }
 
 // รายการค่าใช้จ่ายก้อนใหญ่ที่จ่ายไปครั้งเดียว (ลงทุน/ซื้อของชิ้นใหญ่) — จดไว้ดูยอดสะสม
