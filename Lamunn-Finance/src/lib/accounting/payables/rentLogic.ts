@@ -68,10 +68,11 @@ export function compareRent(billSatang: number, basis: RentBasis, othersSatang: 
   const hints: string[] = [];
   if (othersSatang > 0) hints.push(`อนุมัติบิลค่าเช่าสาขานี้ของเดือนนี้ไปแล้ว ${fmtSatang(othersSatang)} บาท ระวังจ่ายซ้ำ`);
   if (state !== "match") {
+    // ค่าเช่าที่ตั้งไว้ในระบบ (Minimum / คงที่) เป็นยอดรวม VAT แล้ว เจ้าของยืนยัน 2026-12-29
     if (basis.creditTerm && near(billSatang, basis.rentSatang)) hints.push("ยอดบิลเท่ากับค่าเช่าเต็มเดือน แต่สาขานี้ห้างหักผ่าน Credit Term ไปแล้ว");
     else if (basis.minimumSatang > 0 && near(billSatang, basis.minimumSatang)) hints.push("ยอดบิลเท่ากับ Minimum พอดี ห้างอาจเก็บ Minimum ก่อน แล้วเก็บส่วนเกินอีกใบ");
     else if (expectedSatang > 0 && near(billSatang * 1.07, expectedSatang)) hints.push("ต่างกันเท่า VAT 7% พอดี บิลนี้อาจเป็นยอดก่อน VAT");
-    else if (expectedSatang > 0 && near(billSatang, expectedSatang * 1.07)) hints.push("ต่างกันเท่า VAT 7% พอดี ค่าเช่าที่ตั้งไว้ในระบบอาจเป็นยอดก่อน VAT");
+    else if (expectedSatang > 0 && near(billSatang, expectedSatang * 1.07)) hints.push("ต่างกันเท่า VAT 7% พอดี ยอดในระบบรวม VAT แล้ว ห้างอาจบวก VAT ซ้ำ");
   }
   if (!basis.fixed && basis.salesThrough < monthEnd(month)) hints.push(`ยอดขายในระบบมีถึงวัน${dayLabel(basis.salesThrough)} ถ้าสาขายังเปิดอยู่ ยอดที่คำนวณจะต่ำกว่าจริง`);
   return { state, expectedSatang, diffSatang, basis: lines, hints };

@@ -55,7 +55,7 @@ function pure() {
   const rent = (bill: number, over: Partial<RentBasis> = {}, others = 0) => compareRent(bill, { ...basis, ...over }, others, "2091-01");
   check(rent(2000000).state === "match" && rent(2000100).state === "match" && rent(2000101).state === "over" && rent(1999899).state === "under", "ค่าเช่าต่างไม่เกิน 1 บาทถือว่าตรง เกินนั้นไม่ตรง");
   check(rent(2500000).diffSatang === 500000 && rent(1500000).diffSatang === -500000, "บอกส่วนต่างถูกทั้งทางมากและน้อย");
-  check(rent(2140000).hints.some((h) => h.includes("VAT")), "ต่างกันเท่า VAT พอดี มีคำบอกใบ้");
+  check(rent(2140000).hints.some((h) => h.includes("บวก VAT ซ้ำ")), "ต่างกันเท่า VAT พอดี มีคำบอกใบ้");
   const minimum = { minimumSatang: 3000000, minimumApplied: true, rentSatang: 3000000 };
   check(rent(3000000, minimum).state === "match", "ยอดขายไม่ถึง Minimum ใช้ Minimum");
   check(rent(1000000, { ...minimum, creditTerm: true }).state === "match", "สาขา Credit Term จ่ายเองแค่ส่วนที่ไม่ถึง Minimum");
