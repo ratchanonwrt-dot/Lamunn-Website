@@ -142,4 +142,4 @@ export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAss
 
 /** หมวดค่า Operate ส่วนกลางที่ต้องกรอกทุกเดือน — แสดงเป็นช่องตายตัวให้กรอกครบ ไม่ต้องพิมพ์ชื่อเอง
  * (เก็บในตาราง branch_overhead_items โดยใช้ชื่อหมวดเป็น name; รายการที่ชื่อไม่ตรงหมวดถือเป็น "อื่น ๆ") */
-export const OVERHEAD_CATEGORIES = ["ค่าขนส่ง", "พนักงานขนส่ง", "พนักงานผลิต", "พนักงาน Office", "ค่าไฟครัวกลาง"] as const;
+export const OVERHEAD_CATEGORIES = ["ค่าขนส่ง", "พนักงานผลิต", "พนักงาน Office", "ค่าไฟครัวกลาง"] as const;
