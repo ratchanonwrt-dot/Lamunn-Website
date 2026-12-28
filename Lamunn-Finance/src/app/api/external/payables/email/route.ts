@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { safeEqual } from "@/lib/accounting/payables/line";
+import { isOurGmailScript } from "@/lib/accounting/payables/googleIdentity";
 import { MAX_PARTS } from "@/lib/accounting/payables/http";
 import { collectFile, countWaitingInbox, dropFileParts, PayableError, processInbox, processPendingInbox, recordRejectedFile, storeInbox } from "@/lib/accounting/payables/service";
 
@@ -23,8 +23,8 @@ const bodySchema = z.object({
 /** รับไฟล์แนบจากสคริปต์ใน Gmail (docs/payables-gmail.gs) ทีละไฟล์
  * ใช้สคริปต์ฝั่ง Gmail แทนการให้ระบบล็อกอินอีเมลเอง จึงไม่ต้องเก็บรหัสผ่านอีเมลไว้ที่นี่ */
 export async function POST(req: Request) {
-  const secret = process.env.PAYABLE_INBOX_SECRET?.trim();
-  if (!secret || !safeEqual(req.headers.get("authorization") ?? "", `Bearer ${secret}`)) {
+  const expected = { email: process.env.PAYABLE_GMAIL_ACCOUNT, clientId: process.env.PAYABLE_GMAIL_CLIENT_ID };
+  if (!(await isOurGmailScript(req.headers.get("authorization"), expected))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const json = await req.json().catch(() => null);
