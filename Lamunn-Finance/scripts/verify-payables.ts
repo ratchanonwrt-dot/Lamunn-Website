@@ -126,13 +126,15 @@ function gmailScript() {
   const posts: { ping?: boolean; messageId?: string; fileName?: string; data?: string; position?: number; total?: number; tooLarge?: boolean }[] = [];
   const server = { code: 200, waiting: 0 };
   const mail = (id: string, daysAgo: number, ...files: string[]) => ({
-    getId: () => id, getDate: () => new Date(Date.now() - daysAgo * 86400000), getFrom: () => "[test]", getSubject: () => "[test]",
+    // เมลที่ขึ้นต้น own คือเมลที่บัญชีเราส่งเอง
+    getId: () => id, getDate: () => new Date(Date.now() - daysAgo * 86400000), getFrom: () => (id.startsWith("own") ? "Us <Bills@test.invalid>" : "[test]"), getSubject: () => "[test]",
     getAttachments: () => files.map((name) => ({ getName: () => name, getSize: () => (name === "huge.pdf" ? 21 * 1024 * 1024 : 1000), getBytes: () => (name === "scan.pdf" ? Buffer.alloc(7 * 1024 * 1024) : Buffer.from([1])) })),
   });
-  const threads = [[mail("old", 300, "old.pdf"), mail("new", 0, "bill.PDF", "logo.png")], ...Array.from({ length: 55 }, (_, i) => [mail(`m${i}`, 1, "a.pdf")])];
+  const threads = [[mail("old", 300, "old.pdf"), mail("new", 0, "bill.PDF", "logo.png"), mail("own", 0, "forwarded.pdf")], ...Array.from({ length: 55 }, (_, i) => [mail(`m${i}`, 1, "a.pdf")])];
   const context = {
     console: { warn() {}, error() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => props[k] ?? null, setProperty: (k: string, v: string) => { props[k] = v; }, deleteProperty: (k: string) => { delete props[k]; }, getProperties: () => ({ ...props }) }) },
+    Session: { getEffectiveUser: () => ({ getEmail: () => "bills@test.invalid" }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     Utilities: { base64Encode: (b: Buffer) => String(b.length) },
     GmailApp: { search: (_q: string, start: number, max: number) => threads.slice(start, start + max).map((m) => ({ getMessages: () => m })) },
@@ -179,6 +181,31 @@ function gmailScript() {
   const MB = 1024 * 1024;
   check(big.filter((p) => p.fileName === "scan.pdf").map((p) => `${p.position}/${p.total}:${p.data}`).join() === `0/3:${3 * MB},1/3:${3 * MB},2/3:${MB}`, "PDF ใหญ่ถูกหั่นส่งครบทุกส่วนตามลำดับ");
   check(big.filter((p) => p.fileName === "huge.pdf").every((p) => p.tooLarge && p.data === "0") && big.length === 4, "PDF เกิน 20 MB แจ้งระบบให้ขึ้นเตือน โดยไม่ส่งไฟล์");
+}
+
+/** ไม่ยิงหา Claude จริง ดูแค่ว่าส่ง workspace ไปถูกเมื่อใช้คีย์แบบ Organization */
+async function claudeWorkspace() {
+  const { extractBills } = await import("../src/lib/accounting/payables/claude");
+  const original = { fetch: globalThis.fetch, key: process.env.ANTHROPIC_API_KEY, workspace: process.env.PAYABLE_CLAUDE_WORKSPACE_ID };
+  const sent: Headers[] = [];
+  globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+    sent.push(new Headers(init.headers));
+    return Response.json({ stop_reason: "end_turn", content: [{ type: "text", text: '{"bills":[]}' }] });
+  }) as typeof fetch;
+  try {
+    process.env.ANTHROPIC_API_KEY = "[test]";
+    process.env.PAYABLE_CLAUDE_WORKSPACE_ID = " wrkspc_test ";
+    await extractBills(Buffer.from("%PDF-1.4"), "application/pdf");
+    delete process.env.PAYABLE_CLAUDE_WORKSPACE_ID;
+    await extractBills(Buffer.from("%PDF-1.4"), "application/pdf");
+  } finally {
+    globalThis.fetch = original.fetch;
+    for (const [name, value] of [["ANTHROPIC_API_KEY", original.key], ["PAYABLE_CLAUDE_WORKSPACE_ID", original.workspace]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  check(sent[0].get("anthropic-workspace-id") === "wrkspc_test" && !sent[1].has("anthropic-workspace-id"), "ส่งรหัส workspace ให้ Claude เฉพาะเมื่อตั้งค่าไว้");
 }
 
 async function googleIdentity() {
@@ -501,7 +528,7 @@ async function database() {
 
 pure();
 gmailScript();
-googleIdentity().then(database).then(
+claudeWorkspace().then(googleIdentity).then(database).then(
   () => console.log("✅ verify-payables ผ่านทั้งหมด"),
   (error) => { console.error(error); process.exitCode = 1; }
 );
