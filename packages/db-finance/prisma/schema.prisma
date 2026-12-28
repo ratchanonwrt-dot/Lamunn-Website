@@ -1538,6 +1538,7 @@ model AccPayable {
 
   rentBranchId String? // บิลค่าเช่าของสาขาไหน (branches.id) ไม่ผูก relation เพราะ Branch เป็นของฝั่งการเงิน
   rentMonth    String? // ค่าเช่าของเดือนไหน "2026-12"
+  rentKind     String? // บางห้างเก็บสองบิล: MINIMUM = Minimum อย่างเดียว, EXCESS = ส่วนที่เกิน Minimum, ว่าง = ค่าเช่าทั้งเดือน
   rentExpected Decimal? @db.Decimal(15, 2) // ยอดที่คำนวณจาก POS ณ วันที่อนุมัติ เก็บไว้เพราะยอดขายถูกแก้ย้อนหลังได้
   rentNote     String? // เหตุผลที่อนุมัติทั้งที่ยอดไม่ตรง
 

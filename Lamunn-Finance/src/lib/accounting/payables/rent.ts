@@ -3,7 +3,7 @@ import { applyGpRateHistories } from "@/lib/gpRateHistory";
 import { computeRent } from "@/lib/rentCalc";
 import { toSatang } from "../money";
 import { normalizeAddress, shiftMonth, todayTH } from "./logic";
-import { compareRent, findBranch, RENT_CATEGORY, type RentBasis, type RentCheck } from "./rentLogic";
+import { compareRent, findBranch, isRentKind, RENT_CATEGORY, type RentBasis, type RentCheck, type RentKind } from "./rentLogic";
 
 /** เงื่อนไขเดียวกับ isRentBill แต่ใช้กรองในฐานข้อมูล */
 const RENT_WHERE: Prisma.AccPayableWhereInput = {
@@ -43,18 +43,28 @@ export async function checkRents(bills: RentBill[], db: Db = prisma): Promise<Ma
       findBranch(branches, bill.payeeAddress) ??
       (before ? branches.find((b) => b.id === before.rentBranchId) : undefined) ??
       null;
-    // ค่าเช่าจาก GP เก็บย้อนหลังหนึ่งเดือนเพราะต้องรอปิดยอดขาย ส่วนค่าเช่าคงที่เก็บของเดือนในบิล
+    const config = branch?.rentConfig;
+    const kindBlocked = !branch
+      ? "เลือกสาขาก่อน"
+      : branch.type === "CREDIT_TERM"
+        ? "สาขา Credit Term เทียบเฉพาะส่วนที่ไม่ถึง Minimum อยู่แล้ว"
+        : config?.rentType === "GP" && (config.minAmount ?? 0) > 0
+          ? null
+          : "สาขานี้ยังไม่ได้ตั้ง Minimum ในหน้าตั้งค่าสาขา/ค่าเช่า";
+    // เลือกไว้แล้วค่อยเปลี่ยนสาขาเป็นที่ไม่มี Minimum ให้กลับไปเทียบทั้งเดือน
+    const kind: RentKind = !kindBlocked && isRentKind(bill.rentKind) ? bill.rentKind : "FULL";
+    // ค่าเช่าจาก GP เก็บย้อนหลังหนึ่งเดือนเพราะต้องรอปิดยอดขาย ส่วนค่าเช่าคงที่และ Minimum เก็บของเดือนในบิล
     const billed = (bill.invoiceDate?.toISOString().slice(0, 10) ?? todayTH(bill.createdAt)).slice(0, 7);
-    const month = bill.rentMonth ?? (branch?.rentConfig?.rentType === "FIX_RATE" ? billed : shiftMonth(billed, -1));
+    const month = bill.rentMonth ?? (config?.rentType === "FIX_RATE" || kind === "MINIMUM" ? billed : shiftMonth(billed, -1));
     const guessed: RentCheck["guessed"] = [];
     if (branch && !bill.rentBranchId) guessed.push("branch");
     if (!bill.rentMonth) guessed.push("month");
-    return { bill, branch, month, guessed };
+    return { bill, branch, month, kind, kindBlocked, guessed };
   });
 
   const bases = new Map<string, RentBasis | string>();
   for (const month of Array.from(new Set(targets.map((t) => t.month)))) {
-    const inMonth = targets.filter((t) => t.month === month && t.branch).map((t) => t.branch!);
+    const inMonth = targets.filter((t) => t.month === month && t.branch).map((t) => ({ ...t.branch!, billId: t.bill.id, kind: t.kind }));
     if (inMonth.length === 0) continue;
     const [year, number] = month.split("-").map(Number);
     const [sales, histories, payments] = await Promise.all([
@@ -77,12 +87,14 @@ export async function checkRents(bills: RentBill[], db: Db = prisma): Promise<Ma
       const creditTerm = branch.type === "CREDIT_TERM";
       const storefront = creditTerm ? sold?._sum.cashTransferCombined ?? 0 : (sold?._sum.cashPos ?? 0) + (sold?._sum.transfer ?? 0);
       const delivery = (sold?._sum.grab ?? 0) + (sold?._sum.lineman ?? 0);
-      const key = `${branch.id}|${month}`;
+      const key = branch.billId;
+      // ค่าเช่าคงที่และบิล Minimum ไม่ขึ้นกับยอดขาย และมักเก็บล่วงหน้าก่อนมียอดขาย
+      const needsSales = config?.rentType !== "FIX_RATE" && branch.kind !== "MINIMUM";
       if (!config) bases.set(key, "สาขานี้ยังไม่ได้ตั้งค่าเช่าในหน้าตั้งค่า");
-      else if (storefront + delivery <= 0) bases.set(key, "ไม่มียอดขายของสาขานี้ในเดือนที่เลือก");
+      else if (needsSales && storefront + delivery <= 0) bases.set(key, "ไม่มียอดขายของสาขานี้ในเดือนที่เลือก");
       else {
         const rent = computeRent({ ...config, ...rates.get(branch.id) }, storefront, delivery);
-        if (rent.rentAmount <= 0) bases.set(key, "สาขานี้ยังไม่ได้ตั้ง GP% หรือค่าเช่าคงที่");
+        if (rent.rentAmount <= 0 && branch.kind !== "MINIMUM") bases.set(key, "สาขานี้ยังไม่ได้ตั้ง GP% หรือค่าเช่าคงที่");
         else
           bases.set(key, {
             fixed: config.rentType === "FIX_RATE",
@@ -94,7 +106,7 @@ export async function checkRents(bills: RentBill[], db: Db = prisma): Promise<Ma
             minimumSatang: config.rentType === "FIX_RATE" ? 0 : Math.round((config.minAmount ?? 0) * 100),
             minimumApplied: rent.minimumApplied,
             minimumPaid: payments.some((p) => p.branchId === branch.id),
-            salesThrough: sold!._max.date!.toISOString().slice(0, 10),
+            salesThrough: sold?._max.date?.toISOString().slice(0, 10) ?? `${month}-01`,
           });
       }
     }
@@ -105,15 +117,16 @@ export async function checkRents(bills: RentBill[], db: Db = prisma): Promise<Ma
     ? await db.accPayable.findMany({ where: { rentBranchId: { in: branchIds }, rentMonth: { in: targets.map((t) => t.month) }, status: APPROVED, ...RENT_WHERE }, include: { items: true } })
     : [];
 
-  for (const { bill, branch, month, guessed } of targets) {
-    const base = { branchId: branch?.id ?? null, branchName: branch?.name ?? null, month, guessed, billSatang: rentPart(bill) };
-    const basis = branch ? bases.get(`${branch.id}|${month}`)! : "ยังไม่รู้ว่าเป็นบิลของสาขาไหน เลือกสาขาก่อน";
+  for (const { bill, branch, month, kind, kindBlocked, guessed } of targets) {
+    const base = { branchId: branch?.id ?? null, branchName: branch?.name ?? null, month, kind, kindBlocked, guessed, billSatang: rentPart(bill) };
+    const basis = branch ? bases.get(bill.id)! : "ยังไม่รู้ว่าเป็นบิลของสาขาไหน เลือกสาขาก่อน";
     if (typeof basis === "string") {
       checks.set(bill.id, { ...base, state: "unknown", expectedSatang: null, diffSatang: null, basis: [], hints: [basis] });
       continue;
     }
-    const others = approved.filter((a) => a.id !== bill.id && a.rentBranchId === branch!.id && a.rentMonth === month).reduce((sum, a) => sum + rentPart(a), 0);
-    checks.set(bill.id, { ...base, ...compareRent(base.billSatang, basis, others, month) });
+    const others = approved.filter((a) => a.id !== bill.id && a.rentBranchId === branch!.id && a.rentMonth === month);
+    const total = (list: RentBill[]) => list.reduce((sum, a) => sum + rentPart(a), 0);
+    checks.set(bill.id, { ...base, ...compareRent(base.billSatang, basis, total(others), month, kind, total(others.filter((a) => a.rentKind === "EXCESS"))) });
   }
   return checks;
 }

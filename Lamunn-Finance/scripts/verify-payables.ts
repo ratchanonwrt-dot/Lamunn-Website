@@ -67,6 +67,12 @@ function pure() {
   check(rent(500000, { minimumSatang: 1500000, minimumPaid: true }).state === "match", "จ่าย Minimum ไปแล้ว เหลือเทียบเฉพาะส่วนเกิน");
   check(rent(500000, { minimumSatang: 1500000, minimumPaid: true }, 1500000).state === "match", "Minimum ที่ติ๊กไว้กับบิลที่อนุมัติแล้วไม่ถูกหักซ้อนกัน");
   check(rent(2000000, {}, 2000000).diffSatang === 2000000, "บิลค่าเช่าเดือนเดียวกันมาอีกใบ เห็นเป็นส่วนเกินทั้งใบ");
+  const split = (bill: number, kind: "MINIMUM" | "EXCESS", others = 0, excess = 0, over: Partial<RentBasis> = {}) => compareRent(bill, { ...basis, minimumSatang: 1500000, ...over }, others, "2091-01", kind, excess);
+  check(split(1500000, "MINIMUM").state === "match" && split(500000, "EXCESS").state === "match", "ห้างเก็บสองบิล ใบ Minimum และใบส่วนเกินเทียบแยกกันและรวมกันได้ค่าเช่าทั้งเดือน");
+  check(split(500000, "EXCESS", 1500000).state === "match" && split(1500000, "MINIMUM", 500000, 500000).state === "match", "ใบไหนอนุมัติก่อนก็ไม่กระทบอีกใบ");
+  check(split(1500000, "MINIMUM", 1500000).state === "over" && split(500000, "EXCESS", 500000, 500000).state === "over" && split(500000, "EXCESS", 2000000).state === "over", "Minimum หรือส่วนเกินที่จ่ายแล้วส่งมาอีก ไม่ตรง");
+  check(split(100000, "EXCESS", 0, 0, { minimumSatang: 3000000, rentSatang: 3000000, minimumApplied: true }).hints[0].includes("ไม่ควรมีส่วนเกิน"), "ยอดขายไม่ถึง Minimum แต่เก็บส่วนเกิน มีคำเตือน");
+  check(split(1500000, "MINIMUM", 0, 0, { minimumPaid: true }).state === "over", "Minimum ที่ติ๊กว่าจ่ายแล้วในหน้าค่าเช่า เก็บซ้ำไม่ได้");
   check(rent(2000000, { salesThrough: "2091-01-20" }).hints.some((h) => h.includes("ยอดขายในระบบมีถึง")), "ยอดขายยังไม่ครบเดือน มีคำเตือน");
   const malls = [{ name: "Central Rama 3" }, { name: "Central" }, { name: "The Mall Ram" }];
   check(findBranch(malls, "ค่าเช่า CENTRAL RAMA3 ม.ค.")?.name === "Central Rama 3" && findBranch(malls, "Central Rama 3 และ The Mall Ram") === null && findBranch(malls, "ค่าเช่าโกดัง") === null, "จับคู่ชื่อสาขาที่เจาะจงที่สุด ถ้ากำกวมไม่เดา");
@@ -493,6 +499,25 @@ async function database() {
     await rejects(service.setRentTarget(stranger.id, "ไม่มีจริง", "2091-03"), "ไม่พบสาขา", "เลือกสาขาที่ไม่มีจริงไม่ได้");
     await rejects(service.approvePayable(stranger.id, approver), "ยังเทียบค่าเช่าไม่ได้", "ค่าเช่าเทียบไม่ได้ อนุมัติไม่ได้");
     check((await get(stranger.id)).status === "PENDING", "อนุมัติไม่ผ่านแล้วบิลยังรอตรวจอยู่");
+
+    // ห้างที่เก็บสองบิล (ม.ค.: GP 19,000 / Minimum 12,000) และ Minimum ล่วงหน้าของเดือนที่ยังไม่มียอดขาย
+    const twoBill = await prisma.branch.create({ data: { code: `U${stamp}`, name: `[test] Twobill ${stamp}`, type: "CASH", rentConfig: { create: { rentType: "GP", gpPercentStorefront: 0.2, minAmount: 12000 } } } });
+    branchIds.push(twoBill.id);
+    await prisma.dailySales.create({ data: { branchId: twoBill.id, date: new Date("2091-01-31T00:00:00Z"), cashPos: 95000 } });
+    const [minimumBill, excessBill, advanceBill] = await ingest(mallBill(12000, { rentBranch: twoBill.name }), mallBill(7000, { rentBranch: twoBill.name }), mallBill(12001, { rentBranch: twoBill.name, rentMonth: "2091-06" }));
+    check((await rentOf(minimumBill.id)).state === "under", "ยังไม่กดเลือก เทียบกับค่าเช่าทั้งเดือน");
+    await service.setRentKind(minimumBill.id, "MINIMUM");
+    await service.setRentKind(excessBill.id, "EXCESS");
+    await service.approvePayable(minimumBill.id, approver);
+    check((await get(minimumBill.id)).rentKind === "MINIMUM" && Number((await get(minimumBill.id)).rentExpected) === 12000, "กด Minimum แล้วอนุมัติได้ และจำว่าเป็นใบ Minimum");
+    await service.approvePayable(excessBill.id, approver);
+    check(Number((await get(excessBill.id)).rentExpected) === 7000, "ใบส่วนเกินอนุมัติได้หลังใบ Minimum");
+    check((await rentOf(advanceBill.id)).state === "unknown", "เดือนที่ยังไม่มียอดขาย เทียบทั้งเดือนไม่ได้");
+    await service.setRentKind(advanceBill.id, "MINIMUM");
+    check((await rentOf(advanceBill.id)).state === "match", "ใบ Minimum เก็บล่วงหน้า เทียบได้โดยไม่ต้องรอยอดขาย");
+    await service.setRentKind(stranger.id, "MINIMUM");
+    check((await rentOf(stranger.id)).kind === "FULL" && (await rentOf(stranger.id)).kindBlocked!.includes("ยังไม่ได้ตั้ง Minimum"), "สาขาที่ไม่ได้ตั้ง Minimum เลือกไม่ได้ และบอกเหตุผล");
+    await rejects(service.setRentKind(minimumBill.id, "FULL"), "เปลี่ยนสถานะไปแล้ว", "เปลี่ยนแบบหลังอนุมัติไม่ได้");
 
     // จ่ายแล้วนอกรอบ
     await service.markPaid(stranger.id, approver);
