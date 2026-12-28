@@ -145,9 +145,9 @@ export default function BranchOverheadManager({
     "w-36 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-right outline-none focus:border-brand-400 focus:bg-white";
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4">
+    <div>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold text-gray-800">ค่า Operate ส่วนกลาง (เดือนนี้)</h2>
+        <p className="text-xs text-gray-500">กรอกยอดของเดือนนี้ — รวมแล้วหารเท่ากันทุกสาขาที่เปิดขาย</p>
         {canEdit && items.length === 0 && (
           <button
             onClick={copyPrevious}

@@ -5,6 +5,7 @@ import MonthFilterBar from "@/components/MonthFilterBar";
 import BranchOverheadManager from "@/components/BranchOverheadManager";
 import BranchProfitAssumptionsEditor, { type AssumptionField } from "@/components/BranchProfitAssumptionsEditor";
 import { formatBaht, formatPercent, thaiMonthLabel } from "@/lib/format";
+import { ChevronDown, Store, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { BRANCH_PROFIT_SETTING_KEYS } from "@/lib/branchProfitCalc";
 import { loadBranchProfitYear, type BranchProfitMonth, type BranchProfitRow } from "@/lib/branchProfitData";
 
@@ -26,8 +27,7 @@ export default async function BranchProfitPage({ searchParams }: { searchParams:
 
   return (
     <div>
-      <h1 className="mb-1 text-xl font-bold text-gray-800">กำไร/ขาดทุนรายสาขา</h1>
-      <p className="mb-5 text-sm text-gray-500">คำนวณอัตโนมัติย้อนหลังจากยอดขายรายวัน — กรอกเพิ่มแค่ค่า Operate ส่วนกลางของแต่ละเดือน</p>
+      <h1 className="mb-4 text-2xl font-bold text-gray-800">กำไร/ขาดทุนรายสาขา</h1>
       <MonthFilterBar basePath="/branch-profit" year={year} month={month} />
       <Suspense fallback={<div className="mt-3 h-64 animate-pulse rounded-xl border border-gray-200 bg-white" />}>
         <BranchProfitData year={year} month={month} now={now} />
@@ -62,27 +62,68 @@ async function BranchProfitData({ year, month, now }: { year: number; month: num
 
   return (
     <div className="space-y-5">
-      <div className="rounded-xl border border-gray-200 bg-white p-4">
-        <p className="mb-2 text-xs font-medium text-gray-500">สมมติฐานที่ใช้คำนวณ (กดเพื่อแก้ — มีผลกับทุกเดือนย้อนหลัง)</p>
-        <BranchProfitAssumptionsEditor fields={fields} />
-        <p className="mt-2 text-[11px] text-gray-400">
-          ค่าเช่าคิดแบบเดียวกับหน้า &quot;ค่าเช่า&quot; (หน้าร้าน×GP + Grab/Lineman×GP Delivery เทียบ Minimum) — ค่าเช่าคงที่/Minimum ค่าพนักงาน และค่าเน็ต+โทร คิดตามสัดส่วนวันที่มียอดขายจริง · VAT {formatPercent(a.vatRate)} ถอดจากยอดรวม VAT (×{Math.round(a.vatRate * 100)}/{100 + Math.round(a.vatRate * 100)}) — VAT ขายหักออก, VAT ค่าเช่า+GP ได้คืน
-        </p>
-      </div>
-
       <MonthSummary m={current} isCurrentMonth={isCurrentMonth} />
-
-      <BranchOverheadManager key={`${year}-${month}`} year={year} month={month} items={overheadItems} branchCount={current.rows.length} />
 
       <ProfitBars m={current} />
 
-      <div>
-        <h2 className="mb-2 font-semibold text-gray-800">รายละเอียดค่าใช้จ่ายรายสาขา</h2>
+      <CostBreakdown m={current} />
+
+      <Collapsible
+        title="ค่า Operate ส่วนกลาง"
+        badge={`${baht0(current.overheadTotal)} บาท · ${baht0(current.overheadShare)}/สาขา`}
+        tone={current.overheadTotal > 0 ? "fuchsia" : "amber"}
+        defaultOpen={current.overheadTotal === 0}
+      >
+        <BranchOverheadManager key={`${year}-${month}`} year={year} month={month} items={overheadItems} branchCount={current.rows.length} />
+      </Collapsible>
+
+      <Collapsible title="รายละเอียดค่าใช้จ่ายรายสาขา" badge={`${current.rows.length} สาขา`} tone="slate">
         <MonthTable m={current} />
-      </div>
+      </Collapsible>
 
       <YearTable months={data.months} year={year} />
+
+      <Collapsible title="สมมติฐานการคำนวณ" badge="กดแก้ได้ มีผลย้อนหลังทุกเดือน" tone="slate">
+        <BranchProfitAssumptionsEditor fields={fields} />
+        <ul className="mt-3 space-y-1 text-xs text-gray-500">
+          <li>• ค่าเช่า = หน้าร้าน×GP + Grab/Lineman×GP Delivery เทียบ Minimum (สูตรเดียวกับหน้าค่าเช่า)</li>
+          <li>• ค่าเช่าคงที่/Minimum ค่าพนักงาน ค่าเน็ต+โทร คิดตามวันที่มียอดขายจริง</li>
+          <li>• VAT {formatPercent(a.vatRate)} ถอดจากยอดรวม VAT — VAT ขายหักออก, VAT ค่าเช่า+GP ได้คืน</li>
+        </ul>
+      </Collapsible>
     </div>
+  );
+}
+
+const TONES = {
+  slate: "bg-slate-100 text-slate-600",
+  fuchsia: "bg-fuchsia-100 text-fuchsia-700",
+  amber: "bg-amber-100 text-amber-700",
+} as const;
+
+/** กล่องพับได้ — ส่วนที่ไม่ต้องดูทุกครั้ง (ตารางตัวเลขละเอียด / ตั้งค่า) พับไว้ ให้หน้าแรกเห็นแค่ภาพรวมที่อ่านง่าย */
+function Collapsible({
+  title,
+  badge,
+  tone,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  badge?: string;
+  tone: keyof typeof TONES;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <details open={defaultOpen} className="group rounded-2xl border border-gray-200 bg-white shadow-sm">
+      <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+        <span className="font-semibold text-gray-800">{title}</span>
+        {badge && <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${TONES[tone]}`}>{badge}</span>}
+        <ChevronDown className="ml-auto h-5 w-5 text-gray-400 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="border-t border-gray-100 p-4">{children}</div>
+    </details>
   );
 }
 
@@ -90,34 +131,80 @@ function MonthSummary({ m, isCurrentMonth }: { m: BranchProfitMonth; isCurrentMo
   const totalSales = m.rows.reduce((s, r) => s + r.totalSales, 0);
   const totalProfit = m.rows.reduce((s, r) => s + r.profit, 0);
   const profitable = m.rows.filter((r) => r.profit >= 0).length;
+  const losing = m.rows.length - profitable;
+  const positive = totalProfit >= 0;
+
+  const Card = ({ icon: Icon, label, value, sub, className }: { icon: typeof Wallet; label: string; value: string; sub?: string; className: string }) => (
+    <div className={`relative overflow-hidden rounded-2xl p-5 text-white shadow-md ${className}`}>
+      <Icon className="absolute -right-3 -top-3 h-20 w-20 opacity-20" />
+      <p className="text-sm font-medium opacity-90">{label}</p>
+      <p className="mt-1 text-3xl font-bold tracking-tight">{value}</p>
+      {sub && <p className="mt-1 text-xs opacity-90">{sub}</p>}
+    </div>
+  );
+
   return (
     <div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">ยอดขายรวมทุกสาขา</p>
-          <p className="mt-1 text-xl font-bold text-gray-800">{baht0(totalSales)}</p>
-        </div>
-        <div className={`rounded-xl border p-4 ${totalProfit >= 0 ? "border-emerald-200 bg-emerald-50" : "border-rose-200 bg-rose-50"}`}>
-          <p className="text-xs text-gray-500">กำไรสุทธิรวม</p>
-          <p className="mt-1 text-xl font-bold">
-            <ProfitText value={totalProfit} />
-          </p>
-          <p className="text-[11px] text-gray-500">{totalSales > 0 ? formatPercent(totalProfit / totalSales) : "-"} ของยอดขาย</p>
-        </div>
-        <div className="rounded-xl border border-emerald-200 bg-white p-4">
-          <p className="text-xs text-gray-500">สาขาที่กำไร</p>
-          <p className="mt-1 text-xl font-bold text-emerald-600">{profitable} สาขา</p>
-        </div>
-        <div className="rounded-xl border border-rose-200 bg-white p-4">
-          <p className="text-xs text-gray-500">สาขาที่ขาดทุน</p>
-          <p className="mt-1 text-xl font-bold text-rose-600">{m.rows.length - profitable} สาขา</p>
-        </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Card icon={Wallet} label="ยอดขายรวม" value={baht0(totalSales)} sub={`${m.rows.length} สาขาที่เปิดขาย`} className="bg-gradient-to-br from-sky-500 to-indigo-600" />
+        <Card
+          icon={positive ? TrendingUp : TrendingDown}
+          label="กำไรสุทธิรวม"
+          value={baht0(totalProfit)}
+          sub={totalSales > 0 ? `${formatPercent(totalProfit / totalSales)} ของยอดขาย` : undefined}
+          className={positive ? "bg-gradient-to-br from-emerald-500 to-teal-600" : "bg-gradient-to-br from-rose-500 to-red-600"}
+        />
+        <Card icon={Store} label="สาขากำไร" value={`${profitable}`} sub="สาขา" className="bg-gradient-to-br from-emerald-400 to-green-500" />
+        <Card icon={Store} label="สาขาขาดทุน" value={`${losing}`} sub="สาขา" className={losing > 0 ? "bg-gradient-to-br from-rose-400 to-pink-500" : "bg-gradient-to-br from-gray-300 to-gray-400"} />
       </div>
       {isCurrentMonth && (
-        <p className="mt-2 text-xs text-amber-600">
-          * เดือนนี้ยังไม่จบ — ค่าเช่า/ค่าพนักงาน/ค่าเน็ตคิดตามวันที่มียอดถึงตอนนี้ แต่ค่า Operate ส่วนกลางคิดเต็มเดือนแล้ว กำไรจึงดูต่ำกว่าจริงจนกว่าจะปิดเดือน
-        </p>
+        <p className="mt-2 inline-block rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-700">เดือนนี้ยังไม่จบ — ตัวเลขคิดถึงวันล่าสุดที่มียอด</p>
       )}
+    </div>
+  );
+}
+
+const COST_PARTS: { key: "rent" | "deliveryGp" | "materialCost" | "staffCost" | "internetCost" | "overhead"; label: string; color: string }[] = [
+  { key: "materialCost", label: "วัตถุดิบ", color: "bg-amber-400" },
+  { key: "rent", label: "ค่าเช่า", color: "bg-orange-500" },
+  { key: "deliveryGp", label: "GP Delivery", color: "bg-sky-400" },
+  { key: "staffCost", label: "พนักงาน", color: "bg-violet-400" },
+  { key: "overhead", label: "Operate กลาง", color: "bg-fuchsia-400" },
+  { key: "internetCost", label: "เน็ต+โทร", color: "bg-slate-400" },
+];
+
+/** "ยอดขาย 100 บาท ไปไหนบ้าง" — แท่งเดียวแบ่งสีตามหมวดค่าใช้จ่าย ส่วนที่เหลือคือกำไร เข้าใจได้ในแวบเดียว */
+function CostBreakdown({ m }: { m: BranchProfitMonth }) {
+  const sales = m.rows.reduce((s, r) => s + r.totalSales, 0);
+  if (sales <= 0) return null;
+  const sum = (k: keyof BranchProfitRow) => m.rows.reduce((s, r) => s + (r[k] as number), 0);
+  const vatNet = sum("outputVat") - sum("inputVat");
+  const profit = sum("profit");
+  const parts = [
+    ...COST_PARTS.map((p) => ({ label: p.label, color: p.color, value: sum(p.key) })),
+    { label: "VAT สุทธิ", color: "bg-gray-400", value: vatNet },
+    { label: "กำไร", color: "bg-emerald-500", value: Math.max(0, profit) },
+  ].filter((p) => p.value > 0);
+
+  return (
+    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <p className="mb-3 font-semibold text-gray-800">ยอดขาย 100 บาท ไปไหนบ้าง</p>
+      <div className="flex h-8 w-full overflow-hidden rounded-full">
+        {parts.map((p) => (
+          <div key={p.label} className={`${p.color} h-full`} style={{ width: `${(p.value / sales) * 100}%` }} title={`${p.label} ${baht0(p.value)}`} />
+        ))}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4 lg:grid-cols-8">
+        {parts.map((p) => (
+          <div key={p.label} className="flex items-start gap-2">
+            <span className={`mt-1 h-3 w-3 shrink-0 rounded-full ${p.color}`} />
+            <div>
+              <p className="text-xs text-gray-500">{p.label}</p>
+              <p className={`text-sm font-bold ${p.label === "กำไร" ? "text-emerald-600" : "text-gray-800"}`}>{((p.value / sales) * 100).toFixed(1)}</p>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -152,8 +239,8 @@ function ProfitBars({ m }: { m: BranchProfitMonth }) {
             <span className="ml-1 text-[10px] text-gray-400">({r.daysWithSales} วัน)</span>
           )}
         </div>
-        <div className="h-5 flex-1 rounded bg-gray-50">
-          <div className={`h-5 rounded ${loss ? "bg-rose-400" : "bg-emerald-400"}`} style={{ width }} />
+        <div className="h-3 flex-1 rounded-full bg-white/80 ring-1 ring-gray-100">
+          <div className={`h-3 rounded-full ${loss ? "bg-gradient-to-r from-rose-300 to-rose-500" : "bg-gradient-to-r from-emerald-300 to-emerald-500"}`} style={{ width }} />
         </div>
         <div className={`w-28 shrink-0 text-right text-sm font-bold ${loss ? "text-rose-600" : "text-emerald-600"}`}>{baht0(r.profit)}</div>
         <div className="w-14 shrink-0 text-right text-xs text-gray-500">{formatPercent(r.margin)}</div>
@@ -163,14 +250,14 @@ function ProfitBars({ m }: { m: BranchProfitMonth }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <div className="rounded-xl border-2 border-rose-200 bg-white p-4">
+      <div className="rounded-2xl border border-rose-100 bg-gradient-to-b from-rose-50 to-white p-5 shadow-sm">
         <h2 className="mb-2 flex items-center gap-2 font-semibold text-rose-700">
           <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-sm">ขาดทุน {losses.length} สาขา</span>
           {losses.length > 0 && <span className="text-sm font-normal text-rose-600">รวม {baht0(losses.reduce((s, r) => s + r.profit, 0))}</span>}
         </h2>
         {losses.length === 0 ? <p className="py-4 text-center text-sm text-gray-400">ไม่มีสาขาขาดทุนเดือนนี้ 🎉</p> : losses.map((r) => <Row key={r.branchId} r={r} />)}
       </div>
-      <div className="rounded-xl border-2 border-emerald-200 bg-white p-4">
+      <div className="rounded-2xl border border-emerald-100 bg-gradient-to-b from-emerald-50 to-white p-5 shadow-sm">
         <h2 className="mb-2 flex items-center gap-2 font-semibold text-emerald-700">
           <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-sm">กำไร {gains.length} สาขา</span>
           {gains.length > 0 && <span className="text-sm font-normal text-emerald-600">รวม {baht0(gains.reduce((s, r) => s + r.profit, 0))}</span>}
@@ -270,8 +357,8 @@ function YearTable({ months, year }: { months: BranchProfitMonth[]; year: number
 
   return (
     <div>
-      <h2 className="mb-2 font-semibold text-gray-800">สรุปกำไร/ขาดทุนรายสาขา ปี {year + 543}</h2>
-      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <h2 className="mb-2 text-lg font-semibold text-gray-800">ภาพรวมทั้งปี {year + 543}</h2>
+      <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
         <table className="w-full min-w-[1000px] text-xs">
           <thead className="bg-gray-50 text-right text-gray-500">
             <tr>
