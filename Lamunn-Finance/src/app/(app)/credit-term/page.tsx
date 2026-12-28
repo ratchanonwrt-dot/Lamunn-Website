@@ -17,6 +17,8 @@ import CreditTermStatusButton from "@/components/CreditTermStatusButton";
 import CancelCreditTermButton from "@/components/CancelCreditTermButton";
 import ExportPanel from "@/components/ExportPanel";
 import AddManualCreditTermForm from "@/components/AddManualCreditTermForm";
+import { AlarmClock, CalendarClock, HelpCircle, History, Layers, ListOrdered, Receipt, Settings, Wallet } from "lucide-react";
+import { HeroStat, PageHeader, Panel, Pill, StatTile, tbodyRow, tfootRow, theadRow } from "@/components/ui/FinanceUI";
 
 function toISODate(d: Date) {
   return d.toISOString().slice(0, 10);
@@ -24,7 +26,7 @@ function toISODate(d: Date) {
 
 function SectionSkeleton({ lines = 3 }: { lines?: number }) {
   return (
-    <div className="mb-8 animate-pulse rounded-xl border border-gray-200 bg-white p-5">
+    <div className="mb-8 animate-pulse rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
       <div className="mb-3 h-4 w-48 rounded bg-gray-200" />
       {Array.from({ length: lines }).map((_, i) => (
         <div key={i} className="mt-2 h-8 rounded bg-gray-100" />
@@ -46,18 +48,30 @@ async function OutstandingSummarySection() {
 
   return (
     <>
-      <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-5">
-        <p className="text-sm font-medium text-amber-800">ยอดค้างรับรวมจากห้างทั้งหมดตอนนี้ (ทุกสาขา ทุกรอบ)</p>
-        <p className="mt-1 text-3xl font-bold text-amber-700">{formatBaht(outstanding)} บาท</p>
-        <p className="mt-1 text-xs text-amber-600">รวมทั้งรอบที่ยังไม่ได้กด &quot;ปิดรอบ&quot; ด้วย (คำนวณสดจากยอดขายจริง) ไม่ใช่แค่รอบที่ปิดแล้ว</p>
+      {/* การ์ดสรุปขึ้นบนสุด (เดิม "เกินกำหนด/จำนวนรอบ" อยู่ใต้ตารางยาว ต้องเลื่อนลงไปหา) — ตัวเลขชุดเดิมทุกตัว */}
+      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <HeroStat
+          className="sm:col-span-1"
+          label="ยอดค้างรับรวมจากห้างตอนนี้"
+          value={formatBaht(outstanding)}
+          tone="amber"
+          icon={Wallet}
+          sub="ทุกสาขา ทุกรอบ — รวมรอบที่ยังไม่ปิด (คำนวณสด)"
+        />
+        <HeroStat label="เกินกำหนดแล้ว" value={formatBaht(overdueTotal)} tone={overdueTotal > 0 ? "rose" : "emerald"} icon={AlarmClock} sub={overdueTotal > 0 ? "ยังไม่ได้รับเงิน" : "ไม่มีรอบเกินกำหนด"} />
+        <StatTile label="จำนวนรอบที่รอรับ" value={dueDateGroups.reduce((a, g) => a + g.count, 0)} tone="slate" icon={Layers} className="h-full" />
       </div>
 
-      <h2 className="mb-3 text-sm font-semibold text-gray-700">
-        ยอดค้างห้างรายสาขา — เรียงตามวันครบกำหนดแต่ละรอบ (ไว้ไล่เช็คกับเงินเข้าบัญชีจริงทีละรอบ)
-      </h2>
-      <div className="mb-6 overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <Panel
+        title="ยอดค้างห้างรายสาขา"
+        subtitle="เรียงตามวันครบกำหนด — ไว้ไล่เช็คกับเงินเข้าบัญชีจริงทีละรอบ"
+        icon={ListOrdered}
+        tone="amber"
+        className="mb-6"
+        bodyClassName="overflow-x-auto"
+      >
         <table className="w-full min-w-[500px] text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className={theadRow}>
             <tr>
               <th className="px-3 py-2">วันครบกำหนด</th>
               <th className="px-3 py-2">ห้าง / สาขา</th>
@@ -67,9 +81,9 @@ async function OutstandingSummarySection() {
           </thead>
           <tbody>
             {outstandingDetail.map((o, i) => (
-              <tr key={`${o.branchId}-${o.dueDate.toISOString()}-${i}`} className={`border-t border-gray-100 ${o.dueDate < now ? "bg-red-50" : ""}`}>
+              <tr key={`${o.branchId}-${o.dueDate.toISOString()}-${i}`} className={`${tbodyRow} ${o.dueDate < now ? "bg-rose-50/70" : ""}`}>
                 <td className="px-3 py-2 text-gray-600">
-                  {formatThaiDate(o.dueDate)} {o.dueDate < now && <span className="text-red-600">(เกินกำหนด)</span>}
+                  {formatThaiDate(o.dueDate)} {o.dueDate < now && <Pill tone="rose">เกินกำหนด</Pill>}
                 </td>
                 <td className="px-3 py-2 font-medium text-gray-800">{o.branchName}</td>
                 <td className="px-3 py-2 text-right font-semibold text-brand-700">{formatBaht(o.netAmount)}</td>
@@ -103,7 +117,7 @@ async function OutstandingSummarySection() {
           </tbody>
           {outstandingDetail.length > 0 && (
             <tfoot>
-              <tr className="border-t-2 border-gray-200 bg-gray-50 font-semibold">
+              <tr className={tfootRow}>
                 <td className="px-3 py-2" colSpan={2}>
                   รวมทั้งหมด ({outstandingDetail.length} รอบ)
                 </td>
@@ -113,25 +127,18 @@ async function OutstandingSummarySection() {
             </tfoot>
           )}
         </table>
-      </div>
+      </Panel>
 
-      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">เกินกำหนดแล้ว</p>
-          <p className="mt-1 text-lg font-bold text-red-600">{formatBaht(overdueTotal)} บาท</p>
-        </div>
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-xs text-gray-500">จำนวนรอบที่รอรับ</p>
-          <p className="mt-1 text-lg font-bold text-gray-800">{dueDateGroups.reduce((a, g) => a + g.count, 0)}</p>
-        </div>
-      </div>
-
-      <h2 className="mb-3 text-sm font-semibold text-gray-700">
-        เงินจะเข้าวันไหนบ้าง (ที่ยังค้างอยู่ทั้งหมด รวมรอบที่ยังไม่ได้ปิดรอบด้วย)
-      </h2>
-      <div className="mb-8 overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <Panel
+        title="เงินจะเข้าวันไหนบ้าง"
+        subtitle="ยอดที่ยังค้างทั้งหมด รวมรอบที่ยังไม่ปิด"
+        icon={CalendarClock}
+        tone="emerald"
+        className="mb-8"
+        bodyClassName="overflow-x-auto"
+      >
         <table className="w-full min-w-[500px] text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className={theadRow}>
             <tr>
               <th className="px-3 py-2">วันครบกำหนด</th>
               <th className="px-3 py-2 text-right">ยอดรวมที่จะได้รับ</th>
@@ -140,9 +147,9 @@ async function OutstandingSummarySection() {
           </thead>
           <tbody>
             {dueDateGroups.map((g) => (
-              <tr key={g.dueDate.toISOString()} className={`border-t border-gray-100 ${g.dueDate < now ? "bg-red-50" : ""}`}>
+              <tr key={g.dueDate.toISOString()} className={`${tbodyRow} ${g.dueDate < now ? "bg-rose-50/70" : ""}`}>
                 <td className="px-3 py-2 font-medium text-gray-800">
-                  {formatThaiDate(g.dueDate)} {g.dueDate < now && <span className="text-red-600">(เกินกำหนด)</span>}
+                  {formatThaiDate(g.dueDate)} {g.dueDate < now && <Pill tone="rose">เกินกำหนด</Pill>}
                 </td>
                 <td className="px-3 py-2 text-right font-semibold text-brand-700">{formatBaht(g.totalAmount)}</td>
                 <td className="px-3 py-2 text-right text-gray-500">{g.count}</td>
@@ -157,7 +164,7 @@ async function OutstandingSummarySection() {
             )}
           </tbody>
         </table>
-      </div>
+      </Panel>
     </>
   );
 }
@@ -248,20 +255,30 @@ async function MonthCardsSection() {
 
   return (
     <>
-      <h2 className="mb-3 text-sm font-semibold text-gray-700">รอบเดือนนี้ — คำนวณสด (กดปิดรอบเมื่อพร้อม)</h2>
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-gray-900">
+        <Receipt className="h-5 w-5 text-brand-500" />
+        รอบเดือนนี้ — คำนวณสด
+        <span className="text-xs font-normal text-gray-400">กดปิดรอบเมื่อพร้อม</span>
+      </h2>
       <div className="mb-8 flex flex-col gap-6">
         {periodGroups.map((group) => (
           <div key={group.label}>
             <h3 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-gray-600">
-              <span className="rounded-md bg-gray-100 px-2 py-0.5 text-gray-700">รอบ {group.label}</span>
+              <span className="rounded-full bg-brand-50 px-3 py-0.5 text-brand-700">รอบ {group.label}</span>
               <span className="text-xs font-normal text-gray-400">
                 ({formatThaiDate(group.periodStart)} – {formatThaiDate(group.periodEnd)}) — {group.cards.length} สาขา
               </span>
             </h3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {group.cards.map(({ branch, period, computed, existing }, i) => (
-                <div key={`${branch.id}-${i}`} className="rounded-xl border border-gray-200 bg-white p-4">
-                  <p className="text-sm font-semibold text-gray-800">{branch.name}</p>
+                <div
+                  key={`${branch.id}-${i}`}
+                  className={`rounded-2xl border border-gray-100 border-l-4 bg-white p-4 shadow-sm ${existing ? "border-l-emerald-400" : "border-l-amber-300"}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-gray-900">{branch.name}</p>
+                    {existing ? <Pill tone="emerald">ปิดรอบแล้ว</Pill> : <Pill tone="amber">คำนวณสด</Pill>}
+                  </div>
                   <p className="mt-2 text-xs text-gray-500">
                     ยอดขาย {formatBaht(computed.grossStorefront + computed.grossDelivery)} บาท → หัก GP{" "}
                     {formatBaht(computed.gpDeductStorefront + computed.gpDeductDelivery + computed.vendorFeeDeduct)} บาท
@@ -271,7 +288,7 @@ async function MonthCardsSection() {
                       + ยอดค้างทบจากงวดก่อน {formatBaht(existing?.carriedInAmount ?? computed.carriedInAmount)} บาท
                     </p>
                   )}
-                  <p className="mt-1 text-base font-bold text-brand-700">
+                  <p className="mt-2 text-2xl font-bold tracking-tight text-brand-700">
                     {formatBaht(existing ? existing.netAmount : computed.netAmount)} บาท
                   </p>
                   <p className="text-xs text-gray-400">ครบกำหนด {formatThaiDate(period.dueDate)}</p>
@@ -314,11 +331,14 @@ async function HistorySection() {
 
   return (
     <>
-      <h2 className="mb-3 text-sm font-semibold text-gray-700">ประวัติรอบรับเงินทั้งหมด</h2>
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-gray-900">
+        <History className="h-5 w-5 text-brand-500" />
+        ประวัติรอบรับเงินทั้งหมด
+      </h2>
       <AddManualCreditTermForm branches={branches} />
-      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
         <table className="w-full min-w-[900px] text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
+          <thead className={theadRow}>
             <tr>
               <th className="px-3 py-2">สาขา / รายการ</th>
               <th className="px-3 py-2">ช่วงเวลา</th>
@@ -331,7 +351,7 @@ async function HistorySection() {
           </thead>
           <tbody>
             {allPayments.map((p) => (
-              <tr key={p.id} className="border-t border-gray-100">
+              <tr key={p.id} className={tbodyRow}>
                 <td className="px-3 py-2 font-medium text-gray-800">{p.branch?.name ?? p.label ?? "-"}</td>
                 <td className="px-3 py-2 text-gray-500">
                   {p.periodStart && p.periodEnd
@@ -349,7 +369,7 @@ async function HistorySection() {
                 </td>
                 <td className="px-3 py-2 text-right">
                   {p.shortfallAmount > 0 ? (
-                    <span className="font-medium text-amber-600">{formatBaht(p.shortfallAmount)}</span>
+                    <Pill tone="amber">{formatBaht(p.shortfallAmount)}</Pill>
                   ) : (
                     <span className="text-gray-300">-</span>
                   )}
@@ -385,14 +405,16 @@ export default async function CreditTermPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Credit Term — ตารางจ่ายเงินและยอดค้างรับจากห้าง</h1>
-        <div className="flex flex-wrap items-center gap-4">
-          <Link href="/credit-term/billing" className="text-sm text-brand-600 hover:underline">
-            🧾 วางบิล The Mall Group →
+      <PageHeader
+        title="Credit Term"
+        subtitle="ตารางจ่ายเงินและยอดค้างรับจากห้าง"
+        right={
+        <>
+          <Link href="/credit-term/billing" className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 shadow-sm hover:border-brand-200 hover:text-brand-600">
+            <Receipt className="h-3.5 w-3.5" /> วางบิล The Mall Group
           </Link>
-          <Link href="/credit-term/settings" className="text-sm text-brand-600 hover:underline">
-            ⚙ ตั้งค่ารอบจ่ายเงินรายสาขา →
+          <Link href="/credit-term/settings" className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 shadow-sm hover:border-brand-200 hover:text-brand-600">
+            <Settings className="h-3.5 w-3.5" /> ตั้งค่ารอบจ่ายเงิน
           </Link>
           <ExportPanel
             apiPath="/api/export/credit-term"
@@ -401,14 +423,17 @@ export default async function CreditTermPage() {
               { key: "history", label: "ประวัติรอบรับเงินทั้งหมด" },
             ]}
           />
-        </div>
-      </div>
+        </>
+        }
+      />
 
-      <details className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-5 open:pb-5">
-        <summary className="cursor-pointer text-sm font-semibold text-blue-800">📖 วิธีใช้งานหน้านี้ (สำหรับบัญชี) — คลิกเพื่อดู</summary>
+      <details className="mb-6 rounded-2xl border border-sky-100 bg-sky-50/60 p-4 open:pb-5">
+        <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-sky-800 [&::-webkit-details-marker]:hidden">
+          <HelpCircle className="h-4 w-4" /> วิธีใช้งานหน้านี้
+        </summary>
         <div className="mt-4 space-y-4 text-sm text-blue-900">
           <div>
-            <p className="font-semibold">1. ยอดค้างรับรวมจากห้างทั้งหมดตอนนี้ (กล่องเหลืองด้านล่าง)</p>
+            <p className="font-semibold">1. ยอดค้างรับรวมจากห้างทั้งหมดตอนนี้ (การ์ดสีส้มด้านบน)</p>
             <p className="text-blue-800">
               ยอดรวมทุกรอบทุกสาขาที่ห้างยังไม่โอนเงินมาให้ — รวมทั้งรอบที่ &quot;ปิดรอบ&quot; แล้ว (ตัวเลขนิ่ง) และรอบปัจจุบันที่ยังไม่ปิด (คำนวณสดจากยอดขายวันต่อวัน จะขยับทุกวันที่มีการกรอกยอดขายเพิ่ม)
             </p>
