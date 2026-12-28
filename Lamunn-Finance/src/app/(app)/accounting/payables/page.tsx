@@ -67,7 +67,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
           where: { status: "FAILED", ...(view === "day" && { createdAt: between(date, date) }) },
           orderBy: { createdAt: "desc" },
           take: 100,
-          select: { id: true, source: true, fileName: true, sender: true, subject: true, errorMessage: true, createdAt: true },
+          select: { id: true, source: true, fileName: true, mimeType: true, sender: true, subject: true, errorMessage: true, createdAt: true },
         })
       : [],
     prisma.accPayableVendor.findMany({ orderBy: { name: "asc" }, select: { name: true, nameKey: true, companyName: true, companyKey: true, category: true } }),

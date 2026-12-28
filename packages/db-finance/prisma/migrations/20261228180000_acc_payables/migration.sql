@@ -239,3 +239,16 @@ ALTER TABLE "acc_payout_statement_lines" ADD CONSTRAINT "acc_payout_statement_li
 
 -- AddForeignKey
 ALTER TABLE "acc_payable_items" ADD CONSTRAINT "acc_payable_items_payableId_fkey" FOREIGN KEY ("payableId") REFERENCES "acc_payables"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- CreateTable
+CREATE TABLE "acc_payable_file_parts" (
+    "ref" TEXT NOT NULL,
+    "position" INTEGER NOT NULL,
+    "data" BYTEA NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "acc_payable_file_parts_pkey" PRIMARY KEY ("ref","position")
+);
+
+-- CreateIndex
+CREATE INDEX "acc_payable_file_parts_createdAt_idx" ON "acc_payable_file_parts"("createdAt");

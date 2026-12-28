@@ -123,18 +123,18 @@ const bill = (payeeName: string, amountSatang: number, over: Partial<ExtractedBi
 function gmailScript() {
   const props: Record<string, string> = { ENDPOINT: "https://test.invalid", SECRET: "[test]" };
   const triggers: { name: string; hour?: number; zone?: string; after?: number }[] = [];
-  const posts: { ping?: boolean; messageId?: string; fileName?: string }[] = [];
+  const posts: { ping?: boolean; messageId?: string; fileName?: string; data?: string; position?: number; total?: number; tooLarge?: boolean }[] = [];
   const server = { code: 200, waiting: 0 };
   const mail = (id: string, daysAgo: number, ...files: string[]) => ({
     getId: () => id, getDate: () => new Date(Date.now() - daysAgo * 86400000), getFrom: () => "[test]", getSubject: () => "[test]",
-    getAttachments: () => files.map((name) => ({ getName: () => name, getSize: () => 1000, getBytes: () => [1] })),
+    getAttachments: () => files.map((name) => ({ getName: () => name, getSize: () => (name === "huge.pdf" ? 21 * 1024 * 1024 : 1000), getBytes: () => (name === "scan.pdf" ? Buffer.alloc(7 * 1024 * 1024) : Buffer.from([1])) })),
   });
   const threads = [[mail("old", 300, "old.pdf"), mail("new", 0, "bill.PDF", "logo.png")], ...Array.from({ length: 55 }, (_, i) => [mail(`m${i}`, 1, "a.pdf")])];
   const context = {
     console: { warn() {}, error() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => props[k] ?? null, setProperty: (k: string, v: string) => { props[k] = v; }, deleteProperty: (k: string) => { delete props[k]; }, getProperties: () => ({ ...props }) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-    Utilities: { base64Encode: () => "AQ==" },
+    Utilities: { base64Encode: (b: Buffer) => String(b.length) },
     GmailApp: { search: (_q: string, start: number, max: number) => threads.slice(start, start + max).map((m) => ({ getMessages: () => m })) },
     UrlFetchApp: { fetch: (_u: string, o: { payload: string }) => { const body = JSON.parse(o.payload); posts.push(body); return { getResponseCode: () => server.code, getContentText: () => JSON.stringify(body.ping ? { retried: 0, waiting: server.waiting } : { stored: true }) }; } },
     ScriptApp: {
@@ -161,13 +161,23 @@ function gmailScript() {
   call("continueBills");
   check(files().length === 56 && triggers.length === 1, "ทำต่อแล้วไม่ส่งไฟล์ซ้ำ และครบแล้วหยุดเอง");
   server.code = 500;
+  let gaveUp = 0;
   threads.push([mail("late", 0, "late.pdf")]);
   call("sendBills");
-  for (let i = 0; i < 20 && triggers.some((t) => t.name === "continueBills"); i++) call("continueBills");
+  for (let i = 0; i < 20 && triggers.some((t) => t.name === "continueBills"); i++) {
+    try { call("continueBills"); } catch { gaveUp += 1; }
+  }
   check(triggers.length === 1 && files().length === 56 + 10, "ระบบล่ม ลองใหม่ 10 รอบแล้วหยุด ไม่วนไม่จบ");
+  check(gaveUp === 1, "ส่งไม่ได้ทั้งเช้า สคริปต์จบแบบผิดพลาดเพื่อให้ Google ส่งอีเมลเตือน");
   server.code = 200;
   call("sendBills");
   check(files().length === 56 + 11 && props["sent:late"], "วันถัดไประบบกลับมา ดึงบิลที่ค้างได้");
+  threads.push([mail("big", 0, "scan.pdf", "huge.pdf")]);
+  call("sendBills");
+  const big = files().filter((p) => p.messageId === "big");
+  const MB = 1024 * 1024;
+  check(big.filter((p) => p.fileName === "scan.pdf").map((p) => `${p.position}/${p.total}:${p.data}`).join() === `0/3:${3 * MB},1/3:${3 * MB},2/3:${MB}`, "PDF ใหญ่ถูกหั่นส่งครบทุกส่วนตามลำดับ");
+  check(big.filter((p) => p.fileName === "huge.pdf").every((p) => p.tooLarge && p.data === "0") && big.length === 4, "PDF เกิน 20 MB แจ้งระบบให้ขึ้นเตือน โดยไม่ส่งไฟล์");
 }
 
 async function database() {
@@ -217,6 +227,29 @@ async function database() {
     const retried = await service.processInbox(failing.id, async () => [bill("ร้านอ่านซ้ำ", 7000)]);
     retried?.forEach((c) => payableIds.add(c.id));
     check(retried?.length === 1, "กดอ่านใหม่แล้วสำเร็จ");
+
+    // ไฟล์ใหญ่ 20 MB ส่งทีละส่วน
+    const { createHash, randomBytes } = await import("node:crypto");
+    const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(20 * 1024 * 1024 - 9)]);
+    const part = (i: number) => pdf.subarray(i * 3 * 1024 * 1024, (i + 1) * 3 * 1024 * 1024);
+    const bigRef = `[test]:${stamp}:big`;
+    let whole: Buffer | null = null;
+    for (const i of [0, 1, 1, 2, 3, 4, 5, 6]) whole = await service.collectFile(bigRef, i, 7, part(i));
+    const bigFile = await service.storeInbox({ source: "EMAIL", sourceRef: bigRef, data: whole!, fileName: "[test].pdf" });
+    inboxIds.push(bigFile.id);
+    const saved = await prisma.accPayableInbox.findUniqueOrThrow({ where: { id: bigFile.id } });
+    const hash = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+    check(hash(saved.data) === hash(pdf), "PDF 20 MB ส่งทีละส่วน (มีส่วนซ้ำ) ประกอบกลับได้เหมือนต้นฉบับทุกไบต์");
+    await service.dropFileParts(bigRef);
+    check((await prisma.accPayableFilePart.count({ where: { ref: bigRef } })) === 0, "เก็บไฟล์เสร็จแล้วลบชิ้นส่วน");
+    await rejects(service.collectFile(`${bigRef}:gap`, 6, 7, part(6)), "ไม่ครบ", "ส่วนที่ขาดหาย ไม่ถูกประกอบเป็นไฟล์เสีย");
+    await service.dropFileParts(`${bigRef}:gap`);
+    await rejects(service.storeInbox({ source: "EMAIL", sourceRef: "x", data: Buffer.concat([pdf, Buffer.from("x")]), fileName: "a.pdf" }), "20 MB", "PDF เกิน 20 MB ถูกปฏิเสธ");
+    const waitingBefore = await service.countWaitingInbox();
+    await service.recordRejectedFile({ sourceRef: `${bigRef}:huge`, fileName: "[test] huge.pdf", sender: "[test]", subject: "[test]", reason: "ไฟล์ใหญ่เกิน 20 MB" });
+    const huge = await prisma.accPayableInbox.findUniqueOrThrow({ where: { sourceRef: `${bigRef}:huge` } });
+    inboxIds.push(huge.id);
+    check(huge.status === "FAILED" && huge.errorMessage?.includes("20 MB") && (await service.countWaitingInbox()) === waitingBefore, "ไฟล์ใหญ่เกินขึ้นในแท็บอ่านไม่สำเร็จ และระบบไม่วนอ่านซ้ำ");
 
     // กันซ้ำด้วยชื่อ+ยอด
     const race = (await Promise.all([ingest(bill("ร้านแข่งกัน", 100000)), ingest(bill("ร้านแข่งกัน", 100000)), ingest(bill("ร้านแข่งกัน", 100000))])).flat();

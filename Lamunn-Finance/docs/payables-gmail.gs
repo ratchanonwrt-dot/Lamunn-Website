@@ -9,7 +9,8 @@
  * แล้วกด Run ฟังก์ชัน install หนึ่งครั้ง (จากนั้นทำงานเองทุกวันประมาณ 8 โมงเช้า)
  * ถ้าบิลเยอะหรือ AI อ่านไม่สำเร็จ จะทำต่อเองทุก 5 นาทีจนครบ ไม่ค้างถึงพรุ่งนี้
  */
-var MAX_BYTES = 3 * 1024 * 1024; // Vercel รับคำขอได้ไม่เกิน 4.5 MB และ base64 ใหญ่ขึ้นราว 1 ใน 3
+var MAX_BYTES = 20 * 1024 * 1024;
+var PART_BYTES = 3 * 1024 * 1024; // Vercel รับคำขอได้ไม่เกิน 4.5 MB และ base64 ใหญ่ขึ้นราว 1 ใน 3 จึงหั่นส่ง
 
 var LOOKBACK_DAYS = 7; // เผื่อสคริปต์หยุดไปหลายวัน บิลจะไม่หลุด ไฟล์ที่ส่งแล้วไม่ถูกส่งซ้ำ
 var MAX_ROUNDS = 10;
@@ -47,6 +48,8 @@ function run_(round) {
     cleanup_(props);
     lock.releaseLock();
   }
+  // ให้ Google ส่งอีเมลแจ้งเจ้าของสคริปต์ ไม่งั้นไม่มีใครรู้ว่าบิลไม่เข้า
+  if (!finished && round >= MAX_ROUNDS) throw new Error("ส่งบิลเข้า Lamunn Finance ไม่สำเร็จ จะลองใหม่พรุ่งนี้ 8 โมง");
 }
 
 /** คืน true เมื่อส่งครบทุกฉบับ */
@@ -83,19 +86,26 @@ function sendMessage_(props, message) {
   var ok = true;
   message.getAttachments({ includeInlineImages: false }).forEach(function (file, index) {
     if (!/\.pdf$/i.test(file.getName())) return;
-    if (file.getSize() > MAX_BYTES) {
-      console.warn("ไฟล์ใหญ่เกิน 3 MB ต้องอัปโหลดเอง: " + file.getName() + " จาก " + message.getSubject());
-      return;
+    var tooLarge = file.getSize() > MAX_BYTES;
+    var bytes = tooLarge ? [] : file.getBytes();
+    var total = Math.max(1, Math.ceil(bytes.length / PART_BYTES));
+    for (var position = 0; position < total; position++) {
+      var sent = post_(props, {
+        messageId: message.getId(),
+        index: index,
+        from: message.getFrom().slice(0, 500),
+        subject: message.getSubject().slice(0, 1000),
+        fileName: file.getName().slice(0, 500),
+        data: Utilities.base64Encode(bytes.slice(position * PART_BYTES, (position + 1) * PART_BYTES)),
+        position: position,
+        total: total,
+        tooLarge: tooLarge, // ระบบขึ้นเตือนในหน้าตรวจบิลแทนการรับไฟล์
+      });
+      if (sent === null) {
+        ok = false;
+        return;
+      }
     }
-    var sent = post_(props, {
-      messageId: message.getId(),
-      index: index,
-      from: message.getFrom().slice(0, 500),
-      subject: message.getSubject().slice(0, 1000),
-      fileName: file.getName().slice(0, 500),
-      data: Utilities.base64Encode(file.getBytes()),
-    });
-    if (sent === null) ok = false;
   });
   return ok;
 }

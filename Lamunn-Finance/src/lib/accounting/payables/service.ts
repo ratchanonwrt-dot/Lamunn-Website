@@ -13,7 +13,8 @@ type Extractor = (data: Buffer, mimeType: string) => Promise<ExtractedBill[]>;
 /** ข้อผิดพลาดที่ผู้ใช้แก้เองได้ — API ส่งข้อความนี้ถึงหน้าจอ ส่วน error อื่นถือเป็นบั๊ก */
 export class PayableError extends Error {}
 
-export const MAX_INBOX_BYTES = 10 * 1024 * 1024;
+// Claude รับรูปได้ไม่เกิน 10 MB หลังแปลงเป็น base64 จึงเหลือราว 7 MB ส่วน PDF รับได้มากกว่ามาก
+const MAX_BYTES = { pdf: 20 * 1024 * 1024, image: 7 * 1024 * 1024 };
 const STALE_LOCK_MS = 3 * 60_000;
 const MAX_ATTEMPTS = 3;
 
@@ -32,7 +33,8 @@ export async function storeInbox(input: {
 }): Promise<{ id: string; isNew: boolean }> {
   const mimeType = sniffMime(input.data);
   if (!mimeType || mimeType === "xlsx") throw new PayableError("รองรับเฉพาะไฟล์ PDF, JPG และ PNG");
-  if (input.data.length > MAX_INBOX_BYTES) throw new PayableError("ไฟล์ใหญ่เกิน 10 MB");
+  if (mimeType === "application/pdf" && input.data.length > MAX_BYTES.pdf) throw new PayableError("ไฟล์ใหญ่เกิน 20 MB");
+  if (mimeType !== "application/pdf" && input.data.length > MAX_BYTES.image) throw new PayableError("รูปใหญ่เกิน 7 MB");
   // createMany + skipDuplicates: LINE/สคริปต์อีเมลส่งซ้ำพร้อมกันได้ ให้ฐานข้อมูลเป็นคนตัดสินว่าใครมาก่อน
   const created = await prisma.accPayableInbox.createMany({
     data: [{
@@ -49,6 +51,41 @@ export async function storeInbox(input: {
   });
   const row = await prisma.accPayableInbox.findUniqueOrThrow({ where: { sourceRef: input.sourceRef }, select: { id: true } });
   return { id: row.id, isNew: created.count === 1 };
+}
+
+/** รับไฟล์ทีละส่วน (Vercel ตัดคำขอที่เกิน 4.5 MB) คืนไฟล์เต็มเมื่อครบทุกส่วน ไม่งั้นคืน null
+ * ผู้ส่งต้องส่งเรียงกันทีละส่วน ส่งส่วนเดิมซ้ำได้ */
+export async function collectFile(ref: string, position: number, total: number, data: Buffer): Promise<Buffer | null> {
+  if (total === 1) return data;
+  await prisma.accPayableFilePart.createMany({ data: [{ ref, position, data }], skipDuplicates: true });
+  if (position < total - 1) return null;
+  const parts = await prisma.accPayableFilePart.findMany({ where: { ref }, orderBy: { position: "asc" }, select: { data: true } });
+  if (parts.length !== total) throw new PayableError("ได้รับไฟล์ไม่ครบ กรุณาส่งใหม่");
+  return Buffer.concat(parts.map((p) => p.data));
+}
+
+/** ลบชิ้นส่วนของไฟล์ที่เก็บเสร็จแล้ว และของไฟล์ที่ส่งค้างไว้เกินหนึ่งวัน */
+export async function dropFileParts(ref: string): Promise<void> {
+  await prisma.accPayableFilePart.deleteMany({ where: { OR: [{ ref }, { createdAt: { lt: new Date(Date.now() - 86_400_000) } }] } });
+}
+
+/** บิลจากอีเมลที่เก็บไฟล์ไม่ได้ ต้องขึ้นในหน้าจอ ไม่งั้นไม่มีใครรู้ว่ามีบิลนี้ — ไม่มีไฟล์ จึงไม่ให้ระบบลองอ่านซ้ำ */
+export async function recordRejectedFile(input: { sourceRef: string; fileName: string; sender: string; subject: string; reason: string }): Promise<void> {
+  await prisma.accPayableInbox.createMany({
+    data: [{
+      source: "EMAIL",
+      sourceRef: input.sourceRef,
+      fileName: input.fileName.slice(0, 255),
+      mimeType: "",
+      data: Buffer.alloc(0),
+      sender: input.sender.slice(0, 255),
+      subject: input.subject.slice(0, 500),
+      status: "FAILED",
+      attempts: MAX_ATTEMPTS,
+      errorMessage: `${input.reason} ให้เปิดไฟล์จากอีเมลแล้วกด "พิมพ์เอง"`,
+    }],
+    skipDuplicates: true,
+  });
 }
 
 export interface CreatedPayable {

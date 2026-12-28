@@ -87,3 +87,15 @@ export async function readUpload(req: Request): Promise<{ data: Buffer; name: st
   if (file.size > 4 * 1024 * 1024) throw new PayableError("ไฟล์ใหญ่เกิน 4 MB");
   return { data: Buffer.from(await file.arrayBuffer()), name: file.name || "ไฟล์" };
 }
+
+export const MAX_PARTS = 7; // ส่วนละ 3 MB ครอบคลุม 20 MB
+
+/** อ่านไฟล์หนึ่งส่วนจากหน้าอัปโหลดบิล */
+export async function readPart(req: Request): Promise<{ uploadId: string; position: number; total: number; name: string; data: Buffer }> {
+  const form = await req.formData();
+  const file = form.get("file");
+  const [position, total] = [Number(form.get("position")), Number(form.get("total"))];
+  if (!(file instanceof File) || file.size === 0) throw new PayableError("กรุณาเลือกไฟล์");
+  if (!Number.isInteger(total) || total < 1 || total > MAX_PARTS || !Number.isInteger(position) || position < 0 || position >= total) throw new PayableError("ไฟล์ใหญ่เกิน 20 MB");
+  return { uploadId: requiredText(form.get("uploadId"), "รหัสไฟล์", 100), position, total, name: requiredText(form.get("name"), "ชื่อไฟล์"), data: Buffer.from(await file.arrayBuffer()) };
+}

@@ -57,6 +57,7 @@ export interface FailedInbox {
   id: string;
   source: string;
   fileName: string;
+  mimeType: string; // ว่าง = ไฟล์ใหญ่เกินหรือเปิดไม่ได้ ระบบไม่ได้เก็บไว้
   sender: string | null;
   subject: string | null;
   errorMessage: string | null;
@@ -69,6 +70,28 @@ export interface DayCount {
 }
 
 const SOURCE_LABEL: Record<string, string> = { LINE: "LINE", EMAIL: "อีเมล", UPLOAD: "อัปโหลด", MANUAL: "กรอกเอง" };
+/** หั่นไฟล์ส่งทีละ 3 MB เพราะ Vercel รับคำขอได้ไม่เกิน 4.5 MB แล้วสั่ง AI อ่านเมื่อส่งครบ */
+const PART_BYTES = 3 * 1024 * 1024;
+async function sendBill(file: File): Promise<{ error?: string; created: { duplicate: boolean }[] }> {
+  const request = async (url: string, body?: FormData) => {
+    const res = await fetch(url, { method: "POST", body }).catch(() => null);
+    const json = await res?.json().catch(() => null);
+    return res?.ok ? json : { error: json?.error ?? "อัปโหลดไม่สำเร็จ" };
+  };
+  if (file.size > 20 * 1024 * 1024) return { error: "ไฟล์ใหญ่เกิน 20 MB", created: [] };
+  const uploadId = crypto.randomUUID();
+  const total = Math.max(1, Math.ceil(file.size / PART_BYTES));
+  let stored: { error?: string; id?: string; isNew?: boolean } = {};
+  for (let position = 0; position < total; position++) {
+    const body = new FormData();
+    body.append("file", file.slice(position * PART_BYTES, (position + 1) * PART_BYTES));
+    for (const [key, value] of Object.entries({ uploadId, position, total, name: file.name })) body.append(key, String(value));
+    stored = await request("/api/accounting/payables/upload", body);
+    if (stored.error) return { error: stored.error, created: [] };
+  }
+  const read = await request(fileUrl(stored.id!));
+  return read.error && !stored.isNew ? { error: "ไฟล์นี้เคยอัปโหลดแล้ว", created: [] } : read;
+}
 const fileUrl = (id: string) => `/api/accounting/payables/inbox/${id}`;
 const plain = (satang: number) => (satang ? toBaht(satang).toFixed(2) : "");
 const bigSecondary = clsx(secondaryBtn, "py-2.5");
@@ -386,8 +409,9 @@ function FailedCard({ row, canEdit }: { row: FailedInbox; canEdit: boolean }) {
         <p className="mt-1 text-sm font-medium text-red-700">{error ?? row.errorMessage}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <a href={fileUrl(row.id)} target="_blank" rel="noreferrer" className={secondaryBtn}><FileText size={15} />ดูไฟล์</a>
-        {canEdit && <button className={primaryBtn} disabled={busy} onClick={() => call(fileUrl(row.id), "POST")}>{busy ? "กำลังอ่าน…" : "ให้ AI อ่านอีกครั้ง"}</button>}
+        {row.mimeType && <a href={fileUrl(row.id)} target="_blank" rel="noreferrer" className={secondaryBtn}><FileText size={15} />ดูไฟล์</a>}
+        {canEdit && row.mimeType && <button className={primaryBtn} disabled={busy} onClick={() => call(fileUrl(row.id), "POST")}>{busy ? "กำลังอ่าน…" : "ให้ AI อ่านอีกครั้ง"}</button>}
+        {canEdit && <button className={secondaryBtn} disabled={busy} onClick={() => call(fileUrl(row.id), "PATCH")}>พิมพ์เองแล้ว</button>}
       </div>
     </li>
   );
@@ -499,11 +523,8 @@ export default function PayablesPanel({
     // ทีละไฟล์: แต่ละไฟล์รอ AI หลายวินาที ส่งพร้อมกันหมดจะชนเพดานเวลาและโควตา
     for (const [index, file] of Array.from(files).entries()) {
       setMessage(`AI กำลังอ่านไฟล์ ${index + 1}/${files.length}: ${file.name}`);
-      const body = new FormData();
-      body.append("file", file);
-      const res = await fetch("/api/accounting/payables/upload", { method: "POST", body }).catch(() => null);
-      const json = await res?.json().catch(() => null);
-      if (!res?.ok) problems.push(`${file.name}: ${json?.error ?? "อัปโหลดไม่สำเร็จ"}`);
+      const json = await sendBill(file);
+      if (json.error) problems.push(`${file.name}: ${json.error}`);
       else if (json.created.length === 0) problems.push(`${file.name}: AI ไม่พบบิลที่ต้องจ่ายในไฟล์นี้`);
       else for (const item of json.created) item.duplicate ? (duplicates += 1) : (added += 1);
     }

@@ -1489,6 +1489,18 @@ model AccPayableInbox {
   @@map("acc_payable_inbox")
 }
 
+/// ชิ้นส่วนไฟล์ที่กำลังส่งขึ้นมา — ลบทิ้งเมื่อประกอบเสร็จ
+model AccPayableFilePart {
+  ref       String // รหัสไฟล์ต้นทาง
+  position  Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@id([ref, position])
+  @@index([createdAt])
+  @@map("acc_payable_file_parts")
+}
+
 model AccPayable {
   id            String           @id @default(cuid())
   source        AccPayableSource
