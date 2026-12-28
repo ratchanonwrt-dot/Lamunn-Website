@@ -65,7 +65,7 @@ async function BranchProfitData({ year, month, now }: { year: number; month: num
         <p className="mb-2 text-xs font-medium text-gray-500">สมมติฐานที่ใช้คำนวณ (กดเพื่อแก้ — มีผลกับทุกเดือนย้อนหลัง)</p>
         <BranchProfitAssumptionsEditor fields={fields} />
         <p className="mt-2 text-[11px] text-gray-400">
-          ค่าเช่าคิดแบบเดียวกับหน้า &quot;ค่าเช่า&quot; (หน้าร้าน×GP + Grab/Lineman×GP Delivery เทียบ Minimum) · VAT {formatPercent(a.vatRate)} ถอดจากยอดรวม VAT (×{Math.round(a.vatRate * 100)}/{100 + Math.round(a.vatRate * 100)}) — VAT ขายหักออก, VAT ค่าเช่า+GP ได้คืน · ค่าพนักงานคิดตามวันที่มียอดขายจริง
+          ค่าเช่าคิดแบบเดียวกับหน้า &quot;ค่าเช่า&quot; (หน้าร้าน×GP + Grab/Lineman×GP Delivery เทียบ Minimum) — ค่าเช่าคงที่/Minimum และค่าพนักงานคิดตามสัดส่วนวันที่มียอดขายจริง · VAT {formatPercent(a.vatRate)} ถอดจากยอดรวม VAT (×{Math.round(a.vatRate * 100)}/{100 + Math.round(a.vatRate * 100)}) — VAT ขายหักออก, VAT ค่าเช่า+GP ได้คืน
         </p>
       </div>
 
@@ -109,7 +109,7 @@ function MonthSummary({ m, isCurrentMonth }: { m: BranchProfitMonth; isCurrentMo
       </div>
       {isCurrentMonth && (
         <p className="mt-2 text-xs text-amber-600">
-          * เดือนนี้ยังไม่จบ — ยอดขายยังไม่ครบเดือน แต่ค่าเช่า Minimum / ค่า Operate คิดเต็มเดือนแล้ว กำไรจึงดูต่ำกว่าจริงจนกว่าจะปิดเดือน
+          * เดือนนี้ยังไม่จบ — ค่าเช่า/ค่าพนักงานคิดตามวันที่มียอดถึงตอนนี้ แต่ค่า Operate ส่วนกลางคิดเต็มเดือนแล้ว กำไรจึงดูต่ำกว่าจริงจนกว่าจะปิดเดือน
         </p>
       )}
     </div>

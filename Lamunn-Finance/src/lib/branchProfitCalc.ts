@@ -84,12 +84,24 @@ export interface BranchProfitResult {
  * VAT ขายต้องนำส่งเลยหักออก ส่วน VAT ที่ห้าง/แอปเรียกเก็บบนค่าเช่า+GP เครดิตคืนได้เลยบวกกลับ
  *
  * ค่าเช่าใช้สูตรเดียวกับหน้า "ค่าเช่า" (computeRent) ให้ตัวเลขตรงกัน: Delivery ที่คิดค่าเช่าห้างคือ Grab+Lineman
- * เท่านั้น — Shopee ขายผ่าน Shopee Mart ไม่ได้ผ่านหน้าร้านในห้าง */
+ * เท่านั้น — Shopee ขายผ่าน Shopee Mart ไม่ได้ผ่านหน้าร้านในห้าง
+ *
+ * สาขาที่มียอดไม่เต็มเดือน (เพิ่งเปิด/ปิดกลางเดือน/เดือนปัจจุบันที่ยังไม่จบ) คิดค่าเช่าคงที่และ Minimum ตามสัดส่วน
+ * วันที่มียอดจริง เช่น มียอด 1 จาก 30 วัน → Minimum 40,000 เหลือ 1,333 — ไม่งั้นสาขาที่ขายวันเดียวขาดทุนเต็มค่าเช่าทั้งเดือน
+ * ส่วน GP คิดจากยอดขายจริงอยู่แล้วจึงไม่ต้องหาร */
 export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAssumptions): BranchProfitResult {
   const { sales } = input;
   const totalSales = sales.storefront + sales.grab + sales.lineman + sales.shopee;
+  const dayRatio = input.daysInMonth > 0 ? Math.min(sales.daysWithSales, input.daysInMonth) / input.daysInMonth : 0;
 
-  const rentResult = input.rentConfig ? computeRent(input.rentConfig, sales.storefront, sales.grab + sales.lineman) : null;
+  const proratedConfig = input.rentConfig
+    ? {
+        ...input.rentConfig,
+        fixRateAmount: input.rentConfig.fixRateAmount == null ? null : input.rentConfig.fixRateAmount * dayRatio,
+        minAmount: input.rentConfig.minAmount == null ? null : input.rentConfig.minAmount * dayRatio,
+      }
+    : null;
+  const rentResult = proratedConfig ? computeRent(proratedConfig, sales.storefront, sales.grab + sales.lineman) : null;
   const rent = rentResult?.rentAmount ?? 0;
 
   const deliveryGp = sales.grab * a.grabGp + sales.lineman * a.linemanGp + sales.shopee * a.shopeeGp;
@@ -97,7 +109,7 @@ export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAss
   const materialCost = sets * a.setCost;
 
   // สาขาที่เปิด/ปิดกลางเดือน คิดค่าพนักงานตามวันที่มียอดขายจริง ไม่ใช่เต็ม 17,000
-  const staffCost = input.daysInMonth > 0 ? (a.staffCostMonthly * Math.min(sales.daysWithSales, input.daysInMonth)) / input.daysInMonth : 0;
+  const staffCost = a.staffCostMonthly * dayRatio;
 
   const vatFraction = a.vatRate / (1 + a.vatRate);
   const outputVat = totalSales * vatFraction;
