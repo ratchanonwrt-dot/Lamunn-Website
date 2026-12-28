@@ -5,7 +5,7 @@ import MonthFilterBar from "@/components/MonthFilterBar";
 import BranchOverheadManager from "@/components/BranchOverheadManager";
 import BranchProfitAssumptionsEditor, { type AssumptionField } from "@/components/BranchProfitAssumptionsEditor";
 import { formatBaht, formatPercent, thaiMonthLabel } from "@/lib/format";
-import { ChevronDown, Store, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { ChevronDown, Store, TrendingDown, TrendingUp, Wallet, Factory } from "lucide-react";
 import { BRANCH_PROFIT_SETTING_KEYS } from "@/lib/branchProfitCalc";
 import { loadBranchProfitYear, type BranchProfitMonth, type BranchProfitRow } from "@/lib/branchProfitData";
 
@@ -65,6 +65,8 @@ async function BranchProfitData({ year, month, now }: { year: number; month: num
       <MonthSummary m={current} isCurrentMonth={isCurrentMonth} />
 
       <ProfitBars m={current} />
+
+      {current.centralKitchen && <CentralKitchenBox r={current.centralKitchen} />}
 
       <CostBreakdown m={current} />
 
@@ -207,6 +209,45 @@ function CostBreakdown({ m }: { m: BranchProfitMonth }) {
         ))}
       </div>
     </div>
+  );
+}
+
+/** ครัวกลาง (Factory) แยกกรอบไว้ — ไม่นับเป็นสาขากำไร/ขาดทุน ไม่อยู่ในยอดรวม และไม่รับค่า Operate ส่วนกลาง
+ * แสดงตัวเลขด้วยสูตรเดียวกับสาขาเพื่อให้ยังเห็นยอดขายและต้นทุนของครัวกลางเอง */
+function CentralKitchenBox({ r }: { r: BranchProfitRow }) {
+  const items = COLS.filter((c) => c.key !== "overhead").map((c) => (c.key === "staffCost" ? { ...c, label: "พนักงานผลิต + Office" } : c));
+  return (
+    <section className="rounded-2xl border border-indigo-100 bg-gradient-to-b from-indigo-50 to-white p-5 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600">
+          <Factory className="h-5 w-5" />
+        </span>
+        <div>
+          <h2 className="font-semibold text-gray-900">ครัวกลาง — {r.branchName}</h2>
+          <p className="text-xs text-gray-500">ไม่นับเป็นสาขากำไร/ขาดทุน ไม่รวมในยอดสรุป — ค่าคนใช้เงินเดือนพนักงานผลิต + Office ไม่มีค่าพนักงานสาขา/ค่าขนส่ง</p>
+        </div>
+        <span className="ml-auto rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold text-indigo-700">{r.daysWithSales} วันที่มียอด</span>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="rounded-xl bg-white p-3 shadow-sm">
+          <p className="text-xs text-gray-500">ยอดขาย</p>
+          <p className="text-lg font-bold text-gray-900">{baht0(r.totalSales)}</p>
+        </div>
+        {items.map((c) => (
+          <div key={c.key} className="rounded-xl bg-white p-3 shadow-sm">
+            <p className="text-xs text-gray-500">{c.label}</p>
+            <p className={`text-lg font-bold ${c.sign === "+" ? "text-emerald-600" : "text-gray-700"}`}>
+              {c.sign}
+              {baht0(r[c.key] as number)}
+            </p>
+          </div>
+        ))}
+        <div className="rounded-xl bg-white p-3 shadow-sm">
+          <p className="text-xs text-gray-500">คงเหลือ</p>
+          <p className="text-lg font-bold text-indigo-700">{baht0(r.profit)}</p>
+        </div>
+      </div>
+    </section>
   );
 }
 
