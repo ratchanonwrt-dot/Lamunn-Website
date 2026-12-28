@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { Send } from "lucide-react";
+import { Check, Copy, Send } from "lucide-react";
 import AccountingDateInput from "../AccountingDateInput";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang } from "@/lib/accounting/money";
-import { PAYABLE_STATUS_LABEL, type PayableStatus } from "@/lib/accounting/payables/logic";
-import { ErrorText, inputCls, LineStatus, primaryBtn, secondaryBtn, usePayableApi } from "./ui";
+import type { PayableStatus } from "@/lib/accounting/payables/logic";
+import { ErrorText, Fold, goBtn, inputCls, LineStatus, StatusChip, usePayableApi } from "./ui";
 
 export interface RoundItem {
   id: string;
@@ -37,28 +37,32 @@ const total = (items: RoundItem[]) => fmtSatang(items.reduce((sum, i) => sum + i
 function ItemText({ item }: { item: RoundItem }) {
   return (
     <span className="min-w-0 flex-1">
-      <span className="block font-medium text-gray-900">{item.purpose}</span>
-      <span className="block text-xs text-gray-500">
-        {[item.payeeName, item.bank, item.dueDate && `ครบกำหนด ${formatAccountingDate(item.dueDate)}`, item.approvedByName && `อนุมัติโดย ${item.approvedByName}`].filter(Boolean).join(" · ")}
-      </span>
-      {item.note && <span className="block text-xs text-amber-800">{item.note}</span>}
+      <span className="block text-base font-semibold text-gray-900">{item.payeeName}</span>
+      <span className="block text-sm text-gray-700">{item.purpose}{item.dueDate && ` · ครบกำหนด ${formatAccountingDate(item.dueDate)}`}</span>
+      {item.note && <span className="block text-sm text-amber-800">{item.note}</span>}
     </span>
   );
 }
 
+function Amount({ satang }: { satang: number }) {
+  return <span className="whitespace-nowrap text-lg font-bold text-gray-900">{fmtSatang(satang)}</span>;
+}
+
 function CopyButton({ text, label }: { text: string; label: string }) {
+  // เลขบัญชีเป็นตัวปุ่มเอง พนักงานเห็นเลขและคัดลอกได้ในจุดเดียว
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
-      className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
+      title="คัดลอกเลขบัญชี"
+      className={clsx("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium", copied ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100")}
       onClick={async () => {
         await navigator.clipboard.writeText(text);
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}
     >
-      {copied ? "คัดลอกแล้ว" : label}
+      {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "คัดลอกเลขแล้ว" : label}
     </button>
   );
 }
@@ -81,30 +85,35 @@ function OpenRound({ round, canPay }: { round: RoundView; canPay: boolean }) {
   return (
     <section className="rounded-xl border border-gray-200 bg-white p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold text-gray-900">รอบวันที่ {formatAccountingDate(round.plannedDate)}</h2>
-        <p className="text-sm text-gray-600">ติ๊กแล้ว {done}/{round.items.length} · รวม {total(round.items)} บาท</p>
+        <h2 className="text-lg font-bold text-gray-900">รอบวันที่ {formatAccountingDate(round.plannedDate)}</h2>
+        <p className="text-base text-gray-700">รวม <b className="text-gray-900">{total(round.items)}</b> บาท</p>
       </div>
-      <ul className="mt-3 divide-y divide-gray-100">
+      <div className="mt-2 flex items-center gap-3">
+        <div className="h-3 flex-1 overflow-hidden rounded-full bg-gray-200" aria-hidden>
+          <div className="h-full rounded-full bg-emerald-600" style={{ width: `${round.items.length ? (done / round.items.length) * 100 : 0}%` }} />
+        </div>
+        <span className="text-sm font-semibold text-gray-800">ตั้งโอนแล้ว {done} จาก {round.items.length}</span>
+      </div>
+      <ul className="mt-4 space-y-2">
         {round.items.map((item) => (
-          <li key={item.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
-            <label className={clsx("flex min-w-0 flex-1 items-center gap-3", canPay && "cursor-pointer")}>
-              <input type="checkbox" className="h-5 w-5 shrink-0" disabled={!canPay} checked={isTicked(item)} onChange={(e) => tick(item, e.target.checked)} />
+          <li key={item.id} className={clsx("rounded-xl border p-3", isTicked(item) ? "border-emerald-300 bg-emerald-50" : "border-gray-200 bg-white")}>
+            <label className={clsx("flex items-center gap-3", canPay && "cursor-pointer")}>
+              <input type="checkbox" className="h-7 w-7 shrink-0 accent-emerald-700" disabled={!canPay} checked={isTicked(item)} onChange={(e) => tick(item, e.target.checked)} />
               <ItemText item={item} />
+              <Amount satang={item.netSatang} />
             </label>
-            {canPay && item.accountNo && <CopyButton text={item.accountNo.replace(/\D/g, "")} label="คัดลอกเลขบัญชี" />}
-            <span className="font-semibold text-gray-900">{fmtSatang(item.netSatang)}</span>
-            {canPay && <button className="rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-100" disabled={busy} onClick={() => call(url, "PATCH", { action: "remove", payableId: item.id })}>เอาออกจากรอบ</button>}
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pl-10">
+              {item.accountNo ? <CopyButton text={item.accountNo.replace(/\D/g, "")} label={item.bank} /> : <span className="text-sm text-amber-800">{item.bank || "บิลไม่มีเลขบัญชี"}</span>}
+              {canPay && !isTicked(item) && <button className="rounded px-2 py-1 text-sm text-gray-600 underline hover:text-gray-900" disabled={busy} onClick={() => call(url, "PATCH", { action: "remove", payableId: item.id })}>ยังไม่โอนรอบนี้</button>}
+            </div>
           </li>
         ))}
       </ul>
       <div className="mt-3"><ErrorText>{error}</ErrorText></div>
       {canPay && (
-        <div className="flex flex-wrap items-center gap-3">
-          <button className={primaryBtn} disabled={busy || done < round.items.length} onClick={() => call(url, "PATCH", { action: "submit" })}>
-            <Send size={15} />โอนรอบนี้แล้ว
-          </button>
-          <span className="text-xs text-gray-500">{done < round.items.length ? `ติ๊กอีก ${round.items.length - done} รายการจึงจะส่งได้` : "ระบบจะส่งรายการทั้งหมดให้เจ้าของทาง LINE"}</span>
-        </div>
+        <button className={clsx(goBtn, "w-full py-3")} disabled={busy || done < round.items.length} onClick={() => call(url, "PATCH", { action: "submit" })}>
+          {done < round.items.length ? `ติ๊กอีก ${round.items.length - done} รายการ ถึงจะส่งได้` : <><Send size={18} />โอนรอบนี้แล้ว แจ้งเจ้าของทาง LINE</>}
+        </button>
       )}
     </section>
   );
@@ -115,17 +124,18 @@ function SentRound({ round, canPay }: { round: RoundView; canPay: boolean }) {
   const paid = round.items.filter((i) => i.status === "PAID").length;
   return (
     <details className="rounded-xl border border-gray-200 bg-white p-4">
-      <summary className="cursor-pointer text-sm">
-        <b className="font-semibold text-gray-900">รอบวันที่ {formatAccountingDate(round.plannedDate)}</b>
-        <span className="text-gray-600"> · {round.items.length} รายการ รวม {total(round.items)} บาท · ยืนยันกับ statement แล้ว {paid} · ส่งโดย {round.submittedBy}</span>
+      <summary className="cursor-pointer text-sm text-gray-700">
+        <b className="text-base font-semibold text-gray-900">{formatAccountingDate(round.plannedDate)}</b> · {round.items.length} รายการ · {total(round.items)} บาท
+        <span className={clsx("ml-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold", paid === round.items.length ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900")}>{paid === round.items.length ? "ยอดตรงครบ" : `ยอดตรง ${paid} จาก ${round.items.length}`}</span>
+        {round.lineStatus !== "SENT" && <span className="ml-2 inline-block rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">ยังไม่ได้แจ้ง LINE</span>}
       </summary>
-      <div className="mt-2"><LineStatus status={round.lineStatus} error={round.lineError} busy={busy} onResend={canPay ? () => call(`/api/accounting/payout-rounds/${round.id}`, "PATCH", { action: "notify" }) : undefined} /></div>
+      <div className="mt-2 flex flex-wrap gap-x-3 text-xs text-gray-600"><span>ส่งโดย {round.submittedBy}</span><LineStatus status={round.lineStatus} error={round.lineError} busy={busy} onResend={canPay ? () => call(`/api/accounting/payout-rounds/${round.id}`, "PATCH", { action: "notify" }) : undefined} /></div>
       <ul className="mt-2 divide-y divide-gray-100">
         {round.items.map((item) => (
-          <li key={item.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
+          <li key={item.id} className="flex flex-wrap items-center gap-3 py-2">
             <ItemText item={item} />
-            <span className={clsx("text-xs", item.status === "UNMATCHED" ? "text-red-700" : item.status === "PAID" ? "text-emerald-700" : "text-gray-500")}>{PAYABLE_STATUS_LABEL[item.status]}</span>
-            <span className="font-semibold text-gray-900">{fmtSatang(item.netSatang)}</span>
+            <StatusChip status={item.status} />
+            <Amount satang={item.netSatang} />
           </li>
         ))}
       </ul>
@@ -137,10 +147,11 @@ export default function RoundsPanel({ approved, open, sent, defaultDate, canPay 
   const { call, busy, error } = usePayableApi();
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [date, setDate] = useState(defaultDate);
-  const [target, setTarget] = useState("new");
+  // มีรอบเปิดอยู่แล้วมักต้องการเติมเข้ารอบเดิม
+  const [target, setTarget] = useState(open[0]?.id ?? "new");
   const chosen = approved.filter((i) => !excluded.has(i.id));
   // รอบที่เลือกไว้อาจถูกส่งไปแล้วโดยอีกคน
-  const activeTarget = open.some((r) => r.id === target) ? target : "new";
+  const activeTarget = target === "new" || open.some((r) => r.id === target) ? target : "new";
 
   function toggle(id: string) {
     setExcluded((current) => {
@@ -155,51 +166,69 @@ export default function RoundsPanel({ approved, open, sent, defaultDate, canPay 
     else void call(`/api/accounting/payout-rounds/${activeTarget}`, "PATCH", { action: "add", ids });
   }
 
+  const picker = (
+    <>
+      <ul className="space-y-2">
+        {approved.map((item) => {
+          const on = !excluded.has(item.id);
+          return (
+            <li key={item.id}>
+              <label className={clsx("flex items-center gap-3 rounded-xl border p-3", canPay && "cursor-pointer", on ? "border-brand-300 bg-brand-50" : "border-gray-200 bg-white")}>
+                <input type="checkbox" className="h-6 w-6 shrink-0 accent-brand-600" disabled={!canPay} checked={on} onChange={() => toggle(item.id)} />
+                <ItemText item={item} />
+                <Amount satang={item.netSatang} />
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-3"><ErrorText>{error}</ErrorText></div>
+      {canPay && (
+        <div className="flex flex-wrap items-end gap-3">
+          {open.length > 0 && (
+            <label className="text-sm text-gray-700">
+              <span className="mb-1 block">ใส่ในรอบไหน</span>
+              <select value={activeTarget} onChange={(e) => setTarget(e.target.value)} className={clsx(inputCls, "sm:w-auto")}>
+                {open.map((r) => <option key={r.id} value={r.id}>รอบวันที่ {formatAccountingDate(r.plannedDate)}</option>)}
+                <option value="new">เปิดรอบใหม่</option>
+              </select>
+            </label>
+          )}
+          {activeTarget === "new" && (
+            <div className="text-sm text-gray-700">
+              <span className="mb-1 block">วันที่โอน</span>
+              <AccountingDateInput value={date} onChange={setDate} className={clsx(inputCls, "sm:w-44")} ariaLabel="วันที่ตั้งโอน" />
+            </div>
+          )}
+          <button className={goBtn} disabled={busy || chosen.length === 0} onClick={submit}>
+            {activeTarget === "new" ? "เปิดรอบ" : "เพิ่มเข้ารอบ"} {chosen.length} รายการ · {total(chosen)} บาท
+          </button>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-4">
       {open.map((round) => <OpenRound key={round.id} round={round} canPay={canPay} />)}
 
-      <section className="rounded-xl border border-gray-200 bg-white p-4">
-        <h2 className="font-semibold text-gray-900">อนุมัติแล้ว รอเข้ารอบ ({approved.length})</h2>
-        {approved.length === 0 ? (
-          <p className="mt-2 text-sm text-gray-500">ยังไม่มีรายการที่อนุมัติใหม่</p>
-        ) : (
-          <>
-            <ul className="mt-3 divide-y divide-gray-100">
-              {approved.map((item) => (
-                <li key={item.id}>
-                  <label className="flex cursor-pointer items-center gap-3 py-2.5 text-sm">
-                    <input type="checkbox" className="h-4 w-4 shrink-0" disabled={!canPay} checked={!excluded.has(item.id)} onChange={() => toggle(item.id)} />
-                    <ItemText item={item} />
-                    <span className="font-semibold text-gray-900">{fmtSatang(item.netSatang)}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-3"><ErrorText>{error}</ErrorText></div>
-            {canPay && (
-              <div className="flex flex-wrap items-center gap-2">
-                {open.length > 0 && (
-                  <select value={activeTarget} onChange={(e) => setTarget(e.target.value)} aria-label="ใส่ในรอบ" className={clsx(inputCls, "sm:w-auto")}>
-                    <option value="new">เปิดรอบใหม่</option>
-                    {open.map((r) => <option key={r.id} value={r.id}>รอบวันที่ {formatAccountingDate(r.plannedDate)}</option>)}
-                  </select>
-                )}
-                {activeTarget === "new" && <AccountingDateInput value={date} onChange={setDate} className={clsx(inputCls, "sm:w-44")} ariaLabel="วันที่ตั้งโอน" />}
-                <button className={secondaryBtn} disabled={busy || chosen.length === 0} onClick={submit}>
-                  {activeTarget === "new" ? "เปิดรอบ" : "เพิ่มเข้ารอบ"} {chosen.length} รายการ ({total(chosen)} บาท)
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </section>
+      {approved.length > 0 && (open.length > 0 ? (
+        // มีรอบค้างอยู่ ให้ทำรอบนั้นจบก่อน บิลใหม่จึงพับไว้ ไม่ปนกับรายการที่กำลังติ๊ก
+        <details className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+          <summary className="cursor-pointer text-base font-semibold text-amber-950">มีบิลใหม่ {approved.length} ใบ ยังไม่อยู่ในรอบ</summary>
+          <div className="mt-3">{picker}</div>
+        </details>
+      ) : (
+        <section className="rounded-xl border border-gray-200 bg-white p-4">
+          <h2 className="mb-3 text-lg font-bold text-gray-900">เลือกบิลที่จะโอนรอบนี้</h2>
+          {picker}
+        </section>
+      ))}
 
       {sent.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="pt-2 font-semibold text-gray-900">รอบที่ส่งแล้ว</h2>
-          {sent.map((round) => <SentRound key={round.id} round={round} canPay={canPay} />)}
-        </section>
+        <Fold title={`รอบที่ส่งแล้ว ${sent.length} รอบ`} open={sent.some((r) => r.lineStatus !== "SENT")}>
+          <div className="space-y-2">{sent.map((round) => <SentRound key={round.id} round={round} canPay={canPay} />)}</div>
+        </Fold>
       )}
     </div>
   );

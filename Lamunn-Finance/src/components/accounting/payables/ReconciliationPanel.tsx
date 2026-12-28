@@ -2,11 +2,11 @@
 
 import { useRef, useState } from "react";
 import clsx from "clsx";
-import { RefreshCw, Upload } from "lucide-react";
+import { Banknote, CalendarClock, Link2, RefreshCw, Upload, X } from "lucide-react";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang } from "@/lib/accounting/money";
 import { prepareStatement } from "./statementPdf";
-import { dangerBtn, ErrorText, inputCls, LineStatus, primaryBtn, secondaryBtn, usePayableApi } from "./ui";
+import { ErrorText, Fold, goBtn, inputCls, LineStatus, primaryBtn, secondaryBtn, usePayableApi } from "./ui";
 
 export interface ReconItem {
   id: string;
@@ -37,10 +37,10 @@ export interface StatementView {
 }
 
 const HOW = {
-  requeue: "ยังไม่ได้โอน ให้ตั้งโอนใหม่รอบหน้า",
-  pair: "โอนแล้ว แต่ยอดไม่ตรง ขอเลือกจาก statement",
-  paid: "โอนแล้วจากบัญชีอื่น หรือจ่ายเงินสด",
-  cancel: "ยกเลิก ไม่ต้องจ่าย",
+  requeue: { label: "ยังไม่ได้โอน", detail: "เอาไปตั้งโอนใหม่รอบหน้า", Icon: CalendarClock, color: "text-amber-600", on: "border-amber-500 bg-amber-50" },
+  pair: { label: "โอนแล้ว แต่ยอดไม่ตรง", detail: "เลือกยอดจาก statement", Icon: Link2, color: "text-brand-600", on: "border-brand-600 bg-brand-50" },
+  paid: { label: "จ่ายทางอื่นแล้ว", detail: "เงินสด หรือโอนจากบัญชีอื่น", Icon: Banknote, color: "text-emerald-700", on: "border-emerald-600 bg-emerald-50" },
+  cancel: { label: "ไม่ต้องจ่ายแล้ว", detail: "ยกเลิกรายการนี้", Icon: X, color: "text-red-600", on: "border-red-500 bg-red-50" },
 } as const;
 type How = keyof typeof HOW;
 
@@ -53,14 +53,14 @@ function UnmatchedCard({ item, lines, canResolve }: { item: ReconItem; lines: Ou
   const sorted = [...lines].sort((a, b) => Math.abs(a.satang - item.netSatang) - Math.abs(b.satang - item.netSatang));
 
   return (
-    <li className="rounded-xl border border-red-200 bg-white p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold text-gray-900">{item.purpose}</p>
-          <p className="text-sm text-gray-600">{item.payeeName}{item.plannedDate && ` · รอบ ${formatAccountingDate(item.plannedDate)}`}</p>
+    <li className="rounded-xl border border-l-8 border-red-200 border-l-red-500 bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+        <div className="min-w-0 flex-1 basis-52">
+          <p className="text-lg font-bold text-gray-900">{item.payeeName}</p>
+          <p className="text-base text-gray-700">{item.purpose}{item.plannedDate && ` · รอบวันที่ ${formatAccountingDate(item.plannedDate)}`}</p>
           {item.note && <p className="mt-1 text-sm text-red-700">{item.note}</p>}
         </div>
-        <p className="text-lg font-bold text-gray-900">{fmtSatang(item.netSatang)}</p>
+        <p className="whitespace-nowrap text-2xl font-bold text-gray-900">{fmtSatang(item.netSatang)} <span className="text-sm font-medium text-gray-600">บาท</span></p>
       </div>
       {canResolve && (
         <form
@@ -68,13 +68,17 @@ function UnmatchedCard({ item, lines, canResolve }: { item: ReconItem; lines: Ou
           onSubmit={(e) => { e.preventDefault(); void call(`/api/accounting/payables/${item.id}`, "PATCH", { action: "resolve", how, lineId, note }); }}
         >
           <fieldset className="grid w-full gap-2 sm:grid-cols-2">
-            <legend className="mb-2 text-sm font-medium text-gray-700">ยอดนี้เกิดอะไรขึ้น</legend>
-            {Object.entries(HOW).map(([key, label]) => (
-              <label key={key} className={clsx("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm text-gray-800", how === key ? "border-brand-600 bg-brand-50" : "border-gray-200 hover:bg-gray-50")}>
-                <input type="radio" name={`how-${item.id}`} checked={how === key} onChange={() => setHow(key as How)} />
-                {label}
-              </label>
-            ))}
+            <legend className="mb-2 text-sm font-semibold text-gray-800">รายการนี้เกิดอะไรขึ้น</legend>
+            {(Object.keys(HOW) as How[]).map((key) => {
+              const { label, detail, Icon, color, on } = HOW[key];
+              return (
+                <label key={key} className={clsx("flex cursor-pointer items-center gap-3 rounded-xl border-2 px-3 py-2.5 focus-within:ring-2 focus-within:ring-brand-300", how === key ? on : "border-gray-200 hover:bg-gray-50")}>
+                  <input type="radio" className="sr-only" name={`how-${item.id}`} checked={how === key} onChange={() => setHow(key)} />
+                  <Icon size={22} className={clsx("shrink-0", color)} aria-hidden />
+                  <span><span className="block text-base font-semibold text-gray-900">{label}</span><span className="block text-sm text-gray-600">{detail}</span></span>
+                </label>
+              );
+            })}
           </fieldset>
           {how === "pair" && (
             <select required value={lineId} onChange={(e) => setLineId(e.target.value)} aria-label="เงินออกใน statement" className={`${inputCls} sm:max-w-md`}>
@@ -83,7 +87,7 @@ function UnmatchedCard({ item, lines, canResolve }: { item: ReconItem; lines: Ou
             </select>
           )}
           {how && how !== "requeue" && <input required value={note} onChange={(e) => setNote(e.target.value)} placeholder={how === "cancel" ? "ยกเลิกเพราะอะไร" : how === "paid" ? "โอนจากไหน วันไหน" : "ยอดต่างเพราะอะไร"} aria-label="หมายเหตุ" className={`${inputCls} sm:max-w-xs`} />}
-          {how && <button className={how === "cancel" ? dangerBtn : primaryBtn} disabled={busy}>บันทึก</button>}
+          {how && <button className={goBtn} disabled={busy}>บันทึก</button>}
         </form>
       )}
       {error && <div className="mt-3"><ErrorText>{error}</ErrorText></div>}
@@ -91,20 +95,20 @@ function UnmatchedCard({ item, lines, canResolve }: { item: ReconItem; lines: Ou
   );
 }
 
-function Simple({ title, items }: { title: string; items: ReconItem[] }) {
-  if (items.length === 0) return null;
+function ItemList({ items }: { items: ReconItem[] }) {
   return (
-    <details className="rounded-xl border border-gray-200 bg-white p-4">
-      <summary className="cursor-pointer text-sm font-semibold text-gray-900">{title} ({items.length})</summary>
-      <ul className="mt-2 divide-y divide-gray-100">
-        {items.map((i) => (
-          <li key={i.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-            <span className="min-w-0"><span className="text-gray-900">{i.purpose}</span><br /><span className="text-xs text-gray-500">{i.payeeName}{i.plannedDate && ` · รอบ ${formatAccountingDate(i.plannedDate)}`}</span>{i.note && <><br /><span className="text-xs text-amber-800">{i.note}</span></>}</span>
-            <span className="font-semibold text-gray-900">{fmtSatang(i.netSatang)}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
+    <ul className="divide-y divide-gray-100">
+      {items.map((i) => (
+        <li key={i.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+          <span className="min-w-0">
+            <span className="block font-semibold text-gray-900">{i.payeeName}</span>
+            <span className="block text-gray-700">{i.purpose}{i.plannedDate && ` · รอบวันที่ ${formatAccountingDate(i.plannedDate)}`}</span>
+            {i.note && <span className="block text-amber-800">{i.note}</span>}
+          </span>
+          <span className="font-bold text-gray-900">{fmtSatang(i.netSatang)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -157,10 +161,12 @@ export default function ReconciliationPanel({
   return (
     <div className="space-y-4">
       {canResolve && (
-        <div className="flex flex-wrap gap-2">
+        <div className={clsx("rounded-xl border-2 border-dashed p-4", waiting.length > 0 ? "border-brand-300 bg-brand-50" : "border-gray-300 bg-white")}>
           <input ref={fileInput} type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv,.txt" onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
-          <button className={primaryBtn} disabled={busy || reading} onClick={() => fileInput.current?.click()}><Upload size={15} />อัปโหลด statement</button>
-          <button className={secondaryBtn} disabled={busy} onClick={async () => report(await call("/api/accounting/payout-statements", "PATCH"))}><RefreshCw size={15} />เทียบยอดใหม่อีกครั้ง</button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button className={clsx(primaryBtn, "py-2.5 text-base")} disabled={busy || reading} onClick={() => fileInput.current?.click()}><Upload size={18} />อัปโหลด statement</button>
+            <span className="text-sm text-gray-700">ไฟล์จากธนาคาร PDF, Excel, CSV หรือรูป</span>
+          </div>
         </div>
       )}
       {locked && (
@@ -174,39 +180,39 @@ export default function ReconciliationPanel({
           </div>
         </form>
       )}
-      {message && <p role="status" className="text-sm text-gray-700">{message}</p>}
+      {message && <p role="status" className="rounded-lg bg-brand-50 px-3 py-2 text-sm font-medium text-brand-800">{message}</p>}
       <ErrorText>{error}</ErrorText>
 
-      <section>
-        <h2 className="mb-2 font-semibold text-gray-900">รายการไม่สำเร็จ ค้างอยู่ {unmatched.length} รายการ</h2>
-        {unmatched.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-gray-300 px-4 py-8 text-center text-sm text-gray-500">{waiting.length > 0 ? `มี ${waiting.length} รายการที่ตั้งโอนแล้ว รออัปโหลด statement` : "ไม่มียอดค้าง"}</p>
-        ) : (
+      {unmatched.length > 0 && (
+        <section>
+          <h2 className="mb-2 text-lg font-bold text-red-800">รายการไม่สำเร็จ</h2>
           <ul className="space-y-3">{unmatched.map((i) => <UnmatchedCard key={i.id} item={i} lines={lines} canResolve={canResolve} />)}</ul>
-        )}
-      </section>
+        </section>
+      )}
 
-      <Simple title="ยอดตรงแล้ว แต่ควรดูผู้รับอีกครั้ง" items={check} />
-      <Simple title="ตั้งโอนแล้ว รอ statement ที่ครอบคลุมวันโอน" items={waiting} />
-
+      {check.length > 0 && (
+        <details className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+          <summary className="cursor-pointer text-base font-semibold text-amber-950">ยอดตรงแล้ว แต่ควรดูผู้รับอีกครั้ง {check.length} รายการ</summary>
+          <div className="mt-2 rounded-lg bg-white px-3"><ItemList items={check} /></div>
+        </details>
+      )}
+      {waiting.length > 0 && <Fold title={`ตั้งโอนแล้ว รอเช็คกับ statement ${waiting.length} รายการ`}><ItemList items={waiting} /></Fold>}
       {lines.length > 0 && (
-        <details className="rounded-xl border border-gray-200 bg-white p-4">
-          <summary className="cursor-pointer text-sm font-semibold text-gray-900">เงินออกที่ไม่อยู่ในรอบตั้งโอนใดเลย ({lines.length})</summary>
-          <ul className="mt-2 divide-y divide-gray-100">
+        <Fold title={`เงินออกจากบัญชีที่ไม่ได้อยู่ในรอบโอน ${lines.length} รายการ`}>
+          <ul className="divide-y divide-gray-100">
             {lines.map((l) => (
               <li key={l.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-                <span className="min-w-0 text-gray-600">{formatAccountingDate(l.date)} · {l.text}</span>
-                <span className="font-semibold text-gray-900">{fmtSatang(l.satang)}</span>
+                <span className="min-w-0 text-gray-700">{formatAccountingDate(l.date)} · {l.text}</span>
+                <span className="font-bold text-gray-900">{fmtSatang(l.satang)}</span>
               </li>
             ))}
           </ul>
-        </details>
+        </Fold>
       )}
-
       {statements.length > 0 && (
-        <section>
-          <h2 className="mb-2 pt-2 font-semibold text-gray-900">statement ที่อัปโหลด</h2>
-          <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white px-4">
+        // ไฟล์ล่าสุดที่อ่านไม่ผ่านหรือแจ้ง LINE ไม่ได้ต้องเห็นทันที ไม่ให้ซ่อนอยู่ในกล่องพับ
+        <Fold title={`statement ที่อัปโหลดแล้ว ${statements.length} ไฟล์`} open={statements[0].status !== "DONE" || statements[0].lineStatus !== "SENT"}>
+          <ul className="divide-y divide-gray-100">
             {statements.map((s) => (
               <li key={s.id} className="py-3 text-sm">
                 <p className="font-medium text-gray-900">{s.fileName}</p>
@@ -225,7 +231,8 @@ export default function ReconciliationPanel({
               </li>
             ))}
           </ul>
-        </section>
+          {canResolve && <button className={clsx(secondaryBtn, "mt-2")} disabled={busy} onClick={async () => report(await call("/api/accounting/payout-statements", "PATCH"))}><RefreshCw size={15} />เทียบยอดใหม่อีกครั้ง</button>}
+        </Fold>
       )}
     </div>
   );

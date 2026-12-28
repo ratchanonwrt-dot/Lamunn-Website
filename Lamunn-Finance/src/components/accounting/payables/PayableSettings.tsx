@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import clsx from "clsx";
 import { dangerBtn, ErrorText, Field, inputCls, primaryBtn, secondaryBtn, usePayableApi } from "./ui";
 
-const DUTIES = [["APPROVER", "1. ตรวจบิล"], ["PAYER", "2. ตั้งโอน"], ["RECONCILER", "3. เช็คยอดโอน"]] as const;
+const DUTIES = [["APPROVER", "1. ตรวจบิล"], ["PAYER", "2. ตั้งโอน"], ["RECONCILER", "3. เช็คยอด"]] as const;
 
 /** ตารางชื่อคู่ค้า+ที่อยู่ → ค่าอะไร และการกำหนดคนอนุมัติ/คนตั้งโอน */
 export default function PayableSettings({
@@ -16,11 +17,17 @@ export default function PayableSettings({
   canApprove: boolean;
 }) {
   const { call, busy, error } = usePayableApi();
+  const missing = setup.filter((s) => !s.ready).length;
   const [tested, setTested] = useState(false);
   const [form, setForm] = useState({ payeeName: "", address: "", purpose: "" });
 
   return (
-    <div className="mt-8 space-y-3">
+    <details className="mt-10 border-t border-gray-200 pt-4">
+      <summary className="cursor-pointer text-sm font-semibold text-gray-700">
+        ตั้งค่า
+        {isSuperAdmin && missing > 0 && <span className="ml-2 rounded-full bg-red-100 px-2.5 py-0.5 text-xs text-red-800">ยังเชื่อมต่อไม่ครบ {missing} อย่าง</span>}
+      </summary>
+      <div className="mt-3 space-y-3">
       <ErrorText>{error}</ErrorText>
       <details className="rounded-xl border border-gray-200 bg-white p-4">
         <summary className="cursor-pointer text-sm font-semibold text-gray-900">ตารางชื่อคู่ค้าและที่อยู่ ว่าเป็นค่าอะไร ({purposes.length})</summary>
@@ -78,11 +85,13 @@ export default function PayableSettings({
       )}
 
       {isSuperAdmin && (
-        <details className="rounded-xl border border-gray-200 bg-white p-4" open={setup.some((s) => !s.ready)}>
+        <details className="rounded-xl border border-gray-200 bg-white p-4">
           <summary className="cursor-pointer text-sm font-semibold text-gray-900">การเชื่อมต่อระบบ</summary>
           <ul className="mt-3 space-y-1 text-sm">
             {setup.map((s) => (
-              <li key={s.label} className={s.ready ? "text-gray-700" : "text-red-700"}>{s.ready ? "พร้อมใช้" : "ยังไม่ได้ตั้งค่า"} · {s.label}</li>
+              <li key={s.label} className="flex items-center gap-2 text-gray-800">
+                <span className={clsx("w-28 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-semibold", s.ready ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800")}>{s.ready ? "พร้อมใช้" : "ยังไม่ได้ตั้งค่า"}</span>{s.label}
+              </li>
             ))}
           </ul>
           <div className="mt-3 flex items-center gap-3">
@@ -91,6 +100,7 @@ export default function PayableSettings({
           </div>
         </details>
       )}
-    </div>
+      </div>
+    </details>
   );
 }

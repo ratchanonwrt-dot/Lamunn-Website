@@ -4,6 +4,7 @@ import PayableSteps from "@/components/accounting/payables/PayableSteps";
 import PayablesPanel from "@/components/accounting/payables/PayablesPanel";
 import { toSatang } from "@/lib/accounting/money";
 import { getDuties } from "@/lib/accounting/payables/duties";
+import { todayTH } from "@/lib/accounting/payables/logic";
 import { payableCounts } from "@/lib/accounting/payables/service";
 import { getPermissionMap, requireSectionPage } from "@/lib/permissions";
 import type { Role } from "@/lib/requireStaff";
@@ -75,6 +76,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
       <PayablesPanel
         key={tab}
         tab={tab}
+        today={todayTH()}
         q={q}
         canEdit={canEdit}
         canApprove={canApprove}
