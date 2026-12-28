@@ -3,8 +3,8 @@ import { logActivity } from "@/lib/activityLog";
 import { requireSectionApi } from "@/lib/permissions";
 import { hasDuty } from "@/lib/accounting/payables/access";
 import { forbidden, parseEdit, requiredCategory, requiredText, respond } from "@/lib/accounting/payables/http";
-import { isMonth } from "@/lib/accounting/payables/rentLogic";
-import { approvePayable, confirmNotDuplicate, editPayable, markPaid, PayableError, rejectPayable, restorePayable, setCategory, setRentTarget } from "@/lib/accounting/payables/service";
+import { isMonth, isRentKind } from "@/lib/accounting/payables/rentLogic";
+import { approvePayable, confirmNotDuplicate, editPayable, markPaid, PayableError, rejectPayable, restorePayable, setCategory, setRentKind, setRentTarget } from "@/lib/accounting/payables/service";
 import { resolveUnmatched, type Resolution } from "@/lib/accounting/payables/statements";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -33,6 +33,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       case "rent":
         if (!isMonth(body.month)) throw new PayableError("กรุณาเลือกเดือนของค่าเช่า");
         await setRentTarget(id, requiredText(body.branchId, "สาขา"), body.month);
+        break;
+      case "rentKind":
+        if (!isRentKind(body.kind)) throw new PayableError("กรุณาเลือกแบบของค่าเช่า");
+        await setRentKind(id, body.kind);
         break;
       case "reject":
         await rejectPayable(id, requiredText(body.note, "เหตุผล"));

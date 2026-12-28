@@ -4,7 +4,7 @@ import { extractBills, sniffMime, type ExtractedBill } from "./claude";
 import type { PayableActor } from "./access";
 import { isCategory } from "./categories";
 import { checkRents } from "./rent";
-import { isRentBill } from "./rentLogic";
+import { isRentBill, type RentKind } from "./rentLogic";
 import { unlockPdf } from "./pdfUnlock";
 import { accountDigits, dedupeKeyOf, invoiceKeyOf, LOCKED_FILE, normalizeAddress, normalizePayee, pickVendor } from "./logic";
 
@@ -421,6 +421,7 @@ async function settle(id: string, actor: PayableActor, remember: Remember, paid:
     const rentData = rent && {
       rentBranchId: rent.branchId,
       rentMonth: rent.month,
+      rentKind: rent.kind === "FULL" ? null : rent.kind,
       rentExpected: rent.expectedSatang === null ? null : toBaht(rent.expectedSatang),
       rentNote: null,
     };
@@ -456,6 +457,9 @@ export async function setRentTarget(id: string, branchId: string, month: string)
   const result = await prisma.accPayable.updateMany({ where: { id, status: "PENDING" }, data: { rentBranchId: branchId, rentMonth: month } });
   if (result.count === 0) throw new PayableError("แก้ได้เฉพาะรายการที่รออนุมัติ");
 }
+
+/** บอกว่าบิลนี้เป็นค่าเช่าทั้งเดือน เฉพาะ Minimum หรือเฉพาะส่วนเกิน (ห้างที่เก็บเดือนละสองบิล) */
+export const setRentKind = (id: string, kind: RentKind) => transition(id, "PENDING", { rentKind: kind === "FULL" ? null : kind });
 
 // ---------- สมุดคู่ค้า ----------
 

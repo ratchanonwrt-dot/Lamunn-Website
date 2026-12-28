@@ -10,7 +10,7 @@ import { fmtSatang, toBaht } from "@/lib/accounting/money";
 import { addDays, dayLabel, dayName, LOCKED_FILE, monthLabel, parseBaht, payoutWeek, type BillTiming, type PayableStatus } from "@/lib/accounting/payables/logic";
 import { categoryLabel, categoryShort } from "@/lib/accounting/payables/categories";
 import { blankItem, CategorySelect, ItemsEditor, itemsTotal, type ItemForm } from "./CategoryFields";
-import { RENT_CATEGORY, type RentCheck } from "@/lib/accounting/payables/rentLogic";
+import { RENT_CATEGORY, RENT_KIND_LABEL, type RentCheck, type RentKind } from "@/lib/accounting/payables/rentLogic";
 import RentCompare, { RentChip, RentNotice } from "./RentCompare";
 import { AdvanceChip, dangerBtn, dangerSolidBtn, ErrorText, Field, goBtn, inputCls, primaryBtn, secondaryBtn, StatusChip, TimingChip, usePayableApi, Zone } from "./ui";
 
@@ -40,6 +40,7 @@ export interface PayableRow {
   rentNote: string | null;
   /** มีเฉพาะบิลค่าเช่าที่รอตรวจ */
   rent: RentCheck | null;
+  rentKind: RentKind;
   rentExpectedSatang: number | null;
   canUndoPaid: boolean;
   approvedByName: string | null;
@@ -196,7 +197,7 @@ function Facts({ row }: { row: PayableRow }) {
     ...(row.payoutDate ? ([["รอบโอน", dayLabel(row.payoutDate)]] as [string, string][]) : []),
     ["เข้ามาทาง", [SOURCE_LABEL[row.source] ?? row.source, row.sender, formatAccountingDate(row.createdAt)].filter(Boolean).join(" · ")],
     ...(row.payeeAddress ? ([["ที่อยู่ในบิล", row.payeeAddress]] as [string, string][]) : []),
-    ...(row.rentExpectedSatang !== null ? ([["ค่าเช่าที่คำนวณจาก POS", fmtSatang(row.rentExpectedSatang)]] as [string, string][]) : []),
+    ...(row.rentExpectedSatang !== null ? ([[row.rentKind === "FULL" ? "ค่าเช่าที่คำนวณจาก POS" : `${RENT_KIND_LABEL[row.rentKind]} ที่คำนวณได้`, fmtSatang(row.rentExpectedSatang)]] as [string, string][]) : []),
     ...(row.approvedByName ? ([[row.canUndoPaid ? "บันทึกว่าจ่ายแล้วโดย" : "อนุมัติโดย", row.approvedByName]] as [string, string][]) : []),
   ];
   return (
@@ -284,7 +285,7 @@ function PayableItem({ row, open, onToggle, canAct, branches }: { row: PayableRo
           <span className="block text-sm text-gray-700">{row.purpose || <span className="font-medium text-red-700">ยังไม่ระบุว่าเป็นค่าอะไร</span>}</span>
           <span className="mt-1 flex flex-wrap gap-1.5 empty:hidden">
             {row.rent && <RentChip rent={row.rent} />}
-            {row.rent?.branchName && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700">{row.rent.branchName} {monthLabel(row.rent.month)}</span>}
+            {row.rent?.branchName && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700">{row.rent.branchName} {monthLabel(row.rent.month)}{row.rent.kind !== "FULL" && ` · ${RENT_KIND_LABEL[row.rent.kind]}`}</span>}
             {row.status !== "DUPLICATE" && !row.rent && <span className={clsx("rounded-full px-2.5 py-0.5 text-xs font-semibold", row.category || row.items.length ? "bg-gray-100 text-gray-700" : "bg-amber-100 text-amber-900")}>{row.items.length ? `${row.items.length} รายการย่อย` : categoryShort(row.category)}</span>}
             {(!waiting || row.status === "DUPLICATE") && <StatusChip status={row.status} />}
             {row.duplicate && row.duplicate.arrivals.length > 1 && <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">ส่งมา {row.duplicate.arrivals.length} ครั้ง</span>}
@@ -335,7 +336,7 @@ function PayableDetail({ row, waiting, canAct, branches }: { row: PayableRow; wa
       {row.rent && !editing && (
         <div className="space-y-2 lg:col-span-2">
           <RentNotice rent={row.rent} open={showRent} onToggle={() => setShowRent(!showRent)} />
-          {showRent && <RentCompare rent={row.rent} branches={branches} canAct={canAct} busy={busy} onTarget={(target) => void act({ action: "rent", ...target })} />}
+          {showRent && <RentCompare rent={row.rent} branches={branches} canAct={canAct} busy={busy} onTarget={(target) => void act({ action: "rent", ...target })} onKind={(kind) => void act({ action: "rentKind", kind })} />}
         </div>
       )}
       <BillPreview row={row} />

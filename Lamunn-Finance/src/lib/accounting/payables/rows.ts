@@ -1,7 +1,7 @@
 import type { Prisma } from "@lamunn/db-finance";
 import type { PayableRow } from "@/components/accounting/payables/PayablesPanel";
 import { toSatang } from "../money";
-import type { RentCheck } from "./rentLogic";
+import { isRentKind, type RentCheck } from "./rentLogic";
 import { billTiming, todayTH } from "./logic";
 
 export const ROW_INCLUDE = {
@@ -49,6 +49,7 @@ export function toPayableRow(r: Payable, vendors: KnownVendor[], today: string, 
     timing,
     duplicate: null,
     rent,
+    rentKind: isRentKind(r.rentKind) ? r.rentKind : "FULL",
     rentExpectedSatang: r.rentExpected === null ? null : toSatang(r.rentExpected),
     // ปิดด้วยปุ่ม "จ่ายแล้ว" ไม่ได้ผ่านรอบโอน จึงยังย้อนกลับได้ถ้ากดผิด
     canUndoPaid: r.status === "PAID" && !r.roundId && !r.statementLineId,
