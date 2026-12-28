@@ -74,7 +74,12 @@ async function BranchProfitData({ year, month, now }: { year: number; month: num
 
       <BranchOverheadManager key={`${year}-${month}`} year={year} month={month} items={overheadItems} branchCount={current.rows.length} />
 
-      <MonthTable m={current} />
+      <ProfitBars m={current} />
+
+      <div>
+        <h2 className="mb-2 font-semibold text-gray-800">รายละเอียดค่าใช้จ่ายรายสาขา</h2>
+        <MonthTable m={current} />
+      </div>
 
       <YearTable months={data.months} year={year} />
     </div>
@@ -128,6 +133,54 @@ const COLS: { key: keyof BranchProfitRow; label: string; sign: "+" | "-" }[] = [
   { key: "inputVat", label: "VAT คืน", sign: "+" },
 ];
 
+/** กราฟแท่งกำไร/ขาดทุนรายสาขา — แยกสองฝั่งให้เห็นทันทีว่าสาขาไหนขาดทุน (แดง) สาขาไหนกำไร (เขียว)
+ * ความยาวแท่งเทียบกับสาขาที่ตัวเลขสุดขั้วที่สุด ไม่ต้องไล่อ่านตัวเลขในตารางใหญ่ */
+function ProfitBars({ m }: { m: BranchProfitMonth }) {
+  if (m.rows.length === 0) return null;
+  const losses = m.rows.filter((r) => r.profit < 0).sort((a, b) => a.profit - b.profit);
+  const gains = m.rows.filter((r) => r.profit >= 0).sort((a, b) => b.profit - a.profit);
+  const maxAbs = Math.max(1, ...m.rows.map((r) => Math.abs(r.profit)));
+
+  const Row = ({ r }: { r: BranchProfitRow }) => {
+    const loss = r.profit < 0;
+    const width = `${Math.max(2, (Math.abs(r.profit) / maxAbs) * 100)}%`;
+    return (
+      <div className="flex items-center gap-3 py-1">
+        <div className="w-44 shrink-0 truncate text-sm text-gray-700" title={r.branchName}>
+          {r.branchName}
+          {r.daysWithSales < new Date(Date.UTC(m.year, m.month, 0)).getUTCDate() && (
+            <span className="ml-1 text-[10px] text-gray-400">({r.daysWithSales} วัน)</span>
+          )}
+        </div>
+        <div className="h-5 flex-1 rounded bg-gray-50">
+          <div className={`h-5 rounded ${loss ? "bg-rose-400" : "bg-emerald-400"}`} style={{ width }} />
+        </div>
+        <div className={`w-28 shrink-0 text-right text-sm font-bold ${loss ? "text-rose-600" : "text-emerald-600"}`}>{baht0(r.profit)}</div>
+        <div className="w-14 shrink-0 text-right text-xs text-gray-500">{formatPercent(r.margin)}</div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <div className="rounded-xl border-2 border-rose-200 bg-white p-4">
+        <h2 className="mb-2 flex items-center gap-2 font-semibold text-rose-700">
+          <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-sm">ขาดทุน {losses.length} สาขา</span>
+          {losses.length > 0 && <span className="text-sm font-normal text-rose-600">รวม {baht0(losses.reduce((s, r) => s + r.profit, 0))}</span>}
+        </h2>
+        {losses.length === 0 ? <p className="py-4 text-center text-sm text-gray-400">ไม่มีสาขาขาดทุนเดือนนี้ 🎉</p> : losses.map((r) => <Row key={r.branchId} r={r} />)}
+      </div>
+      <div className="rounded-xl border-2 border-emerald-200 bg-white p-4">
+        <h2 className="mb-2 flex items-center gap-2 font-semibold text-emerald-700">
+          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-sm">กำไร {gains.length} สาขา</span>
+          {gains.length > 0 && <span className="text-sm font-normal text-emerald-600">รวม {baht0(gains.reduce((s, r) => s + r.profit, 0))}</span>}
+        </h2>
+        {gains.length === 0 ? <p className="py-4 text-center text-sm text-gray-400">ไม่มีสาขากำไรเดือนนี้</p> : gains.map((r) => <Row key={r.branchId} r={r} />)}
+      </div>
+    </div>
+  );
+}
+
 function MonthTable({ m }: { m: BranchProfitMonth }) {
   if (m.rows.length === 0) {
     return <p className="rounded-xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-400">ไม่มีสาขาที่มียอดขายในเดือนนี้</p>;
@@ -141,20 +194,20 @@ function MonthTable({ m }: { m: BranchProfitMonth }) {
         <thead className="bg-gray-50 text-right text-xs text-gray-500">
           <tr>
             <th className="sticky left-0 bg-gray-50 px-3 py-2 text-left">สาขา — {thaiMonthLabel(m.year, m.month - 1)}</th>
+            <th className="px-3 py-2">กำไร/ขาดทุน</th>
+            <th className="px-3 py-2">%</th>
             <th className="px-3 py-2">ยอดขาย</th>
             {COLS.map((c) => (
               <th key={c.key} className="px-3 py-2">
                 <span className={c.sign === "+" ? "text-emerald-600" : "text-gray-400"}>{c.sign}</span> {c.label}
               </th>
             ))}
-            <th className="px-3 py-2">กำไร/ขาดทุน</th>
-            <th className="px-3 py-2">%</th>
           </tr>
         </thead>
         <tbody>
           {m.rows.map((r) => (
-            <tr key={r.branchId} className="border-t border-gray-100 text-right">
-              <td className="sticky left-0 bg-white px-3 py-2 text-left">
+            <tr key={r.branchId} className={`border-t border-gray-100 text-right ${r.profit < 0 ? "bg-rose-50" : ""}`}>
+              <td className={`sticky left-0 px-3 py-2 text-left ${r.profit < 0 ? "border-l-4 border-l-rose-400 bg-rose-50" : "border-l-4 border-l-emerald-400 bg-white"}`}>
                 <span className="font-medium text-gray-800">{r.branchName}</span>
                 {!r.isActive && <span className="ml-1 text-[11px] text-gray-400">(ปิดแล้ว)</span>}
                 <span className="block text-[11px] text-gray-400">
@@ -162,6 +215,10 @@ function MonthTable({ m }: { m: BranchProfitMonth }) {
                   {!r.hasRentConfig && " · ยังไม่ตั้งค่าเช่า"}
                 </span>
               </td>
+              <td className="px-3 py-2 text-base font-bold">
+                <ProfitText value={r.profit} />
+              </td>
+              <td className="px-3 py-2 text-xs text-gray-500">{formatPercent(r.margin)}</td>
               <td className="px-3 py-2 font-medium text-gray-800">{baht0(r.totalSales)}</td>
               {COLS.map((c) => (
                 <td key={c.key} className={`px-3 py-2 ${c.sign === "+" ? "text-emerald-600" : "text-gray-600"}`}>
@@ -173,26 +230,22 @@ function MonthTable({ m }: { m: BranchProfitMonth }) {
                   )}
                 </td>
               ))}
-              <td className="px-3 py-2 font-bold">
-                <ProfitText value={r.profit} />
-              </td>
-              <td className="px-3 py-2 text-xs text-gray-500">{formatPercent(r.margin)}</td>
             </tr>
           ))}
         </tbody>
         <tfoot className="border-t-2 border-gray-200 bg-gray-50 text-right font-semibold">
           <tr>
             <td className="sticky left-0 bg-gray-50 px-3 py-2 text-left">รวม {m.rows.length} สาขา</td>
+            <td className="px-3 py-2">
+              <ProfitText value={totalProfit} />
+            </td>
+            <td className="px-3 py-2 text-xs text-gray-500">{totalSales > 0 ? formatPercent(totalProfit / totalSales) : "-"}</td>
             <td className="px-3 py-2">{baht0(totalSales)}</td>
             {COLS.map((c) => (
               <td key={c.key} className="px-3 py-2">
                 {baht0(sum(c.key))}
               </td>
             ))}
-            <td className="px-3 py-2">
-              <ProfitText value={totalProfit} />
-            </td>
-            <td className="px-3 py-2 text-xs text-gray-500">{totalSales > 0 ? formatPercent(totalProfit / totalSales) : "-"}</td>
           </tr>
         </tfoot>
       </table>
@@ -239,7 +292,11 @@ function YearTable({ months, year }: { months: BranchProfitMonth[]; year: number
                   const v = b.byMonth.get(m.month);
                   return (
                     <td key={m.month} className="px-2 py-1.5">
-                      {v === undefined ? <span className="text-gray-300">-</span> : <ProfitText value={v} />}
+                      {v === undefined ? (
+                        <span className="text-gray-300">-</span>
+                      ) : (
+                        <span className={`inline-block min-w-[4.5rem] rounded px-1.5 py-0.5 font-medium ${v < 0 ? "bg-rose-100 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>{baht0(v)}</span>
+                      )}
                     </td>
                   );
                 })}
