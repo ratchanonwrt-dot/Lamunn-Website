@@ -1,12 +1,14 @@
 /**
  * ดึงไฟล์ PDF จาก Gmail ทุกวัน 8 โมงเช้า ส่งเข้า Lamunn Finance → รายการต้องชำระ
  *
- * วางที่ https://script.google.com ด้วยบัญชี Gmail ที่รับบิล แล้วตั้ง
- *   Project Settings → Script Properties
- *     ENDPOINT = https://<โดเมน Lamunn Finance>/api/external/payables/email
- *     SECRET   = ค่าเดียวกับ PAYABLE_INBOX_SECRET ใน Vercel
- *     QUERY    = (ไม่บังคับ) คำค้น Gmail เช่น label:บิล  — แนะนำให้ตั้ง จะได้ไม่ส่งไฟล์แนบที่ไม่เกี่ยวออกไป
- * แล้วกด Run ฟังก์ชัน install หนึ่งครั้ง (จากนั้นทำงานเองทุกวันประมาณ 8 โมงเช้า)
+ * วางที่ https://script.google.com ด้วยบัญชี Gmail ที่รับบิล แล้ว
+ *   1. Project Settings → ติ๊ก Show "appsscript.json" แล้วใส่ oauthScopes ตาม payables-gmail.appsscript.json
+ *   2. Project Settings → Script Properties
+ *        ENDPOINT = https://<โดเมน Lamunn Finance>/api/external/payables/email
+ *        QUERY    = (ไม่บังคับ) คำค้น Gmail ที่ได้เฉพาะใบแจ้งหนี้ จะได้ไม่ส่งไฟล์แนบที่ไม่เกี่ยวออกไป
+ *   3. Run ฟังก์ชัน showClientId แล้วนำรหัสไปใส่ PAYABLE_GMAIL_CLIENT_ID ใน Vercel
+ *   4. Run ฟังก์ชัน install หนึ่งครั้ง (จากนั้นทำงานเองทุกวันประมาณ 8 โมงเช้า)
+ * ไม่มีรหัสลับ: Google ออกบัตรประจำตัวให้สคริปต์ แล้วเว็บตรวจว่าเป็นบัญชีและสคริปต์นี้จริง
  * ถ้าบิลเยอะหรือ AI อ่านไม่สำเร็จ จะทำต่อเองทุก 5 นาทีจนครบ ไม่ค้างถึงพรุ่งนี้
  */
 var MAX_BYTES = 20 * 1024 * 1024;
@@ -14,6 +16,11 @@ var PART_BYTES = 3 * 1024 * 1024; // Vercel รับคำขอได้ไม
 
 var LOOKBACK_DAYS = 7; // เผื่อสคริปต์หยุดไปหลายวัน บิลจะไม่หลุด ไฟล์ที่ส่งแล้วไม่ถูกส่งซ้ำ
 var MAX_ROUNDS = 10;
+
+function showClientId() {
+  var claims = Utilities.newBlob(Utilities.base64DecodeWebSafe(ScriptApp.getIdentityToken().split(".")[1])).getDataAsString();
+  console.log("PAYABLE_GMAIL_CLIENT_ID = " + JSON.parse(claims).aud);
+}
 
 function install() {
   clearTriggers_("sendBills");
@@ -115,7 +122,7 @@ function post_(props, body) {
   var response = UrlFetchApp.fetch(props.getProperty("ENDPOINT"), {
     method: "post",
     contentType: "application/json",
-    headers: { Authorization: "Bearer " + props.getProperty("SECRET") },
+    headers: { Authorization: "Bearer " + ScriptApp.getIdentityToken() },
     payload: JSON.stringify(body),
     muteHttpExceptions: true,
   });

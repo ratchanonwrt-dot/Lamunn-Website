@@ -121,7 +121,7 @@ const bill = (payeeName: string, amountSatang: number, over: Partial<ExtractedBi
 
 /** รันสคริปต์ Gmail ตัวจริงกับ Gmail จำลอง */
 function gmailScript() {
-  const props: Record<string, string> = { ENDPOINT: "https://test.invalid", SECRET: "[test]" };
+  const props: Record<string, string> = { ENDPOINT: "https://test.invalid", };
   const triggers: { name: string; hour?: number; zone?: string; after?: number }[] = [];
   const posts: { ping?: boolean; messageId?: string; fileName?: string; data?: string; position?: number; total?: number; tooLarge?: boolean }[] = [];
   const server = { code: 200, waiting: 0 };
@@ -138,6 +138,7 @@ function gmailScript() {
     GmailApp: { search: (_q: string, start: number, max: number) => threads.slice(start, start + max).map((m) => ({ getMessages: () => m })) },
     UrlFetchApp: { fetch: (_u: string, o: { payload: string }) => { const body = JSON.parse(o.payload); posts.push(body); return { getResponseCode: () => server.code, getContentText: () => JSON.stringify(body.ping ? { retried: 0, waiting: server.waiting } : { stored: true }) }; } },
     ScriptApp: {
+      getIdentityToken: () => "[test]",
       getProjectTriggers: () => triggers.map((t) => ({ ...t, getHandlerFunction: () => t.name })),
       deleteTrigger: (t: { name: string }) => { triggers.splice(triggers.findIndex((x) => x.name === t.name), 1); },
       newTrigger: (name: string) => {
@@ -178,6 +179,30 @@ function gmailScript() {
   const MB = 1024 * 1024;
   check(big.filter((p) => p.fileName === "scan.pdf").map((p) => `${p.position}/${p.total}:${p.data}`).join() === `0/3:${3 * MB},1/3:${3 * MB},2/3:${MB}`, "PDF ใหญ่ถูกหั่นส่งครบทุกส่วนตามลำดับ");
   check(big.filter((p) => p.fileName === "huge.pdf").every((p) => p.tooLarge && p.data === "0") && big.length === 4, "PDF เกิน 20 MB แจ้งระบบให้ขึ้นเตือน โดยไม่ส่งไฟล์");
+}
+
+async function googleIdentity() {
+  const { generateKeyPairSync, sign } = await import("node:crypto");
+  const { isOurGmailScript } = await import("../src/lib/accounting/payables/googleIdentity");
+  const ours = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const other = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const keys = async () => [{ ...ours.publicKey.export({ format: "jwk" }), kid: "k1" }];
+  const now = Math.floor(Date.now() / 1000);
+  const good = { iss: "https://accounts.google.com", aud: "ours", email: "bills@test.invalid", email_verified: true, iat: now, exp: now + 3600 };
+  const token = (claims: object = {}, header: object = {}, key = ours.privateKey) => {
+    const body = [{ alg: "RS256", kid: "k1", ...header }, { ...good, ...claims }].map((p) => Buffer.from(JSON.stringify(p)).toString("base64url")).join(".");
+    return `Bearer ${body}.${sign("RSA-SHA256", Buffer.from(body), key).toString("base64url")}`;
+  };
+  const expected = { email: "Bills@test.invalid", clientId: "ours" };
+  const allowed = (value: string | null, want: { email?: string; clientId?: string } = expected) => isOurGmailScript(value, want, keys);
+  check(await allowed(token()), "สคริปต์ Gmail ของเราผ่านการตรวจตัวตน");
+  check(!(await allowed(token({ email: "x@test.invalid" }))) && !(await allowed(token({ email_verified: false }))), "บัญชี Google อื่นส่งบิลเข้าไม่ได้");
+  check(!(await allowed(token({ aud: "someone-else" }))), "token ของแอปอื่นที่บัญชีเดียวกันเคยล็อกอิน ใช้ไม่ได้");
+  check(!(await allowed(token({ exp: now - 1 }))) && !(await allowed(token({ iss: "https://evil.test" }))), "token หมดอายุหรือไม่ได้ออกโดย Google ใช้ไม่ได้");
+  check(!(await allowed(token({}, {}, other.privateKey))) && !(await allowed(token({}, { alg: "none" }))) && !(await allowed(token({}, { kid: "k2" }))), "ลายเซ็นปลอมใช้ไม่ได้");
+  const [head, , signature] = token().split(".");
+  check(!(await allowed(`${head}.${Buffer.from(JSON.stringify({ ...good, exp: now + 9999 })).toString("base64url")}.${signature}`)), "แก้เนื้อหาหลังเซ็นแล้วใช้ไม่ได้");
+  check(!(await allowed(null)) && !(await allowed("Bearer a.b.c")) && !(await allowed(token(), {})) && !(await allowed(token({ aud: undefined }), { email: expected.email })), "ไม่มี token หรือยังไม่ตั้งค่า ปิดรับไว้ก่อน");
 }
 
 async function database() {
@@ -476,7 +501,7 @@ async function database() {
 
 pure();
 gmailScript();
-database().then(
+googleIdentity().then(database).then(
   () => console.log("✅ verify-payables ผ่านทั้งหมด"),
   (error) => { console.error(error); process.exitCode = 1; }
 );

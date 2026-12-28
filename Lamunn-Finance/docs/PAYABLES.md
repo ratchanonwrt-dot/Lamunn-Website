@@ -42,7 +42,8 @@
 | `PAYABLE_LINE_GROUP_IDS` | รหัสกลุ่มที่รับบิล คั่นด้วย `,` |
 | `PAYABLE_LINE_OWNER_ID` | รหัส LINE ของเจ้าของ (หรือกลุ่มที่ต้องการให้แจ้ง) |
 | `PAYABLE_LINE_TEAM_ID` | รหัสกลุ่ม LINE ที่มี Milk กับ Reiko ใช้ส่งสรุปงานเช้า (9 โมงกว่า หลังดึงบิลเสร็จ) ต้องมี `CRON_SECRET` ด้วย |
-| `PAYABLE_INBOX_SECRET` | สุ่มข้อความยาวๆ ใช้คู่กับสคริปต์ Gmail |
+| `PAYABLE_GMAIL_ACCOUNT` | อีเมลที่ติดตั้งสคริปต์ Gmail |
+| `PAYABLE_GMAIL_CLIENT_ID` | รหัสสคริปต์ที่ได้จากการ Run ฟังก์ชัน `showClientId` (ไม่ใช่ความลับ) |
 
 ## LINE
 

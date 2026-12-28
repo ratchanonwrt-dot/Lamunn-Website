@@ -181,7 +181,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
           { label: "รับบิลจากกลุ่ม LINE", ready: has("PAYABLE_LINE_CHANNEL_SECRET", "PAYABLE_LINE_ACCESS_TOKEN", "PAYABLE_LINE_GROUP_IDS") },
           { label: "แจ้งเจ้าของทาง LINE", ready: has("PAYABLE_LINE_ACCESS_TOKEN", "PAYABLE_LINE_OWNER_ID") },
           { label: "แจ้งงานเช้าให้ทีมบัญชีทาง LINE", ready: has("PAYABLE_LINE_ACCESS_TOKEN", "PAYABLE_LINE_TEAM_ID", "CRON_SECRET") },
-          { label: "รับบิลจากอีเมล", ready: has("PAYABLE_INBOX_SECRET") },
+          { label: "รับบิลจากอีเมล", ready: has("PAYABLE_GMAIL_ACCOUNT", "PAYABLE_GMAIL_CLIENT_ID") },
         ]}
         staff={assignable.map((s) => ({ id: s.id, name: s.name, duties: assigned.filter((d) => d.staffId === s.id).map((d) => d.duty) }))}
       />}
