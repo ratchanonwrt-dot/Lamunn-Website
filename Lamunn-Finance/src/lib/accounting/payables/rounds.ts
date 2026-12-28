@@ -84,7 +84,7 @@ export async function submitRound(roundId: string, actor: PayableActor): Promise
 export async function notifyRound(roundId: string): Promise<string | null> {
   const round = await prisma.accPayoutRound.findUnique({
     where: { id: roundId },
-    include: { payables: { orderBy: { payeeName: "asc" } } },
+    include: { payables: { orderBy: { payeeName: "asc" }, include: { items: { orderBy: { seq: "asc" } } } } },
   });
   if (!round || round.status !== "SUBMITTED") throw new PayableError("รอบนี้ยังไม่ได้ส่ง");
   const text = roundNotice(
@@ -94,6 +94,7 @@ export async function notifyRound(roundId: string): Promise<string | null> {
       purpose: p.purpose,
       netSatang: toSatang(p.amount) - toSatang(p.whtAmount),
       note: toSatang(p.whtAmount) > 0 ? "หักภาษี ณ ที่จ่ายแล้ว" : null,
+      details: p.items.map((i) => ({ text: i.description, satang: toSatang(i.amount) })),
     }))
   );
   const error = await pushToOwner(text);

@@ -1,4 +1,4 @@
-import { prisma, type AccPayable } from "@lamunn/db-finance";
+import { prisma, type Prisma } from "@lamunn/db-finance";
 import PayableSteps from "@/components/accounting/payables/PayableSteps";
 import RoundsPanel, { type RoundItem } from "@/components/accounting/payables/RoundsPanel";
 import { Hero } from "@/components/accounting/payables/ui";
@@ -12,7 +12,10 @@ export const dynamic = "force-dynamic";
 
 const iso = (date: Date) => date.toISOString().slice(0, 10);
 
-const toItem = (p: AccPayable, today: string): RoundItem => ({
+const withItems = { items: { orderBy: { seq: "asc" as const } } };
+type Payable = Prisma.AccPayableGetPayload<{ include: typeof withItems }>;
+
+const toItem = (p: Payable, today: string): RoundItem => ({
   id: p.id,
   payeeName: p.payeeName,
   purpose: p.purpose,
@@ -24,15 +27,17 @@ const toItem = (p: AccPayable, today: string): RoundItem => ({
   status: p.status,
   tickedBy: p.tickedAt ? p.tickedBy ?? "" : null,
   note: p.statusNote,
+  isAdvance: p.isAdvance,
+  details: p.items.map((i) => ({ id: i.id, text: i.description, satang: toSatang(i.amount) })),
   timing: p.status === "APPROVED" || p.status === "IN_ROUND" ? billTiming({ arrivedOn: todayTH(p.createdAt), dueDate: p.dueDate ? iso(p.dueDate) : null, today }) : null,
 });
 
 export default async function PayoutRoundsPage() {
   const staff = await requireSectionPage("ACCOUNTING");
   const today = todayTH();
-  const include = { payables: { orderBy: { payeeName: "asc" as const } } };
+  const include = { payables: { orderBy: { payeeName: "asc" as const }, include: withItems } };
   const [approved, open, sent, duties, counts] = await Promise.all([
-    prisma.accPayable.findMany({ where: { status: "APPROVED" }, orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { approvedAt: "asc" }] }),
+    prisma.accPayable.findMany({ where: { status: "APPROVED" }, include: withItems, orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { approvedAt: "asc" }] }),
     prisma.accPayoutRound.findMany({ where: { status: "OPEN" }, orderBy: { plannedDate: "asc" }, include }),
     prisma.accPayoutRound.findMany({ where: { status: "SUBMITTED" }, orderBy: { submittedAt: "desc" }, take: 20, include }),
     getDuties(staff),

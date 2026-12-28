@@ -56,9 +56,15 @@ CREATE TABLE "acc_payables" (
     "bankName" TEXT,
     "bankAccountNo" TEXT,
     "purpose" TEXT NOT NULL,
+    "category" TEXT,
+    "isAdvance" BOOLEAN NOT NULL DEFAULT false,
     "warnings" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "status" "acc_payable_status" NOT NULL DEFAULT 'PENDING',
     "statusNote" TEXT,
+    "rentBranchId" TEXT,
+    "rentMonth" TEXT,
+    "rentExpected" DECIMAL(15,2),
+    "rentNote" TEXT,
     "approvedById" TEXT,
     "approvedByName" TEXT,
     "approvedAt" TIMESTAMP(3),
@@ -129,18 +135,35 @@ CREATE TABLE "acc_payout_statement_lines" (
 );
 
 -- CreateTable
-CREATE TABLE "acc_payee_purposes" (
+CREATE TABLE "acc_payable_items" (
     "id" TEXT NOT NULL,
-    "payeeName" TEXT NOT NULL,
-    "payeeKey" TEXT NOT NULL,
+    "payableId" TEXT NOT NULL,
+    "seq" INTEGER NOT NULL,
+    "description" TEXT NOT NULL,
+    "category" TEXT NOT NULL,
+    "amount" DECIMAL(15,2) NOT NULL,
+
+    CONSTRAINT "acc_payable_items_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "acc_payable_vendors" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "nameKey" TEXT NOT NULL,
+    "companyName" TEXT NOT NULL,
+    "companyKey" TEXT NOT NULL,
     "address" TEXT NOT NULL DEFAULT '',
     "addressKey" TEXT NOT NULL DEFAULT '',
-    "purpose" TEXT NOT NULL,
+    "bankName" TEXT,
+    "bankAccountNo" TEXT,
+    "category" TEXT,
+    "purpose" TEXT,
     "createdBy" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "acc_payee_purposes_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "acc_payable_vendors_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -190,7 +213,13 @@ CREATE INDEX "acc_payout_statement_lines_txnDate_amount_idx" ON "acc_payout_stat
 CREATE UNIQUE INDEX "acc_payout_statement_lines_statementId_seq_key" ON "acc_payout_statement_lines"("statementId", "seq");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "acc_payee_purposes_payeeKey_addressKey_key" ON "acc_payee_purposes"("payeeKey", "addressKey");
+CREATE UNIQUE INDEX "acc_payable_items_payableId_seq_key" ON "acc_payable_items"("payableId", "seq");
+
+-- CreateIndex
+CREATE INDEX "acc_payable_vendors_nameKey_idx" ON "acc_payable_vendors"("nameKey");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "acc_payable_vendors_companyKey_addressKey_key" ON "acc_payable_vendors"("companyKey", "addressKey");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "acc_payable_duties_staffId_duty_key" ON "acc_payable_duties"("staffId", "duty");
@@ -207,3 +236,6 @@ ALTER TABLE "acc_payables" ADD CONSTRAINT "acc_payables_statementLineId_fkey" FO
 -- AddForeignKey
 ALTER TABLE "acc_payout_statement_lines" ADD CONSTRAINT "acc_payout_statement_lines_statementId_fkey" FOREIGN KEY ("statementId") REFERENCES "acc_payout_statements"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
+
+-- AddForeignKey
+ALTER TABLE "acc_payable_items" ADD CONSTRAINT "acc_payable_items_payableId_fkey" FOREIGN KEY ("payableId") REFERENCES "acc_payables"("id") ON DELETE CASCADE ON UPDATE CASCADE;

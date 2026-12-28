@@ -43,6 +43,13 @@ export const dayName = (iso: string) => DAY_NAMES[new Date(`${iso}T00:00:00Z`).g
 /** "จันทร์ 28 ธ.ค." — คนจำรอบโอนเป็นชื่อวัน ไม่ใช่ตัวเลขวันที่ */
 export const dayLabel = (iso: string) => `${dayName(iso)} ${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 
+/** เดือนรูปแบบ YYYY-MM */
+export const monthLabel = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${Number(month.slice(0, 4)) + 543}`;
+export function shiftMonth(month: string, by: number): string {
+  const [year, index] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, index - 1 + by, 1)).toISOString().slice(0, 7);
+}
+
 /** สองรอบโอนของสัปดาห์ที่มีวันนั้นอยู่ เริ่มวันศุกร์ เพราะบิลวันศุกร์เป็นใบแรกของรอบวันจันทร์ */
 export function payoutWeek(iso: string): { payout: string; days: string[] }[] {
   const start = addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 2) % 7));
@@ -113,7 +120,7 @@ export function normalizeAddress(address: string | null | undefined): string {
   return (address ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "").slice(0, 300);
 }
 
-export const dedupeKeyOf = (payeeName: string, amountSatang: number) => `${normalizePayee(payeeName)}|${amountSatang}`;
+export const dedupeKeyOf = (payeeKey: string, amountSatang: number) => `${payeeKey}|${amountSatang}`;
 
 /** เลขที่บิลที่ตัดขีด/ช่องว่างแล้ว ใช้จับบิลใบเดิมที่ยอดหรือชื่ออ่านออกมาไม่เหมือนเดิม
  * สั้นกว่า 3 ตัวไม่นับ เพราะเลขอย่าง "1" ซ้ำกันได้โดยไม่ใช่บิลเดียวกัน */
@@ -141,16 +148,16 @@ export function similarity(a: string, b: string): number {
 
 /** เลือก "ค่าอะไร" จากตารางชื่อ+ที่อยู่ ของเจ้าหนี้รายนั้น
  * มีหลายที่อยู่แต่บิลไม่ตรงกับที่ไหนชัดเจน → คืน null ให้คนกรอก ดีกว่าบอกเจ้าของผิดสาขา */
-export function pickPurpose(rows: { addressKey: string; purpose: string }[], address: string | null | undefined): string | null {
+export function pickVendor<T extends { addressKey: string }>(rows: T[], address: string | null | undefined): T | null {
   const key = normalizeAddress(address);
   const scored = rows
     .filter((row) => row.addressKey && key)
     .map((row) => ({ row, score: similarity(row.addressKey, key) }))
     .sort((a, b) => b.score - a.score);
-  if (scored[0] && scored[0].score >= 0.6 && scored[0].score - (scored[1]?.score ?? 0) >= 0.03) return scored[0].row.purpose;
+  if (scored[0] && scored[0].score >= 0.6 && scored[0].score - (scored[1]?.score ?? 0) >= 0.03) return scored[0].row;
   const general = rows.find((row) => !row.addressKey);
-  if (general) return general.purpose;
-  return rows.length === 1 && !key ? rows[0].purpose : null;
+  if (general) return general;
+  return rows.length === 1 && !key ? rows[0] : null;
 }
 
 export const accountDigits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
@@ -271,10 +278,12 @@ export interface NoticeItem {
   purpose: string;
   netSatang: number;
   note?: string | null;
+  /** รายการย่อยของยอดที่รวมหลายอย่าง เช่น กรรมการสำรองจ่าย */
+  details?: { text: string; satang: number }[];
 }
 
 const listItems = (items: NoticeItem[]) =>
-  items.map((i, n) => `${n + 1}. ${i.purpose}\n   ${i.payeeName} — ${fmtSatang(i.netSatang)} บาท${i.note ? `\n   (${i.note})` : ""}`);
+  items.map((i, n) => `${n + 1}. ${i.purpose}\n   ${i.payeeName} — ${fmtSatang(i.netSatang)} บาท${i.note ? `\n   (${i.note})` : ""}${(i.details ?? []).map((d) => `\n   - ${d.text} ${fmtSatang(d.satang)}`).join("")}`);
 
 export function roundNotice(plannedDate: string, items: NoticeItem[]): string {
   const total = items.reduce((sum, i) => sum + i.netSatang, 0);
@@ -303,14 +312,16 @@ export function morningNotice(input: {
   today: string;
   toReview: number;
   late: number;
+  rent?: { waiting: number; mismatched: number };
   duplicate: number;
   failed: number;
   toPay: { count: number; satang: number };
   waitingStatement: number;
 }): string | null {
-  const { today, toReview, late, duplicate, failed, toPay, waitingStatement } = input;
+  const { today, toReview, late, rent, duplicate, failed, toPay, waitingStatement } = input;
   const lines: string[] = [];
   if (toReview) lines.push(`ตรวจบิล: รอตรวจ ${toReview} ใบ${late ? ` (เสี่ยงจ่ายไม่ทัน ${late} ใบ)` : ""}`);
+  if (rent?.waiting) lines.push(`ตรวจค่าเช่า: รอตรวจ ${rent.waiting} ใบ${rent.mismatched ? ` (ไม่ตรงกับ POS ${rent.mismatched} ใบ)` : ""}`);
   if (duplicate) lines.push(`ตรวจบิล: สงสัยซ้ำ ${duplicate} ใบ`);
   if (failed) lines.push(`ตรวจบิล: อ่านไม่สำเร็จ ${failed} ไฟล์`);
   if (isPayoutDay(today) && toPay.count) lines.push(`วันนี้วันโอน: อนุมัติแล้ว ${toPay.count} ใบ รวม ${fmtSatang(toPay.satang)} บาท`);

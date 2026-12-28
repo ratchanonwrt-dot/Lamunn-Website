@@ -7,7 +7,8 @@ export async function POST(req: NextRequest) {
   const staff = await requireSectionApi("ACCOUNTING", "edit");
   if (!staff) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   return respond(async () => {
-    const edit = parseEdit(await req.json());
-    return createManualPayable({ ...edit, invoiceDate: null, payeeTaxId: null, warnings: [] }, staff.staffName);
+    const body = await req.json();
+    const { items, ...bill } = parseEdit(body);
+    return createManualPayable({ ...bill, invoiceDate: null, payeeTaxId: null, warnings: [] }, staff.staffName, { items, isAdvance: body.isAdvance === true });
   });
 }

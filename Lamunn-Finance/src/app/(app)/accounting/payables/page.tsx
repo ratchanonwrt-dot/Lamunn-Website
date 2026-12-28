@@ -6,7 +6,10 @@ import PayablesPanel, { type DayCount } from "@/components/accounting/payables/P
 import { Hero } from "@/components/accounting/payables/ui";
 import { fmtSatang, toSatang } from "@/lib/accounting/money";
 import { getDuties } from "@/lib/accounting/payables/duties";
-import { addDays, billTiming, dayLabel, invoiceKeyOf, isIsoDate, nextPayoutDate, payoutWeek, todayTH } from "@/lib/accounting/payables/logic";
+import { addDays, dayLabel, invoiceKeyOf, isIsoDate, nextPayoutDate, payoutWeek, todayTH } from "@/lib/accounting/payables/logic";
+import { NOT_RENT_WHERE } from "@/lib/accounting/payables/rent";
+import { isRentBill } from "@/lib/accounting/payables/rentLogic";
+import { ROW_INCLUDE, toPayableRow } from "@/lib/accounting/payables/rows";
 import { payableCounts } from "@/lib/accounting/payables/service";
 import { getPermissionMap, requireSectionPage } from "@/lib/permissions";
 import type { Role } from "@/lib/requireStaff";
@@ -43,18 +46,19 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
   const isSuperAdmin = staff.role === "SUPER_ADMIN";
   const showFailed = view === "day" || tab === "failed";
 
-  const [counts, found, failed, purposes, duties, staffUsers, assigned, newToday, failedToday, weekBills, weekFailed] = await Promise.all([
+  const [counts, found, failed, vendors, duties, staffUsers, assigned, newToday, failedToday, weekBills, weekFailed] = await Promise.all([
     payableCounts(),
     view !== "day" && tab === "failed"
       ? []
       : prisma.accPayable.findMany({
-          where: view === "day" ? { createdAt: between(date, date) } : {
+          where: view === "day" ? { createdAt: between(date, date), OR: [{ status: { not: "PENDING" } }, NOT_RENT_WHERE] } : {
             status: STATUS[tab],
+            ...(tab === "pending" && { AND: [NOT_RENT_WHERE] }),
             ...(q && {
               OR: (["payeeName", "purpose", "invoiceNo"] as const).map((field) => ({ [field]: { contains: q, mode: "insensitive" as const } })),
             }),
           },
-          include: { inbox: { select: { mimeType: true, sender: true } }, round: { select: { plannedDate: true } } },
+          include: ROW_INCLUDE,
           orderBy: { createdAt: "desc" },
           take: 200,
         }),
@@ -66,13 +70,13 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
           select: { id: true, source: true, fileName: true, sender: true, subject: true, errorMessage: true, createdAt: true },
         })
       : [],
-    prisma.accPayeePurpose.findMany({ orderBy: { payeeName: "asc" }, select: { id: true, payeeName: true, address: true, purpose: true } }),
+    prisma.accPayableVendor.findMany({ orderBy: { name: "asc" }, select: { name: true, nameKey: true, companyName: true, companyKey: true, category: true } }),
     getDuties(staff),
     isSuperAdmin ? prisma.staffUser.findMany({ where: { isActive: true, role: { notIn: ["MARKETING", "CATERING_STAFF"] } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }) : [],
     isSuperAdmin ? prisma.accPayableDuty.findMany() : [],
-    prisma.accPayable.findMany({ where: { createdAt: between(today, today) }, orderBy: { createdAt: "desc" }, select: { id: true, payeeName: true, amount: true, whtAmount: true, status: true } }),
+    prisma.accPayable.findMany({ where: { createdAt: between(today, today) }, orderBy: { createdAt: "desc" }, select: { id: true, payeeName: true, amount: true, whtAmount: true, status: true, category: true, isAdvance: true, items: { select: { category: true } } } }),
     prisma.accPayableInbox.count({ where: { status: "FAILED", createdAt: between(today, today) } }),
-    view === "day" ? prisma.accPayable.findMany({ where: { createdAt: between(week[0], week[6]) }, select: { createdAt: true, status: true } }) : [],
+    view === "day" ? prisma.accPayable.findMany({ where: { createdAt: between(week[0], week[6]), OR: [{ status: { not: "PENDING" } }, NOT_RENT_WHERE] }, select: { createdAt: true, status: true } }) : [],
     view === "day" ? prisma.accPayableInbox.findMany({ where: { status: "FAILED", createdAt: between(week[0], week[6]) }, select: { createdAt: true } }) : [],
   ]);
 
@@ -92,34 +96,10 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
   for (const file of weekFailed) dayOf(file.createdAt).problem += 1;
 
   const rows = found.map((r) => {
-    const arrivedOn = todayTH(r.createdAt);
-    const waiting = ["PENDING", "DUPLICATE", "APPROVED"].includes(r.status);
-    const timing = waiting ? billTiming({ arrivedOn, dueDate: iso(r.dueDate), today }) : null;
     const original = r.status === "DUPLICATE" ? family.find((f) => f.id === r.duplicateOfId) : undefined;
     const sameInvoice = Boolean(original && invoiceKeyOf(r.invoiceNo) && invoiceKeyOf(r.invoiceNo) === invoiceKeyOf(original.invoiceNo));
     return {
-      id: r.id,
-      source: r.source,
-      sender: r.inbox?.sender ?? null,
-      inboxId: r.inboxId,
-      isImage: r.inbox?.mimeType.startsWith("image/") ?? false,
-      payeeName: r.payeeName,
-      amountSatang: toSatang(r.amount),
-      whtSatang: toSatang(r.whtAmount),
-      invoiceNo: r.invoiceNo,
-      invoiceDate: iso(r.invoiceDate),
-      dueDate: iso(r.dueDate),
-      payeeAddress: r.payeeAddress,
-      bankName: r.bankName,
-      bankAccountNo: r.bankAccountNo,
-      purpose: r.purpose,
-      warnings: r.warnings,
-      status: r.status,
-      statusNote: r.statusNote,
-      approvedByName: r.approvedByName,
-      createdAt: arrivedOn,
-      payoutDate: iso(r.round?.plannedDate) ?? timing?.payout ?? null,
-      timing,
+      ...toPayableRow(r, vendors, today),
       duplicate: original
         ? {
             sameInvoice,
@@ -151,7 +131,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
 
   const net = (p: { amount: Prisma.Decimal; whtAmount: Prisma.Decimal }) => toSatang(p.amount) - toSatang(p.whtAmount);
   const duplicatesToday = newToday.filter((p) => p.status === "DUPLICATE").length;
-  const older = counts.pending - newToday.filter((p) => p.status === "PENDING").length;
+  const older = counts.pending - newToday.filter((p) => p.status === "PENDING" && !isRentBill(p)).length;
   const payout = nextPayoutDate(today);
 
   return (
@@ -188,16 +168,14 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
         q={q}
         canEdit={canEdit}
         canApprove={canApprove}
-        counts={{ pending: counts.pending, duplicate: counts.duplicate, failed: counts.failed }}
+        counts={{ pending: counts.pending, rent: counts.rent, duplicate: counts.duplicate, failed: counts.failed }}
         history={HISTORY}
         days={days}
         failed={failed.map((f) => ({ ...f, createdAt: todayTH(f.createdAt) }))}
         rows={rows}
+        vendorNames={Array.from(new Set(vendors.flatMap((v) => [v.name, v.companyName])))}
       />
-      <PayableSettings
-        purposes={purposes}
-        isSuperAdmin={isSuperAdmin}
-        canApprove={canApprove}
+      {isSuperAdmin && <PayableSettings
         setup={[
           { label: "Claude อ่านบิลและ statement", ready: has("ANTHROPIC_API_KEY") },
           { label: "รับบิลจากกลุ่ม LINE", ready: has("PAYABLE_LINE_CHANNEL_SECRET", "PAYABLE_LINE_ACCESS_TOKEN", "PAYABLE_LINE_GROUP_IDS") },
@@ -206,7 +184,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
           { label: "รับบิลจากอีเมล", ready: has("PAYABLE_INBOX_SECRET") },
         ]}
         staff={assignable.map((s) => ({ id: s.id, name: s.name, duties: assigned.filter((d) => d.staffId === s.id).map((d) => d.duty) }))}
-      />
+      />}
     </div>
   );
 }

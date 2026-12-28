@@ -80,6 +80,8 @@ export function StatusChip({ status }: { status: PayableStatus }) {
   return <span className={clsx("inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", STATUS_COLOR[status])}>{PAYABLE_STATUS_LABEL[status]}</span>;
 }
 
+export const AdvanceChip = () => <span className="ml-2 inline-block rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-900">กรรมการสำรองจ่าย</span>;
+
 /** เตือนเฉพาะบิลที่เสี่ยงจ่ายไม่ทัน บิลปกติไม่ต้องมีป้าย จะได้เห็นใบที่ต้องรีบทันที */
 export function TimingChip({ timing }: { timing: BillTiming }) {
   if (!timing.label) return null;

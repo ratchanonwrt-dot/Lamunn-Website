@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { logActivity } from "@/lib/activityLog";
 import { requireSectionApi } from "@/lib/permissions";
 import { hasDuty } from "@/lib/accounting/payables/access";
-import { forbidden, parseEdit, requiredText, respond } from "@/lib/accounting/payables/http";
-import { approvePayable, confirmNotDuplicate, editPayable, PayableError, rejectPayable, restorePayable } from "@/lib/accounting/payables/service";
+import { forbidden, parseEdit, requiredCategory, requiredText, respond } from "@/lib/accounting/payables/http";
+import { isMonth } from "@/lib/accounting/payables/rentLogic";
+import { approvePayable, confirmNotDuplicate, editPayable, PayableError, rejectPayable, restorePayable, setCategory, setRentTarget } from "@/lib/accounting/payables/service";
 import { resolveUnmatched, type Resolution } from "@/lib/accounting/payables/statements";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -18,10 +19,17 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     switch (body.action) {
       case "approve":
         if (body.edit) await editPayable(id, parseEdit(body.edit));
-        await approvePayable(id, staff, body.rememberPurpose === true);
+        await approvePayable(id, staff, body.rememberPurpose === true ? "vendor+purpose" : body.remember === true && "vendor", typeof body.rentNote === "string" ? body.rentNote.trim().slice(0, 500) || null : null);
         break;
       case "edit":
         await editPayable(id, parseEdit(body.edit ?? {}));
+        break;
+      case "category":
+        await setCategory(id, requiredCategory(body.category), typeof body.itemId === "string" ? body.itemId : undefined);
+        break;
+      case "rent":
+        if (!isMonth(body.month)) throw new PayableError("กรุณาเลือกเดือนของค่าเช่า");
+        await setRentTarget(id, requiredText(body.branchId, "สาขา"), body.month);
         break;
       case "reject":
         await rejectPayable(id, requiredText(body.note, "เหตุผล"));

@@ -7,7 +7,7 @@ import AccountingDateInput from "../AccountingDateInput";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang } from "@/lib/accounting/money";
 import { dayLabel, type BillTiming, type PayableStatus } from "@/lib/accounting/payables/logic";
-import { ErrorText, Fold, goBtn, inputCls, LineStatus, StatusChip, TimingChip, usePayableApi, Zone } from "./ui";
+import { AdvanceChip, ErrorText, Fold, goBtn, inputCls, LineStatus, StatusChip, TimingChip, usePayableApi, Zone } from "./ui";
 
 export interface RoundItem {
   id: string;
@@ -22,6 +22,9 @@ export interface RoundItem {
   tickedBy: string | null;
   note: string | null;
   timing: BillTiming | null;
+  isAdvance: boolean;
+  /** รายการข้างในของยอดที่รวมหลายอย่าง โอนเป็นก้อนเดียว */
+  details: { id: string; text: string; satang: number }[];
 }
 export interface RoundView {
   id: string;
@@ -38,11 +41,24 @@ const total = (items: RoundItem[]) => fmtSatang(items.reduce((sum, i) => sum + i
 function ItemText({ item }: { item: RoundItem }) {
   return (
     <span className="min-w-0 flex-1">
-      <span className="block text-base font-semibold text-gray-900">{item.payeeName}</span>
+      <span className="block text-base font-semibold text-gray-900">{item.payeeName}{item.isAdvance && <AdvanceChip />}</span>
       <span className="block text-sm text-gray-700">{item.purpose}{item.dueDate && ` · ครบกำหนด ${formatAccountingDate(item.dueDate)}`}</span>
       {item.timing?.label && <span className="mt-1 block"><TimingChip timing={item.timing} /></span>}
       {item.note && <span className="block text-sm text-amber-800">{item.note}</span>}
     </span>
+  );
+}
+
+/** อยู่นอก label ของช่องติ๊ก ไม่งั้นกดกางดูรายการแล้วจะติ๊กไปด้วย */
+function Details({ item }: { item: RoundItem }) {
+  if (item.details.length === 0) return null;
+  return (
+    <details className="mt-2 pl-10 text-sm">
+      <summary className="cursor-pointer font-medium text-gray-700">รวม {item.details.length} รายการ โอนครั้งเดียว</summary>
+      <ul className="mt-1 divide-y divide-gray-200 rounded-lg bg-gray-50 px-3">
+        {item.details.map((d) => <li key={d.id} className="flex justify-between gap-4 py-1.5"><span>{d.text}</span><span className="tabular-nums">{fmtSatang(d.satang)}</span></li>)}
+      </ul>
+    </details>
   );
 }
 
@@ -100,6 +116,7 @@ function OpenRound({ round, canPay }: { round: RoundView; canPay: boolean }) {
               <ItemText item={item} />
               <Amount satang={item.netSatang} />
             </label>
+            <Details item={item} />
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pl-10">
               {item.accountNo ? <CopyButton text={item.accountNo.replace(/\D/g, "")} label={item.bank} /> : <span className="text-sm text-amber-800">{item.bank || "บิลไม่มีเลขบัญชี"}</span>}
               {canPay && !isTicked(item) && <button className="rounded px-2 py-1 text-sm text-gray-600 underline hover:text-gray-900" disabled={busy} onClick={() => call(url, "PATCH", { action: "remove", payableId: item.id })}>ยังไม่โอนรอบนี้</button>}
@@ -176,6 +193,7 @@ export default function RoundsPanel({ approved, open, sent, defaultDate, canPay 
                 <ItemText item={item} />
                 <Amount satang={item.netSatang} />
               </label>
+              <Details item={item} />
             </li>
           );
         })}

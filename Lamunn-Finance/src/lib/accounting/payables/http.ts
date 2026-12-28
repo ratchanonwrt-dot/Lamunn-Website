@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { isCategory } from "./categories";
 import { isIsoDate, parseBaht } from "./logic";
-import { PayableError, type PayableEdit } from "./service";
+import { PayableError, type PayableEdit, type PayableItemInput, type VendorInput } from "./service";
 
 /** ครอบทุก route: ข้อผิดพลาดที่ผู้ใช้แก้ได้ตอบ 409 พร้อมข้อความ ส่วนที่เหลือปล่อยเป็น 500 ให้เห็นใน log */
 export async function respond(work: () => Promise<unknown>): Promise<NextResponse> {
@@ -29,6 +30,36 @@ export function requiredIds(value: unknown): string[] {
   return value as string[];
 }
 
+export function requiredCategory(value: unknown): string {
+  if (!isCategory(value)) throw new PayableError("กรุณาเลือกหมวดค่าใช้จ่าย");
+  return value;
+}
+
+function parseItems(value: unknown): PayableItemInput[] {
+  if (!Array.isArray(value)) return [];
+  if (value.length > 100) throw new PayableError("แยกได้ไม่เกิน 100 รายการต่อใบ");
+  return value.map((item, i) => {
+    const amountSatang = parseBaht(item?.amount);
+    if (!amountSatang) throw new PayableError(`รายการย่อยที่ ${i + 1} ยอดเงินต้องมากกว่า 0 บาท`);
+    if (!isCategory(item.category)) throw new PayableError(`รายการย่อยที่ ${i + 1} ยังไม่เลือกหมวด`);
+    return { description: requiredText(item.description, `ว่ารายการย่อยที่ ${i + 1} เป็นค่าอะไร`, 255), category: item.category, amountSatang };
+  });
+}
+
+export function parseVendor(body: Record<string, unknown>): VendorInput {
+  const name = requiredText(body.name, "ชื่อคู่ค้า", 255);
+  return {
+    name,
+    // ร้านเล็กไม่มีชื่อบริษัท ใช้ชื่อเดียวกัน
+    companyName: optionalText(body.companyName, 255) ?? name,
+    address: optionalText(body.address) ?? "",
+    bankName: optionalText(body.bankName, 100),
+    bankAccountNo: optionalText(body.bankAccountNo, 50),
+    category: body.category ? requiredCategory(body.category) : null,
+    purpose: optionalText(body.purpose),
+  };
+}
+
 export function parseEdit(body: Record<string, unknown>): PayableEdit {
   const amountSatang = parseBaht(body.amount);
   const whtSatang = body.whtAmount === "" || body.whtAmount === undefined ? 0 : parseBaht(body.whtAmount);
@@ -44,6 +75,8 @@ export function parseEdit(body: Record<string, unknown>): PayableEdit {
     bankName: optionalText(body.bankName, 100),
     bankAccountNo: optionalText(body.bankAccountNo, 50),
     payeeAddress: optionalText(body.payeeAddress),
+    category: body.category ? requiredCategory(body.category) : null,
+    items: parseItems(body.items),
   };
 }
 

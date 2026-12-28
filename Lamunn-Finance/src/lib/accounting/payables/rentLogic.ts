@@ -1,0 +1,90 @@
+import { fmtSatang } from "../money";
+import { dayLabel, isIsoDate, shiftMonth } from "./logic";
+
+export const RENT_CATEGORY = "branch.rent";
+/** ห้างกับเราปัดสตางค์รายวันไม่เหมือนกัน ต่างไม่เกินบาทเดียวถือว่าตรง */
+export const RENT_TOLERANCE_SATANG = 100;
+
+/** ค่าเช่าของสาขาหนึ่งในเดือนหนึ่ง คำนวณด้วยสูตรเดียวกับหน้า "ค่าเช่า" */
+export interface RentBasis {
+  fixed: boolean;
+  creditTerm: boolean;
+  storefrontSatang: number;
+  deliverySatang: number;
+  /** ค่าเช่าเต็มเดือนหลังเทียบ Minimum แล้ว */
+  rentSatang: number;
+  /** ส่วนที่คิดจาก GP ล้วนๆ ซึ่งสาขา Credit Term โดนห้างหักไปแล้ว */
+  gpSatang: number;
+  minimumSatang: number;
+  minimumApplied: boolean;
+  minimumPaid: boolean;
+  /** วันสุดท้ายของเดือนนั้นที่มียอดขายในระบบ */
+  salesThrough: string;
+}
+
+export interface RentCheck {
+  branchId: string | null;
+  branchName: string | null;
+  month: string;
+  /** ช่องที่ระบบเดาให้ คนตรวจต้องดูอีกที */
+  guessed: ("branch" | "month")[];
+  state: "match" | "over" | "under" | "unknown";
+  billSatang: number;
+  expectedSatang: number | null;
+  /** บิล ลบ ยอดที่คำนวณ */
+  diffSatang: number | null;
+  /** ที่มาของยอดที่คำนวณ */
+  basis: { label: string; satang: number }[];
+  hints: string[];
+}
+
+export const isRentBill = (bill: { category: string | null; isAdvance: boolean; items: { category: string }[] }) =>
+  !bill.isAdvance && (bill.category === RENT_CATEGORY || bill.items.some((i) => i.category === RENT_CATEGORY));
+
+const near = (a: number, b: number) => Math.abs(a - b) <= RENT_TOLERANCE_SATANG;
+const monthEnd = (month: string) => new Date(Date.parse(`${shiftMonth(month, 1)}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+export function compareRent(billSatang: number, basis: RentBasis, othersSatang: number, month: string): Pick<RentCheck, "state" | "expectedSatang" | "diffSatang" | "basis" | "hints"> {
+  // สาขา Credit Term ห้างหัก GP ไปจากยอดขายแล้ว เหลือให้จ่ายเองแค่ส่วนที่ไม่ถึง Minimum
+  const full = basis.creditTerm ? (basis.minimumApplied ? Math.max(0, basis.rentSatang - basis.gpSatang) : 0) : basis.rentSatang;
+  const minimumPaid = basis.minimumPaid ? (basis.creditTerm ? full : basis.minimumSatang) : 0;
+  // Minimum ที่ติ๊กว่าจ่ายแล้วอาจเป็นบิลใบเดียวกับที่อนุมัติในระบบนี้ ใช้ค่ามากกว่า ไม่หักซ้อนกัน
+  const settled = Math.min(full, Math.max(othersSatang, minimumPaid));
+  const expectedSatang = full - settled;
+  const diffSatang = billSatang - expectedSatang;
+  const state = Math.abs(diffSatang) <= RENT_TOLERANCE_SATANG ? "match" : diffSatang > 0 ? "over" : "under";
+
+  const lines = basis.fixed
+    ? [{ label: "ค่าเช่าคงที่ต่อเดือน", satang: basis.rentSatang }]
+    : [
+        { label: "ยอดขายหน้าร้าน", satang: basis.storefrontSatang },
+        { label: "ยอดขาย Grab + LINE MAN", satang: basis.deliverySatang },
+        { label: "ค่าเช่าจาก GP", satang: basis.gpSatang },
+        ...(basis.minimumSatang > 0 ? [{ label: basis.minimumApplied ? "Minimum (ยอดขายไม่ถึง ใช้ค่านี้)" : "Minimum (ยอดขายถึงแล้ว)", satang: basis.minimumSatang }] : []),
+      ];
+  if (basis.creditTerm) lines.push({ label: "ห้างหักผ่าน Credit Term แล้ว", satang: -(basis.rentSatang - full) });
+  if (settled > 0) lines.push({ label: "จ่ายหรืออนุมัติไปแล้ว", satang: -settled });
+
+  const hints: string[] = [];
+  if (othersSatang > 0) hints.push(`อนุมัติบิลค่าเช่าสาขานี้ของเดือนนี้ไปแล้ว ${fmtSatang(othersSatang)} บาท ระวังจ่ายซ้ำ`);
+  if (state !== "match") {
+    if (basis.creditTerm && near(billSatang, basis.rentSatang)) hints.push("ยอดบิลเท่ากับค่าเช่าเต็มเดือน แต่สาขานี้ห้างหักผ่าน Credit Term ไปแล้ว");
+    else if (basis.minimumSatang > 0 && near(billSatang, basis.minimumSatang)) hints.push("ยอดบิลเท่ากับ Minimum พอดี ห้างอาจเก็บ Minimum ก่อน แล้วเก็บส่วนเกินอีกใบ");
+    else if (expectedSatang > 0 && near(billSatang * 1.07, expectedSatang)) hints.push("ต่างกันเท่า VAT 7% พอดี บิลนี้อาจเป็นยอดก่อน VAT");
+    else if (expectedSatang > 0 && near(billSatang, expectedSatang * 1.07)) hints.push("ต่างกันเท่า VAT 7% พอดี ค่าเช่าที่ตั้งไว้ในระบบอาจเป็นยอดก่อน VAT");
+  }
+  if (!basis.fixed && basis.salesThrough < monthEnd(month)) hints.push(`ยอดขายในระบบมีถึงวัน${dayLabel(basis.salesThrough)} ถ้าสาขายังเปิดอยู่ ยอดที่คำนวณจะต่ำกว่าจริง`);
+  return { state, expectedSatang, diffSatang, basis: lines, hints };
+}
+
+const nameKey = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+
+/** หาชื่อสาขาในข้อความ ถ้าเจอหลายสาขาที่ไม่ใช่ชื่อซ้อนกันถือว่าไม่รู้ ดีกว่าเทียบผิดสาขา */
+export function findBranch<T extends { name: string }>(branches: T[], text: string | null | undefined): T | null {
+  const haystack = nameKey(text ?? "");
+  const hits = branches.filter((b) => nameKey(b.name).length >= 4 && haystack.includes(nameKey(b.name)));
+  const longest = hits.sort((a, b) => nameKey(b.name).length - nameKey(a.name).length)[0];
+  return longest && hits.every((b) => nameKey(longest.name).includes(nameKey(b.name))) ? longest : null;
+}
+
+export const isMonth = (value: unknown): value is string => typeof value === "string" && isIsoDate(`${value}-01`);

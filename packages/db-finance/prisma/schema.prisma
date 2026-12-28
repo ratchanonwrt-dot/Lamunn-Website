@@ -1508,9 +1508,17 @@ model AccPayable {
   bankName      String?
   bankAccountNo String?
   purpose       String // ค่าอะไร — ข้อความที่เจ้าของเห็นใน LINE
+  category      String? // รหัสหมวดค่าใช้จ่าย (lib/accounting/payables/categories.ts) ว่างเมื่อแยกเป็นรายการย่อย
+  isAdvance     Boolean          @default(false) // คืนเงินที่กรรมการสำรองจ่าย
+  items         AccPayableItem[]
   warnings      String[]         @default([])
   status        AccPayableStatus @default(PENDING)
   statusNote    String?
+
+  rentBranchId String? // บิลค่าเช่าของสาขาไหน (branches.id) ไม่ผูก relation เพราะ Branch เป็นของฝั่งการเงิน
+  rentMonth    String? // ค่าเช่าของเดือนไหน "2026-12"
+  rentExpected Decimal? @db.Decimal(15, 2) // ยอดที่คำนวณจาก POS ณ วันที่อนุมัติ เก็บไว้เพราะยอดขายถูกแก้ย้อนหลังได้
+  rentNote     String? // เหตุผลที่อนุมัติทั้งที่ยอดไม่ตรง
 
   approvedById   String?
   approvedByName String?
@@ -1595,20 +1603,41 @@ model AccPayoutStatementLine {
   @@map("acc_payout_statement_lines")
 }
 
-// ชื่อคู่ค้า + ที่อยู่ → เป็นค่าอะไร (เจ้าหนี้รายเดียวมีได้หลายที่อยู่ เช่น ห้างเดียวหลายสาขา)
-model AccPayeePurpose {
-  id         String   @id @default(cuid())
-  payeeName  String
-  payeeKey   String
-  address    String   @default("")
-  addressKey String   @default("")
-  purpose    String
-  createdBy  String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+// ยอดโอนก้อนเดียวที่ข้างในเป็นค่าใช้จ่ายหลายหมวด (กรรมการสำรองจ่าย / บิลรวม) ผลรวมต้องเท่ากับ AccPayable.amount เสมอ
+model AccPayableItem {
+  id          String     @id @default(cuid())
+  payableId   String
+  payable     AccPayable @relation(fields: [payableId], references: [id], onDelete: Cascade)
+  seq         Int
+  description String
+  category    String
+  amount      Decimal    @db.Decimal(15, 2)
 
-  @@unique([payeeKey, addressKey])
-  @@map("acc_payee_purposes")
+  @@unique([payableId, seq])
+  @@map("acc_payable_items")
+}
+
+// สมุดคู่ค้าของระบบโอนเงิน: บิลที่ชื่อตรงจะได้หมวด เลขบัญชี และข้อความ "ค่าอะไร" จากที่นี่
+// รายเดียวมีได้หลายที่อยู่ เช่น ห้างเดียวหลายสาขา
+model AccPayableVendor {
+  id            String   @id @default(cuid())
+  name          String // ชื่อที่พนักงานเรียก
+  nameKey       String
+  companyName   String // ชื่อบริษัทตามที่พิมพ์ในบิล
+  companyKey    String
+  address       String   @default("")
+  addressKey    String   @default("")
+  bankName      String?
+  bankAccountNo String?
+  category      String?
+  purpose       String?
+  createdBy     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([companyKey, addressKey])
+  @@index([nameKey])
+  @@map("acc_payable_vendors")
 }
 
 // ใครอนุมัติ / ใครตั้งโอน — แยกจาก RolePermission เพราะต้องกำหนดเป็นรายคน ไม่ใช่รายตำแหน่ง
