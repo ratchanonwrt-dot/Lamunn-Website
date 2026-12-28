@@ -7,6 +7,7 @@ import {
   type BranchMonthSales,
   type BranchProfitAssumptions,
   type BranchProfitResult,
+  splitOverheadByOpenDays,
 } from "@/lib/branchProfitCalc";
 import { effectiveOverheadTotal, loadAutoOverheadYear, type AutoOverheadMonth } from "@/lib/overheadAuto";
 
@@ -23,6 +24,7 @@ export interface BranchProfitMonth {
   month: number; // 1-12
   rows: BranchProfitRow[]; // เฉพาะสาขาที่มียอดขายในเดือนนั้น เรียงกำไรมาก → น้อย
   overheadTotal: number;
+  /** ค่าเฉลี่ยต่อสาขา (แสดงผลเท่านั้น) — ยอดจริงแต่ละสาขาคิดรายวันตามวันที่เปิด ดู row.overhead */
   overheadShare: number;
   /** ค่าตั้งต้นของหมวดหลัก (ค่าคงที่ + เงินเดือนจาก HRM) — หน้าจอใช้แสดงสี/ปุ่มรีเซ็ต */
   overheadAuto: AutoOverheadMonth;
@@ -63,6 +65,8 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
 
   // รวมยอดต่อ (เดือน, สาขา) และนับวันที่มียอดจริง (ยอดรวมวันนั้น > 0)
   const salesByMonth = new Map<number, Map<string, BranchMonthSales>>();
+  // วันที่ (1-31) ที่แต่ละสาขามียอดจริง ใช้หารค่า Operate ส่วนกลางรายวัน
+  const openDaysByMonth = new Map<number, Map<string, Set<number>>>();
   for (const r of salesRows) {
     const branch = branchById.get(r.branchId);
     if (!branch) continue;
@@ -76,7 +80,14 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
     acc.grab += r.grab;
     acc.lineman += r.lineman;
     acc.shopee += r.shopee;
-    if (dayTotal > 0) acc.daysWithSales += 1;
+    if (dayTotal > 0) {
+      acc.daysWithSales += 1;
+      let od = openDaysByMonth.get(m);
+      if (!od) openDaysByMonth.set(m, (od = new Map()));
+      const set = od.get(r.branchId) ?? new Set<number>();
+      set.add(r.date.getUTCDate());
+      od.set(r.branchId, set);
+    }
     byBranch.set(r.branchId, acc);
   }
 
@@ -100,13 +111,18 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
     const overheadAuto = autoByMonth.get(month)!;
     // แถวที่กรอก/แก้เองทับค่าตั้งต้นของหมวดนั้น — หมวดที่ไม่ได้แก้ใช้ค่าคงที่/ยอดจาก HRM
     const overheadTotal = effectiveOverheadTotal(overheadRowsByMonth.get(month) ?? [], overheadAuto);
-    // หารเท่ากันทุกสาขาที่เปิดขายในเดือนนั้น (ตามที่เจ้าของกำหนด) — ไม่ถ่วงตามยอดขาย
+    // หารรายวันตามจำนวนสาขาที่เปิดวันนั้น (เจ้าของกำหนด) — ไม่ถ่วงตามยอดขาย
+    const openDays = openDaysByMonth.get(month) ?? new Map<string, Set<number>>();
+    const shareByBranch = splitOverheadByOpenDays(
+      overheadTotal,
+      new Map(open.map(([id]) => [id, openDays.get(id) ?? new Set<number>()]))
+    );
     const overheadShare = open.length > 0 ? overheadTotal / open.length : 0;
 
     const rows: BranchProfitRow[] = open.map(([branchId, sales]) => {
       const b = branchById.get(branchId)!;
       const rentConfig = b.rentConfig ? { ...b.rentConfig, ...rates.get(b.id)! } : null;
-      const result = computeBranchProfit({ sales, rentConfig, daysInMonth, overheadShare }, assumptions);
+      const result = computeBranchProfit({ sales, rentConfig, daysInMonth, overheadShare: shareByBranch.get(branchId) ?? 0 }, assumptions);
       return { ...result, branchId, branchName: b.name, isActive: b.isActive, daysWithSales: sales.daysWithSales, hasRentConfig: !!b.rentConfig };
     });
     rows.sort((x, y) => y.profit - x.profit);

@@ -70,7 +70,7 @@ async function BranchProfitData({ year, month, now }: { year: number; month: num
 
       <Collapsible
         title="ค่า Operate ส่วนกลาง"
-        badge={`${baht0(current.overheadTotal)} บาท · ${baht0(current.overheadShare)}/สาขา`}
+        badge={`${baht0(current.overheadTotal)} บาท · เฉลี่ย ${baht0(current.overheadShare)}/สาขา`}
         tone={current.overheadTotal > 0 ? "fuchsia" : "amber"}
         defaultOpen={current.overheadTotal === 0}
       >
@@ -88,6 +88,7 @@ async function BranchProfitData({ year, month, now }: { year: number; month: num
         <ul className="mt-3 space-y-1 text-xs text-gray-500">
           <li>• ค่าเช่า = หน้าร้าน×GP + Grab/Lineman×GP Delivery เทียบ Minimum (สูตรเดียวกับหน้าค่าเช่า)</li>
           <li>• ค่าเช่าคงที่/Minimum ค่าพนักงาน ค่าเน็ต+โทร คิดตามวันที่มียอดขายจริง</li>
+          <li>• ค่า Operate ส่วนกลาง แบ่งเท่ากันทุกวัน แล้วแต่ละวันหารตามจำนวนสาขาที่เปิดวันนั้น</li>
           <li>• VAT {formatPercent(a.vatRate)} ถอดจากยอดรวม VAT — VAT ขายหักออก, VAT ค่าเช่า+GP ได้คืน</li>
         </ul>
       </Collapsible>
