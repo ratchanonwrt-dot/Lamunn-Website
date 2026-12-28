@@ -1,0 +1,122 @@
+import { computeRent, type RentConfigLike } from "./rentCalc";
+
+/** สมมติฐานที่ใช้ประมาณกำไร/ขาดทุนรายสาขา — แก้ได้จากหน้าเว็บ (เก็บในตาราง settings) */
+export interface BranchProfitAssumptions {
+  grabGp: number; // ค่า GP ที่ Grab หัก (รวม VAT แล้ว)
+  linemanGp: number;
+  shopeeGp: number;
+  setPrice: number; // ราคาขายต่อชุด — ใช้แปลงยอดขายเป็นจำนวนชุด
+  setCost: number; // ต้นทุนวัตถุดิบต่อชุด
+  staffCostMonthly: number; // ค่าพนักงานต่อสาขาต่อเดือน (เต็มเดือน)
+  vatRate: number;
+}
+
+export const BRANCH_PROFIT_SETTING_KEYS = {
+  grabGp: "branchProfitGrabGp",
+  linemanGp: "branchProfitLinemanGp",
+  shopeeGp: "branchProfitShopeeGp",
+  setPrice: "branchProfitSetPrice",
+  setCost: "branchProfitSetCost",
+  staffCostMonthly: "branchProfitStaffCost",
+} as const satisfies Record<Exclude<keyof BranchProfitAssumptions, "vatRate">, string>;
+
+export const BRANCH_PROFIT_DEFAULTS: Omit<BranchProfitAssumptions, "vatRate"> = {
+  grabGp: 0.24,
+  linemanGp: 0.15,
+  shopeeGp: 0.24,
+  setPrice: 139,
+  setCost: 38,
+  staffCostMonthly: 17000,
+};
+
+/** อ่านสมมติฐานจากก้อน settings — ค่าที่ไม่เคยตั้ง/อ่านไม่ออกใช้ค่าเริ่มต้นที่เจ้าของกำหนดไว้ */
+export function readBranchProfitAssumptions(settings: Record<string, string>): BranchProfitAssumptions {
+  const pick = (k: keyof typeof BRANCH_PROFIT_SETTING_KEYS) => {
+    const raw = settings[BRANCH_PROFIT_SETTING_KEYS[k]];
+    const n = raw === undefined || raw === "" ? NaN : Number(raw);
+    return Number.isFinite(n) ? n : BRANCH_PROFIT_DEFAULTS[k];
+  };
+  const vat = Number(settings.vatRate);
+  return {
+    grabGp: pick("grabGp"),
+    linemanGp: pick("linemanGp"),
+    shopeeGp: pick("shopeeGp"),
+    setPrice: pick("setPrice"),
+    setCost: pick("setCost"),
+    staffCostMonthly: pick("staffCostMonthly"),
+    vatRate: Number.isFinite(vat) ? vat : 0.07,
+  };
+}
+
+export interface BranchMonthSales {
+  storefront: number; // หน้าร้าน (เงินสด+โอน หรือยอดรวมของสาขา Credit Term)
+  grab: number;
+  lineman: number;
+  shopee: number;
+  daysWithSales: number;
+}
+
+export interface BranchProfitInput {
+  sales: BranchMonthSales;
+  rentConfig: RentConfigLike | null; // null = ไม่ได้ตั้งค่าเช่าไว้ → ค่าเช่า 0
+  daysInMonth: number;
+  overheadShare: number; // ค่า Operate ส่วนกลางที่หารมาให้สาขานี้
+}
+
+export interface BranchProfitResult {
+  totalSales: number;
+  rent: number;
+  rentMinimumApplied: boolean;
+  deliveryGp: number;
+  sets: number;
+  materialCost: number;
+  staffCost: number;
+  overhead: number;
+  outputVat: number; // VAT ขายที่ต้องนำส่ง (หักออก)
+  inputVat: number; // VAT ซื้อจากค่าเช่า+GP ที่ได้คืน (บวกกลับ)
+  profit: number;
+  margin: number | null; // กำไร / ยอดขาย
+}
+
+/** กำไร/ขาดทุนโดยประมาณของสาขาหนึ่งในเดือนหนึ่ง
+ *
+ * ยอดขายและค่าธรรมเนียมในระบบเป็นราคารวม VAT ทั้งหมด จึงถอด VAT ด้วย ×7/107 (ไม่ใช่ ×7%) —
+ * VAT ขายต้องนำส่งเลยหักออก ส่วน VAT ที่ห้าง/แอปเรียกเก็บบนค่าเช่า+GP เครดิตคืนได้เลยบวกกลับ
+ *
+ * ค่าเช่าใช้สูตรเดียวกับหน้า "ค่าเช่า" (computeRent) ให้ตัวเลขตรงกัน: Delivery ที่คิดค่าเช่าห้างคือ Grab+Lineman
+ * เท่านั้น — Shopee ขายผ่าน Shopee Mart ไม่ได้ผ่านหน้าร้านในห้าง */
+export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAssumptions): BranchProfitResult {
+  const { sales } = input;
+  const totalSales = sales.storefront + sales.grab + sales.lineman + sales.shopee;
+
+  const rentResult = input.rentConfig ? computeRent(input.rentConfig, sales.storefront, sales.grab + sales.lineman) : null;
+  const rent = rentResult?.rentAmount ?? 0;
+
+  const deliveryGp = sales.grab * a.grabGp + sales.lineman * a.linemanGp + sales.shopee * a.shopeeGp;
+  const sets = a.setPrice > 0 ? totalSales / a.setPrice : 0;
+  const materialCost = sets * a.setCost;
+
+  // สาขาที่เปิด/ปิดกลางเดือน คิดค่าพนักงานตามวันที่มียอดขายจริง ไม่ใช่เต็ม 17,000
+  const staffCost = input.daysInMonth > 0 ? (a.staffCostMonthly * Math.min(sales.daysWithSales, input.daysInMonth)) / input.daysInMonth : 0;
+
+  const vatFraction = a.vatRate / (1 + a.vatRate);
+  const outputVat = totalSales * vatFraction;
+  const inputVat = (rent + deliveryGp) * vatFraction;
+
+  const profit = totalSales - rent - deliveryGp - materialCost - staffCost - input.overheadShare - outputVat + inputVat;
+
+  return {
+    totalSales,
+    rent,
+    rentMinimumApplied: rentResult?.minimumApplied ?? false,
+    deliveryGp,
+    sets,
+    materialCost,
+    staffCost,
+    overhead: input.overheadShare,
+    outputVat,
+    inputVat,
+    profit,
+    margin: totalSales > 0 ? profit / totalSales : null,
+  };
+}

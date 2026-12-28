@@ -113,6 +113,7 @@ const financeLinks: NavLink[] = [
   { href: "/cash-status", label: "สถานะเงินสด", icon: Wallet, color: "bg-violet-100 text-violet-500", section: "CASH_STATUS" },
   { href: "/dashboard", label: "ภาพรวม", icon: LayoutDashboard, color: "bg-sky-100 text-sky-500", section: "DASHBOARD" },
   { href: "/investment-cost", label: "ค่าใช้จ่ายลงทุน", icon: TrendingUp, color: "bg-fuchsia-100 text-fuchsia-500", section: "INVESTMENT_COST" },
+  { href: "/branch-profit", label: "กำไร/ขาดทุนรายสาขา", icon: Scale, color: "bg-emerald-100 text-emerald-600", section: "BRANCH_PROFIT" },
   { href: "/reports/ranking", label: "อันดับยอดขายรายสาขา", icon: Trophy, color: "bg-yellow-100 text-yellow-600", section: "REPORTS" },
   { href: "/reports/sssg", label: "SSSG สาขาเดิม", icon: BarChart3, color: "bg-orange-100 text-orange-500", section: "REPORTS" },
 ];
