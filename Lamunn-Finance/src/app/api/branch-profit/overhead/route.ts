@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@lamunn/db-finance";
 import { requireSectionApi } from "@/lib/permissions";
 import { logActivity } from "@/lib/activityLog";
+import { OVERHEAD_CATEGORIES } from "@/lib/branchProfitCalc";
 
 function parseYearMonth(year: unknown, month: unknown): { year: number; month: number } | null {
   const y = Number(year);
@@ -23,12 +24,13 @@ export async function POST(req: NextRequest) {
   if (body.copyFromPrevious) {
     const prev = ym.month === 1 ? { year: ym.year - 1, month: 12 } : { year: ym.year, month: ym.month - 1 };
     const [source, existingCount] = await Promise.all([
-      prisma.branchOverheadItem.findMany({ where: prev, orderBy: { createdAt: "asc" } }),
-      prisma.branchOverheadItem.count({ where: ym }),
+      // หมวดหลักไม่คัดลอก — มีค่าตั้งต้น/ยอดจาก HRM ของเดือนนั้นเองอยู่แล้ว คัดลอกยอดเก่ามาจะทับยอดจริงของเดือนนี้
+      prisma.branchOverheadItem.findMany({ where: { ...prev, name: { notIn: [...OVERHEAD_CATEGORIES] } }, orderBy: { createdAt: "asc" } }),
+      prisma.branchOverheadItem.count({ where: { ...ym, name: { notIn: [...OVERHEAD_CATEGORIES] } } }),
     ]);
     // กันกดซ้ำแล้วรายการเบิ้ล — คัดลอกได้เฉพาะเดือนที่ยังว่าง
-    if (existingCount > 0) return NextResponse.json({ error: "เดือนนี้มีรายการอยู่แล้ว — ลบออกก่อนถ้าต้องการคัดลอกใหม่" }, { status: 400 });
-    if (source.length === 0) return NextResponse.json({ error: "เดือนก่อนยังไม่มีรายการให้คัดลอก" }, { status: 400 });
+    if (existingCount > 0) return NextResponse.json({ error: "เดือนนี้มีรายการอื่นอยู่แล้ว — ลบออกก่อนถ้าต้องการคัดลอกใหม่" }, { status: 400 });
+    if (source.length === 0) return NextResponse.json({ error: "เดือนก่อนไม่มีรายการอื่นให้คัดลอก" }, { status: 400 });
     await prisma.branchOverheadItem.createMany({
       data: source.map((s) => ({ year: ym.year, month: ym.month, name: s.name, amount: s.amount, note: s.note })),
     });

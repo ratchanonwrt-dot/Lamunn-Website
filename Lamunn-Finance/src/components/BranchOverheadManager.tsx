@@ -4,7 +4,9 @@ import { startTransition, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCanEdit } from "@/lib/RoleContext";
 import { formatBaht } from "@/lib/format";
-import { OVERHEAD_CATEGORIES } from "@/lib/branchProfitCalc";
+import { OVERHEAD_CATEGORIES, type OverheadCategory } from "@/lib/branchProfitCalc";
+import type { AutoOverheadMonth } from "@/lib/overheadAuto";
+import { RotateCcw } from "lucide-react";
 
 export interface OverheadItem {
   id: string;
@@ -15,17 +17,20 @@ export interface OverheadItem {
 
 const CATEGORY_SET = new Set<string>(OVERHEAD_CATEGORIES);
 
-/** ตารางค่า Operate ส่วนกลางของเดือน — หมวดหลักเป็นช่องตายตัวให้กรอกครบทุกเดือน ส่วนรายการอื่นเพิ่มเองได้
+/** ตารางค่า Operate ส่วนกลางของเดือน — หมวดหลักมีค่าตั้งต้นให้ (ค่าคงที่ หรือเงินเดือนจาก HRM) แก้ทับได้
+ * ช่องสีฟ้า = ใช้ค่าตั้งต้น, สีส้ม = แก้เอง (มีปุ่มรีเซ็ตกลับค่าตั้งต้น) ส่วนรายการอื่นเพิ่มเองได้
  * บันทึกทันทีที่ออกจากช่อง (optimistic) แล้วค่อย refresh ให้กำไรทั้งหน้าคิดใหม่ */
 export default function BranchOverheadManager({
   year,
   month,
   items: initialItems,
+  auto,
   branchCount,
 }: {
   year: number;
   month: number;
   items: OverheadItem[];
+  auto: AutoOverheadMonth;
   branchCount: number;
 }) {
   const router = useRouter();
@@ -39,18 +44,24 @@ export default function BranchOverheadManager({
   // เปลี่ยนเดือน/refresh แล้วข้อมูลจากเซิร์ฟเวอร์ใหม่ต้องแทนของเดิมในหน้าจอ
   useEffect(() => setItems(initialItems), [initialItems]);
 
-  const total = items.reduce((a, i) => a + i.amount, 0);
   const otherItems = items.filter((i) => !CATEGORY_SET.has(i.name));
-  const categoryAmount = (cat: string) => items.filter((i) => i.name === cat).reduce((a, i) => a + i.amount, 0);
+  const manualRows = (cat: string) => items.filter((i) => i.name === cat);
+  const isManual = (cat: string) => manualRows(cat).length > 0;
+  /** ยอดที่ใช้จริงของหมวด: แก้เองถ้ามี ไม่งั้นค่าตั้งต้น (null = ยังไม่มีข้อมูล) */
+  const categoryValue = (cat: OverheadCategory): number | null =>
+    isManual(cat) ? manualRows(cat).reduce((a, i) => a + i.amount, 0) : auto[cat].amount;
+  const total = otherItems.reduce((a, i) => a + i.amount, 0) + OVERHEAD_CATEGORIES.reduce((a, c) => a + (categoryValue(c) ?? 0), 0);
   const refresh = () => startTransition(() => router.refresh());
 
-  async function saveCategory(cat: string, raw: string) {
+  async function saveCategory(cat: OverheadCategory, raw: string) {
+    // ลบช่องให้ว่างในหมวดที่ยังไม่ได้แก้ = ไม่ได้ตั้งใจแก้ (เช่นช่องเงินเดือนที่รอ HRM) ไม่ต้องบันทึก 0 ทับ
+    if (raw.trim() === "" && !isManual(cat)) return;
     const next = raw.trim() === "" ? 0 : Number(raw);
     if (!Number.isFinite(next) || next < 0) {
       setError("จำนวนเงินไม่ถูกต้อง");
       return;
     }
-    if (next === categoryAmount(cat)) return;
+    if (next === categoryValue(cat)) return;
     const before = items;
     const existing = items.find((i) => i.name === cat);
     setItems((prev) =>
@@ -64,9 +75,28 @@ export default function BranchOverheadManager({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ year, month, name: cat, amount: next }),
     });
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       setItems(before);
       setError(`บันทึก "${cat}" ไม่สำเร็จ ค่าถูกย้อนกลับ`);
+      return;
+    }
+    // ใช้ id จริงจากเซิร์ฟเวอร์แทน tmp- เพื่อให้กดรีเซ็ตได้ทันทีโดยไม่ต้องรอ refresh
+    if (data.item) setItems((prev) => prev.map((i) => (i.name === cat ? { ...i, id: data.item.id } : i)));
+    refresh();
+  }
+
+  /** กลับไปใช้ค่าตั้งต้น = ลบแถวที่แก้เองของหมวดนั้นทิ้ง */
+  async function resetCategory(cat: OverheadCategory) {
+    const rows = manualRows(cat).filter((r) => !r.id.startsWith("tmp-"));
+    if (rows.length === 0) return;
+    const before = items;
+    setItems((prev) => prev.filter((i) => i.name !== cat));
+    setError(null);
+    const results = await Promise.all(rows.map((r) => fetch(`/api/branch-profit/overhead/${r.id}`, { method: "DELETE" })));
+    if (results.some((r) => !r.ok)) {
+      setItems(before);
+      setError(`รีเซ็ต "${cat}" ไม่สำเร็จ`);
       return;
     }
     refresh();
@@ -147,14 +177,18 @@ export default function BranchOverheadManager({
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-xs text-gray-500">กรอกยอดของเดือนนี้ — รวมแล้วหารเท่ากันทุกสาขาที่เปิดขาย</p>
-        {canEdit && items.length === 0 && (
+        <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
+          <span>รวมแล้วหารเท่ากันทุกสาขาที่เปิดขาย</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded border border-sky-200 bg-sky-50" /> ค่าตั้งต้น / จาก HRM</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded border border-amber-300 bg-amber-50" /> แก้เอง</span>
+        </div>
+        {canEdit && otherItems.length === 0 && (
           <button
             onClick={copyPrevious}
             disabled={busy}
             className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50"
           >
-            คัดลอกยอดจากเดือนก่อน
+            คัดลอกรายการอื่นจากเดือนก่อน
           </button>
         )}
       </div>
@@ -162,28 +196,52 @@ export default function BranchOverheadManager({
       <table className="mb-3 w-full max-w-xl text-sm">
         <tbody>
           {OVERHEAD_CATEGORIES.map((cat) => {
-            const value = categoryAmount(cat);
+            const manual = isManual(cat);
+            const value = categoryValue(cat);
+            const a = auto[cat];
+            const tone = manual
+              ? "border-amber-300 bg-amber-50 text-amber-900 focus:border-amber-500"
+              : "border-sky-200 bg-sky-50 text-sky-900 focus:border-sky-400";
             return (
               <tr key={cat} className="border-t border-gray-100">
-                <td className="py-1.5 pr-2 text-gray-700">{cat}</td>
+                <td className="py-1.5 pr-2 text-gray-700">
+                  {cat}
+                  <span className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-semibold ${manual ? "bg-amber-100 text-amber-700" : "bg-sky-100 text-sky-700"}`}>
+                    {manual ? "แก้เอง" : a.hint}
+                  </span>
+                </td>
                 <td className="w-40 py-1.5 text-right">
                   {canEdit ? (
                     <input
-                      key={`${cat}_${value}`}
+                      key={`${cat}_${value}_${manual}`}
                       type="number"
                       step="0.01"
                       min="0"
-                      defaultValue={value || ""}
-                      placeholder="0"
+                      defaultValue={value ?? ""}
+                      placeholder={value === null ? "รอข้อมูล" : "0"}
                       onBlur={(e) => saveCategory(cat, e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                      className={inputClass}
+                      className={`w-36 rounded-lg border px-2 py-1 text-right font-medium outline-none focus:bg-white ${tone}`}
                     />
+                  ) : value === null ? (
+                    <span className="text-gray-400">—</span>
                   ) : (
-                    formatBaht(value)
+                    <span className={manual ? "text-amber-700" : "text-sky-700"}>{formatBaht(value)}</span>
                   )}
                 </td>
-                {canEdit && <td className="w-12" />}
+                {canEdit && (
+                  <td className="w-16 py-1.5 text-right">
+                    {manual && (
+                      <button
+                        onClick={() => resetCategory(cat)}
+                        title={a.amount === null ? "ล้างยอดที่แก้เอง (รอข้อมูล HRM)" : `กลับไปใช้ค่าตั้งต้น ${formatBaht(a.amount)}`}
+                        className="inline-flex items-center gap-0.5 text-xs text-gray-500 hover:text-brand-600"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> รีเซ็ต
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             );
           })}
@@ -209,7 +267,7 @@ export default function BranchOverheadManager({
                 )}
               </td>
               {canEdit && (
-                <td className="w-12 py-1.5 text-right">
+                <td className="w-16 py-1.5 text-right">
                   <button onClick={() => remove(i)} className="text-xs text-red-500 hover:underline">
                     ลบ
                   </button>

@@ -8,6 +8,7 @@ import {
   type BranchProfitAssumptions,
   type BranchProfitResult,
 } from "@/lib/branchProfitCalc";
+import { effectiveOverheadTotal, loadAutoOverheadYear, type AutoOverheadMonth } from "@/lib/overheadAuto";
 
 export interface BranchProfitRow extends BranchProfitResult {
   branchId: string;
@@ -23,6 +24,8 @@ export interface BranchProfitMonth {
   rows: BranchProfitRow[]; // เฉพาะสาขาที่มียอดขายในเดือนนั้น เรียงกำไรมาก → น้อย
   overheadTotal: number;
   overheadShare: number;
+  /** ค่าตั้งต้นของหมวดหลัก (ค่าคงที่ + เงินเดือนจาก HRM) — หน้าจอใช้แสดงสี/ปุ่มรีเซ็ต */
+  overheadAuto: AutoOverheadMonth;
 }
 
 export interface BranchProfitYear {
@@ -36,7 +39,7 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
   const start = new Date(Date.UTC(year, 0, 1));
   const end = new Date(Date.UTC(year, lastMonth, 0));
 
-  const [settings, branches, salesRows, gpHistories, overheadItems] = await Promise.all([
+  const [settings, branches, salesRows, gpHistories, overheadItems, autoByMonth] = await Promise.all([
     getAllSettings(),
     // ไม่กรอง isActive — สาขาที่ปิดไปแล้วยังต้องเห็นกำไร/ขาดทุนของเดือนที่เคยเปิดอยู่
     prisma.branch.findMany({ orderBy: { sortOrder: "asc" }, include: { rentConfig: true } }),
@@ -48,7 +51,8 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
       where: { OR: [{ effectiveYear: { lt: year } }, { effectiveYear: year, effectiveMonth: { lte: lastMonth } }] },
       orderBy: [{ effectiveYear: "asc" }, { effectiveMonth: "asc" }],
     }),
-    prisma.branchOverheadItem.findMany({ where: { year, month: { lte: lastMonth } }, select: { month: true, amount: true } }),
+    prisma.branchOverheadItem.findMany({ where: { year, month: { lte: lastMonth } }, select: { month: true, name: true, amount: true } }),
+    loadAutoOverheadYear(year, lastMonth),
   ]);
 
   const assumptions = readBranchProfitAssumptions(settings);
@@ -76,8 +80,12 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
     byBranch.set(r.branchId, acc);
   }
 
-  const overheadByMonth = new Map<number, number>();
-  for (const o of overheadItems) overheadByMonth.set(o.month, (overheadByMonth.get(o.month) ?? 0) + o.amount);
+  const overheadRowsByMonth = new Map<number, { name: string; amount: number }[]>();
+  for (const o of overheadItems) {
+    const list = overheadRowsByMonth.get(o.month) ?? [];
+    list.push(o);
+    overheadRowsByMonth.set(o.month, list);
+  }
 
   const months: BranchProfitMonth[] = [];
   for (let month = 1; month <= lastMonth; month++) {
@@ -89,7 +97,9 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
     const open = [...(salesByMonth.get(month) ?? new Map<string, BranchMonthSales>()).entries()].filter(
       ([, s]) => s.storefront + s.grab + s.lineman + s.shopee > 0
     );
-    const overheadTotal = overheadByMonth.get(month) ?? 0;
+    const overheadAuto = autoByMonth.get(month)!;
+    // แถวที่กรอก/แก้เองทับค่าตั้งต้นของหมวดนั้น — หมวดที่ไม่ได้แก้ใช้ค่าคงที่/ยอดจาก HRM
+    const overheadTotal = effectiveOverheadTotal(overheadRowsByMonth.get(month) ?? [], overheadAuto);
     // หารเท่ากันทุกสาขาที่เปิดขายในเดือนนั้น (ตามที่เจ้าของกำหนด) — ไม่ถ่วงตามยอดขาย
     const overheadShare = open.length > 0 ? overheadTotal / open.length : 0;
 
@@ -100,7 +110,7 @@ export async function loadBranchProfitYear(year: number, lastMonth: number): Pro
       return { ...result, branchId, branchName: b.name, isActive: b.isActive, daysWithSales: sales.daysWithSales, hasRentConfig: !!b.rentConfig };
     });
     rows.sort((x, y) => y.profit - x.profit);
-    months.push({ year, month, rows, overheadTotal, overheadShare });
+    months.push({ year, month, rows, overheadTotal, overheadShare, overheadAuto });
   }
 
   return { assumptions, months };
