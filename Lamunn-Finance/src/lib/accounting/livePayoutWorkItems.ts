@@ -1,7 +1,7 @@
 import { prisma } from "@lamunn/db-finance";
 import { signedInputToSatang, toBaht, toSatang } from "./money";
 import type { LivePayout } from "./livePayouts";
-import { parseManualLivePayoutInput, type LivePayoutWorkItem, type ValidManualLivePayoutInput } from "./livePayoutWorkItemLogic";
+import { parseLivePayoutDetails, type LivePayoutWorkItem, type ValidManualLivePayoutInput } from "./livePayoutWorkItemLogic";
 
 export * from "./livePayoutWorkItemLogic";
 
@@ -114,7 +114,7 @@ export async function setExternalLivePayoutTransferQueued(
   createdBy: string | null,
 ) {
   const amountSatang = signedInputToSatang(payout.amount);
-  const parsed = parseManualLivePayoutInput({
+  const parsed = parseLivePayoutDetails({
     liveDate: payout.date,
     payeeName: payout.payeeName,
     hours: payout.hours,

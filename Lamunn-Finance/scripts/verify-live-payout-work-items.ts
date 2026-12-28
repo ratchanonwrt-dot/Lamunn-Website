@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { LivePayout } from "../src/lib/accounting/livePayouts";
 import {
   mergeLivePayoutWorkItems,
+  parseLivePayoutDetails,
   parseManualLivePayoutInput,
   type LivePayoutWorkItem,
 } from "../src/lib/accounting/livePayoutWorkItemLogic";
@@ -18,6 +19,14 @@ const parsed = parseManualLivePayoutInput({
 assert.equal(parsed.error, undefined);
 assert.equal(parsed.data?.amountSatang, 123_456, "จำนวนเงินต้องเก็บเป็นสตางค์โดยไม่คลาดเคลื่อน");
 assert.equal(parsed.data?.hours, "3.50");
+const details = { liveDate: "2091-11-23", payeeName: "[test] ผู้รับเงิน", hours: 2, amount: 100 };
+for (const note of [undefined, null, "", " \t\n ", false, 123, {}]) {
+  const result = parseManualLivePayoutInput({ ...details, note });
+  assert.equal(result.data, undefined);
+  assert.equal(result.error, "กรุณากรอกหมายเหตุก่อนบันทึกรายการ");
+}
+assert.equal(parseManualLivePayoutInput({ ...details, note: "  [test] รอบเย็น  " }).data?.note, "[test] รอบเย็น");
+assert.equal(parseLivePayoutDetails({ ...details, transferQueued: true }).data?.transferQueued, true);
 assert.equal(parseManualLivePayoutInput({ liveDate: "2091-02-30", payeeName: "[test]", hours: 2, amount: 100 }).error, "กรุณาเลือกวันที่ไลฟ์");
 assert.equal(parseManualLivePayoutInput({ liveDate: "2091-11-23", payeeName: "", hours: 2, amount: 100 }).error, "กรุณากรอกชื่อผู้รับเงิน");
 assert.equal(parseManualLivePayoutInput({ liveDate: "2091-11-23", payeeName: "[test]", hours: 25, amount: 100 }).error, "จำนวนชั่วโมงต้องมากกว่า 0 และไม่เกิน 24 ชั่วโมง");
