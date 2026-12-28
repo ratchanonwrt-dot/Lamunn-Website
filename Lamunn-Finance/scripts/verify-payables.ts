@@ -3,6 +3,9 @@
  * ใช้ได้กับฐานข้อมูลในเครื่อง (localhost) เท่านั้น เพราะการจับคู่ทำกับทุกรายการที่รอ statement ในฐาน
  * ถ้ารันกับฐานจริง ข้อมูลทดสอบจะไปเปลี่ยนสถานะรายการจริงได้
  *   DATABASE_URL=postgresql://...@localhost:5432/... npx tsx scripts/verify-payables.ts */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import type { ExtractedBill, ExtractedStatement } from "../src/lib/accounting/payables/claude";
 import { checkStatementTotals, mergeStatements, sniffMime, statementContent } from "../src/lib/accounting/payables/claude";
 import { categoryGuide, CATEGORY_GROUPS, isCategory, summarizeExpenses, type ExpenseEntry } from "../src/lib/accounting/payables/categories";
@@ -115,6 +118,57 @@ const bill = (payeeName: string, amountSatang: number, over: Partial<ExtractedBi
   payeeName: `[test] ${payeeName}`, amountSatang, whtSatang: 0, invoiceNo: null, invoiceDate: "2091-01-01", dueDate: null, payeeTaxId: null,
   payeeAddress: null, bankName: null, bankAccountNo: null, purpose: `[test] ค่า${payeeName}`, category: "cogs.ingredient", warnings: [], ...over,
 });
+
+/** รันสคริปต์ Gmail ตัวจริงกับ Gmail จำลอง */
+function gmailScript() {
+  const props: Record<string, string> = { ENDPOINT: "https://test.invalid", SECRET: "[test]" };
+  const triggers: { name: string; hour?: number; zone?: string; after?: number }[] = [];
+  const posts: { ping?: boolean; messageId?: string; fileName?: string }[] = [];
+  const server = { code: 200, waiting: 0 };
+  const mail = (id: string, daysAgo: number, ...files: string[]) => ({
+    getId: () => id, getDate: () => new Date(Date.now() - daysAgo * 86400000), getFrom: () => "[test]", getSubject: () => "[test]",
+    getAttachments: () => files.map((name) => ({ getName: () => name, getSize: () => 1000, getBytes: () => [1] })),
+  });
+  const threads = [[mail("old", 300, "old.pdf"), mail("new", 0, "bill.PDF", "logo.png")], ...Array.from({ length: 55 }, (_, i) => [mail(`m${i}`, 1, "a.pdf")])];
+  const context = {
+    console: { warn() {}, error() {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => props[k] ?? null, setProperty: (k: string, v: string) => { props[k] = v; }, deleteProperty: (k: string) => { delete props[k]; }, getProperties: () => ({ ...props }) }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    Utilities: { base64Encode: () => "AQ==" },
+    GmailApp: { search: (_q: string, start: number, max: number) => threads.slice(start, start + max).map((m) => ({ getMessages: () => m })) },
+    UrlFetchApp: { fetch: (_u: string, o: { payload: string }) => { const body = JSON.parse(o.payload); posts.push(body); return { getResponseCode: () => server.code, getContentText: () => JSON.stringify(body.ping ? { retried: 0, waiting: server.waiting } : { stored: true }) }; } },
+    ScriptApp: {
+      getProjectTriggers: () => triggers.map((t) => ({ ...t, getHandlerFunction: () => t.name })),
+      deleteTrigger: (t: { name: string }) => { triggers.splice(triggers.findIndex((x) => x.name === t.name), 1); },
+      newTrigger: (name: string) => {
+        const t: (typeof triggers)[number] = { name };
+        const b = { timeBased: () => b, atHour: (h: number) => { t.hour = h; return b; }, nearMinute: () => b, everyDays: () => b, inTimezone: (z: string) => { t.zone = z; return b; }, after: (ms: number) => { t.after = ms; return b; }, create: () => { triggers.push(t); } };
+        return b;
+      },
+    },
+  };
+  const call = (name: string) => runInNewContext(`${readFileSync(join(__dirname, "../docs/payables-gmail.gs"), "utf8")}\n${name}();`, context);
+  const files = () => posts.filter((p) => !p.ping);
+
+  server.waiting = 1;
+  call("install");
+  const daily = triggers.filter((t) => t.name === "sendBills");
+  check(daily.length === 1 && daily[0].hour === 8 && daily[0].zone === "Asia/Bangkok", "สคริปต์ Gmail ตั้งเวลาดึงวันละครั้ง 8 โมงเช้าเวลาไทย");
+  check(files().length === 56 && files().every((p) => /\.pdf$/i.test(p.fileName!)), "ดึงเฉพาะ PDF ครบทุกฉบับแม้เกิน 50 ฉบับ");
+  check(!files().some((p) => p.messageId === "old"), "บิลเก่าในบทสนทนาเดิมไม่ถูกส่งใหม่");
+  check(triggers.filter((t) => t.name === "continueBills").length === 1, "AI ยังอ่านไม่ครบ ตั้งให้ทำต่อเช้านี้");
+  server.waiting = 0;
+  call("continueBills");
+  check(files().length === 56 && triggers.length === 1, "ทำต่อแล้วไม่ส่งไฟล์ซ้ำ และครบแล้วหยุดเอง");
+  server.code = 500;
+  threads.push([mail("late", 0, "late.pdf")]);
+  call("sendBills");
+  for (let i = 0; i < 20 && triggers.some((t) => t.name === "continueBills"); i++) call("continueBills");
+  check(triggers.length === 1 && files().length === 56 + 10, "ระบบล่ม ลองใหม่ 10 รอบแล้วหยุด ไม่วนไม่จบ");
+  server.code = 200;
+  call("sendBills");
+  check(files().length === 56 + 11 && props["sent:late"], "วันถัดไประบบกลับมา ดึงบิลที่ค้างได้");
+}
 
 async function database() {
   const { prisma } = await import("@lamunn/db-finance");
@@ -388,6 +442,7 @@ async function database() {
 }
 
 pure();
+gmailScript();
 database().then(
   () => console.log("✅ verify-payables ผ่านทั้งหมด"),
   (error) => { console.error(error); process.exitCode = 1; }

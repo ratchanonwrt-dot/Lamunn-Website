@@ -1,52 +1,88 @@
 /**
- * ส่งไฟล์แนบบิลจาก Gmail เข้า Lamunn Finance → รายการต้องชำระ
+ * ดึงไฟล์ PDF จาก Gmail ทุกวัน 8 โมงเช้า ส่งเข้า Lamunn Finance → รายการต้องชำระ
  *
  * วางที่ https://script.google.com ด้วยบัญชี Gmail ที่รับบิล แล้วตั้ง
  *   Project Settings → Script Properties
  *     ENDPOINT = https://<โดเมน Lamunn Finance>/api/external/payables/email
  *     SECRET   = ค่าเดียวกับ PAYABLE_INBOX_SECRET ใน Vercel
  *     QUERY    = (ไม่บังคับ) คำค้น Gmail เช่น label:บิล  — แนะนำให้ตั้ง จะได้ไม่ส่งไฟล์แนบที่ไม่เกี่ยวออกไป
- * แล้วกด Run ฟังก์ชัน install หนึ่งครั้ง (ทำงานเองทุก 10 นาที)
+ * แล้วกด Run ฟังก์ชัน install หนึ่งครั้ง (จากนั้นทำงานเองทุกวันประมาณ 8 โมงเช้า)
+ * ถ้าบิลเยอะหรือ AI อ่านไม่สำเร็จ จะทำต่อเองทุก 5 นาทีจนครบ ไม่ค้างถึงพรุ่งนี้
  */
 var MAX_BYTES = 3 * 1024 * 1024; // Vercel รับคำขอได้ไม่เกิน 4.5 MB และ base64 ใหญ่ขึ้นราว 1 ใน 3
 
+var LOOKBACK_DAYS = 7; // เผื่อสคริปต์หยุดไปหลายวัน บิลจะไม่หลุด ไฟล์ที่ส่งแล้วไม่ถูกส่งซ้ำ
+var MAX_ROUNDS = 10;
+
 function install() {
-  ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === "sendBills") ScriptApp.deleteTrigger(t);
-  });
-  ScriptApp.newTrigger("sendBills").timeBased().everyMinutes(10).create();
+  clearTriggers_("sendBills");
+  clearTriggers_("continueBills");
+  ScriptApp.newTrigger("sendBills").timeBased().atHour(8).nearMinute(0).everyDays(1).inTimezone("Asia/Bangkok").create();
   sendBills();
 }
 
+/** รอบ 8 โมงเช้า */
 function sendBills() {
+  run_(1);
+}
+
+/** ทำต่อจากรอบก่อนหน้าในเช้าเดียวกัน */
+function continueBills() {
+  run_(Number(PropertiesService.getScriptProperties().getProperty("round") || 1) + 1);
+}
+
+function run_(round) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return;
-  var started = Date.now();
   var props = PropertiesService.getScriptProperties();
+  var finished = false;
   try {
-    post_(props, { ping: true }); // ให้ระบบเก็บตกไฟล์ที่ AI อ่านไม่สำเร็จรอบก่อน
-    var query = "has:attachment newer_than:3d " + (props.getProperty("QUERY") || "");
-    var threads = GmailApp.search(query, 0, 50);
-    for (var i = 0; i < threads.length; i++) {
-      var messages = threads[i].getMessages();
-      for (var m = 0; m < messages.length; m++) {
-        // เหลือเวลาไม่พอ (Google ให้ครั้งละ 6 นาที) ไว้ทำต่อรอบหน้า
-        if (Date.now() - started > 4 * 60 * 1000) return;
-        var key = "sent:" + messages[m].getId();
-        if (props.getProperty(key)) continue;
-        if (sendMessage_(props, messages[m])) props.setProperty(key, String(Date.now()));
-      }
-    }
+    clearTriggers_("continueBills"); // Google จำกัดจำนวน trigger ต่อสคริปต์
+    props.setProperty("round", String(round));
+    var sentAll = sendAll_(props, Date.now());
+    var status = post_(props, { ping: true }); // ให้ระบบอ่านไฟล์ที่ AI อ่านไม่สำเร็จใหม่
+    finished = sentAll && status !== null && status.waiting === 0;
   } finally {
+    if (!finished && round < MAX_ROUNDS) ScriptApp.newTrigger("continueBills").timeBased().after(5 * 60 * 1000).create();
     cleanup_(props);
     lock.releaseLock();
   }
 }
 
+/** คืน true เมื่อส่งครบทุกฉบับ */
+function sendAll_(props, started) {
+  var query = "has:attachment filename:pdf newer_than:" + LOOKBACK_DAYS + "d " + (props.getProperty("QUERY") || "");
+  var oldest = started - LOOKBACK_DAYS * 86400000;
+  var ok = true;
+  for (var start = 0; ; start += 50) {
+    var threads = GmailApp.search(query, start, 50);
+    for (var i = 0; i < threads.length; i++) {
+      var messages = threads[i].getMessages();
+      for (var m = 0; m < messages.length; m++) {
+        // Gmail คืนมาทั้งบทสนทนา ถ้าไม่กันไว้ บิลเก่าจะถูกส่งใหม่เมื่อมีคนตอบเมลเดิม
+        if (messages[m].getDate().getTime() < oldest) continue;
+        var key = "sent:" + messages[m].getId();
+        if (props.getProperty(key)) continue;
+        // Google ให้ทำงานครั้งละ 6 นาที ที่เหลือไว้ทำต่อรอบหน้า
+        if (Date.now() - started > 4 * 60 * 1000) return false;
+        if (sendMessage_(props, messages[m])) props.setProperty(key, String(Date.now()));
+        else ok = false;
+      }
+    }
+    if (threads.length < 50) return ok;
+  }
+}
+
+function clearTriggers_(name) {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === name) ScriptApp.deleteTrigger(t);
+  });
+}
+
 function sendMessage_(props, message) {
   var ok = true;
   message.getAttachments({ includeInlineImages: false }).forEach(function (file, index) {
-    if (!/\.(pdf|jpe?g|png)$/i.test(file.getName())) return;
+    if (!/\.pdf$/i.test(file.getName())) return;
     if (file.getSize() > MAX_BYTES) {
       console.warn("ไฟล์ใหญ่เกิน 3 MB ต้องอัปโหลดเอง: " + file.getName() + " จาก " + message.getSubject());
       return;
@@ -59,11 +95,12 @@ function sendMessage_(props, message) {
       fileName: file.getName().slice(0, 500),
       data: Utilities.base64Encode(file.getBytes()),
     });
-    if (!sent) ok = false;
+    if (sent === null) ok = false;
   });
   return ok;
 }
 
+/** คืนคำตอบของระบบ หรือ null เมื่อส่งไม่สำเร็จ */
 function post_(props, body) {
   var response = UrlFetchApp.fetch(props.getProperty("ENDPOINT"), {
     method: "post",
@@ -72,15 +109,15 @@ function post_(props, body) {
     payload: JSON.stringify(body),
     muteHttpExceptions: true,
   });
-  var ok = response.getResponseCode() === 200;
-  if (!ok) console.error("ส่งไม่สำเร็จ " + response.getResponseCode());
-  return ok;
+  if (response.getResponseCode() === 200) return JSON.parse(response.getContentText());
+  console.error("ส่งไม่สำเร็จ " + response.getResponseCode());
+  return null;
 }
 
-/** ลบบันทึกเก่ากว่า 7 วัน (ค้นย้อนหลังแค่ 3 วัน) เพราะ Script Properties เก็บได้จำกัด */
+/** ลบบันทึกเก่ากว่า 14 วัน (ค้นย้อนหลัง 7 วัน) เพราะ Script Properties เก็บได้จำกัด */
 function cleanup_(props) {
   var all = props.getProperties();
   Object.keys(all).forEach(function (key) {
-    if (key.indexOf("sent:") === 0 && Date.now() - Number(all[key]) > 7 * 86400000) props.deleteProperty(key);
+    if (key.indexOf("sent:") === 0 && Date.now() - Number(all[key]) > 14 * 86400000) props.deleteProperty(key);
   });
 }

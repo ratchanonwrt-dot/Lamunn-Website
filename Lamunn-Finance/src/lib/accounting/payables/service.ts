@@ -222,7 +222,7 @@ export async function processInbox(id: string, extractor: Extractor = readBills)
   }
 }
 
-/** เก็บตกไฟล์ที่ค้าง (AI ล่ม/function ถูกตัด) — สคริปต์อีเมลเรียกทุกรอบ แทน cron ที่แพ็กเกจ Vercel ให้แค่วันละครั้ง */
+/** เก็บตกไฟล์ที่ค้าง (AI ล่ม/function ถูกตัด) — สคริปต์ Gmail เรียกทุกรอบตอนเช้า แทน cron ที่แพ็กเกจ Vercel ให้แค่วันละครั้ง */
 export async function processPendingInbox(limit = 2): Promise<number> {
   const rows = await prisma.accPayableInbox.findMany({
     where: {
@@ -238,6 +238,11 @@ export async function processPendingInbox(limit = 2): Promise<number> {
   });
   await Promise.all(rows.map((row) => processInbox(row.id)));
   return rows.length;
+}
+
+/** ไฟล์ที่ยังอ่านไม่เสร็จและยังลองใหม่ได้ — สคริปต์ Gmail ทำต่อจนเหลือ 0 */
+export function countWaitingInbox(): Promise<number> {
+  return prisma.accPayableInbox.count({ where: { attempts: { lt: MAX_ATTEMPTS }, status: { in: ["QUEUED", "FAILED", "PROCESSING"] } } });
 }
 
 export async function createManualPayable(bill: ExtractedBill, createdBy: string, split: { isAdvance?: boolean; items?: PayableItemInput[] } = {}): Promise<CreatedPayable> {

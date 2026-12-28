@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { safeEqual } from "@/lib/accounting/payables/line";
-import { PayableError, processInbox, processPendingInbox, storeInbox } from "@/lib/accounting/payables/service";
+import { countWaitingInbox, PayableError, processInbox, processPendingInbox, storeInbox } from "@/lib/accounting/payables/service";
 
 export const maxDuration = 60;
 
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const json = await req.json().catch(() => null);
-  if (json?.ping === true) return NextResponse.json({ retried: await processPendingInbox() });
+  if (json?.ping === true) return NextResponse.json({ retried: await processPendingInbox(), waiting: await countWaitingInbox() });
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return NextResponse.json({ error: "ข้อมูลไม่ถูกต้อง" }, { status: 400 });
   const { messageId, index, from, subject, fileName, data } = parsed.data;
