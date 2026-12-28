@@ -5,7 +5,7 @@
  *   DATABASE_URL=postgresql://...@localhost:5432/... npx tsx scripts/verify-payables.ts */
 import type { ExtractedBill, ExtractedStatement } from "../src/lib/accounting/payables/claude";
 import { checkStatementTotals, mergeStatements, sniffMime, statementContent } from "../src/lib/accounting/payables/claude";
-import { matchTransfers, nextPayoutDate, normalizePayee, parseBaht, pickPurpose, normalizeAddress, roundNotice, splitForLine, type MatchItem, type MatchLine } from "../src/lib/accounting/payables/logic";
+import { billTiming, dayLabel, invoiceKeyOf, matchTransfers, morningNotice, nextPayoutDate, payoutWeek, normalizePayee, parseBaht, pickPurpose, normalizeAddress, roundNotice, splitForLine, type MatchItem, type MatchLine } from "../src/lib/accounting/payables/logic";
 
 const host = (() => { try { return new URL(process.env.DATABASE_URL ?? "").hostname; } catch { return ""; } })();
 if (!["localhost", "127.0.0.1"].includes(host)) throw new Error("หยุด: สคริปต์นี้รันได้เฉพาะ DATABASE_URL ที่เป็น localhost");
@@ -28,7 +28,19 @@ function pure() {
   check(normalizePayee("นางสาวสมศรี ใจดี") === normalizePayee("คุณสมศรี ใจดี"), "คำนำหน้าชื่อไม่มีผล");
   check(normalizePayee("บริษัท เอ จำกัด") !== normalizePayee("บริษัท บี จำกัด"), "คนละบริษัทไม่ปนกัน");
   check(parseBaht("1,070.5") === 107050 && parseBaht("0.29") === 29 && parseBaht("-5") === null && parseBaht("1.234") === null, "แปลงเงินเป็นสตางค์แม่นยำ และไม่รับค่าผิดรูป");
-  check(nextPayoutDate("2091-01-01") === "2091-01-02" && nextPayoutDate("2091-01-03") === "2091-01-05", "หาวันตั้งโอนถัดไป (อังคาร/ศุกร์)");
+  // 2091-01-05 เป็นวันศุกร์
+  const rounds = ["05", "06", "07", "08", "09", "10", "11", "12"].map((d) => nextPayoutDate(`2091-01-${d}`).slice(8));
+  check(rounds.join() === "08,08,08,08,11,11,11,15", "บิล ศ-ส-อา-จ โอนวันจันทร์ บิล อ-พ-พฤ โอนวันพฤหัส");
+  check(payoutWeek("2091-01-10").map((g) => `${g.payout.slice(8)}:${g.days.map((d) => d.slice(8)).join("/")}`).join() === "08:05/06/07/08,11:09/10/11", "ปฏิทินแบ่งสัปดาห์ตามรอบโอน");
+  check(dayLabel("2091-01-08") === "จันทร์ 8 ม.ค.", "ชื่อวันถูกต้อง");
+  const timing = (arrivedOn: string, dueDate: string | null, today: string) => billTiming({ arrivedOn, dueDate, today });
+  check(timing("2091-01-09", "2091-01-10", "2091-01-09").level === "late", "ครบกำหนดวันพุธ แต่รอบโอนวันพฤหัส ต้องเตือนก่อนสาย");
+  check(timing("2091-01-09", "2091-01-11", "2091-01-09").level === "ok" && timing("2091-01-09", null, "2091-01-11").level === "ok", "ครบกำหนดวันโอนพอดี หรือไม่มีวันครบกำหนด ไม่เตือน");
+  check(timing("2091-01-08", null, "2091-01-09").label === "ตกรอบวันจันทร์ 8 ม.ค.", "บิลวันจันทร์ที่ยังไม่โอนในวันอังคาร ขึ้นว่าตกรอบ");
+  check(invoiceKeyOf("INV-0101") === invoiceKeyOf("inv 0101") && invoiceKeyOf("1") === null, "เลขที่บิลเทียบโดยไม่สนขีดและช่องว่าง");
+  const work = { toReview: 2, late: 1, duplicate: 0, failed: 0, toPay: { count: 3, satang: 100000 }, waitingStatement: 0 };
+  check(morningNotice({ ...work, today: "2091-01-08" })!.includes("วันนี้วันโอน") && !morningNotice({ ...work, today: "2091-01-09" })!.includes("วันนี้วันโอน"), "แจ้ง Reiko เฉพาะวันจันทร์และพฤหัส");
+  check(morningNotice({ ...work, toReview: 0, toPay: { count: 0, satang: 0 }, today: "2091-01-08" }) === null, "ไม่มีงานค้าง ไม่ส่ง LINE");
   const purposes = [
     { addressKey: normalizeAddress("ห้างทดสอบ สาขาบางนา กรุงเทพ 10260"), purpose: "ค่าเช่าบางนา" },
     { addressKey: normalizeAddress("ห้างทดสอบ สาขาเชียงใหม่ 50000"), purpose: "ค่าเช่าเชียงใหม่" },
@@ -126,9 +138,29 @@ async function database() {
     check(!differentAmount.duplicate, "ชื่อเดิมแต่ยอดต่าง ไม่ถือว่าซ้ำ");
     const dup = race.find((p) => p.duplicate)!;
     await rejects(service.approvePayable(dup.id, approver, false), "เปลี่ยนสถานะ", "อนุมัติรายการที่สงสัยซ้ำไม่ได้");
-    await service.confirmNotDuplicate(dup.id);
+    await service.confirmNotDuplicate(dup.id, approver);
     check((await get(dup.id)).status === "PENDING", "คนยืนยันว่าไม่ซ้ำ (เช่น ค่าเช่าเดือนใหม่) กลับมารออนุมัติ");
     check((await ingest(bill("ร้านแข่งกัน", 100000)))[0].duplicate, "ใบถัดไปยังถูกจับซ้ำ");
+
+    // กันซ้ำด้วยเลขที่บิล (outsource ส่งบิลเดิมมาอีกโดยยอดหรือชื่อเพี้ยน)
+    const [invoice] = await ingest(bill("ร้านส่งซ้ำ", 88000, { invoiceNo: "INV-77/01" }));
+    const [resent] = await ingest(bill("บจก. ร้านส่งซ้ำ", 88500, { invoiceNo: "inv 7701" }));
+    check(resent.duplicate && (await get(resent.id)).duplicateOfId === invoice.id, "เลขที่บิลเดิมแต่ยอดต่าง ถูกจับเป็นสงสัยซ้ำ");
+    await rejects(service.confirmNotDuplicate(resent.id, approver), "จ่ายซ้ำไม่ได้", "พนักงานปล่อยบิลเลขที่ซ้ำไม่ได้");
+    check(!(await ingest(bill("ร้านอื่น", 88000, { invoiceNo: "INV-77/01" })))[0].duplicate, "เลขที่เดียวกันแต่คนละร้าน ไม่ถือว่าซ้ำ");
+    const [other] = await ingest(bill("ร้านส่งซ้ำ", 91000, { invoiceNo: "INV-7702" }));
+    const changed = { payeeName: "[test] ร้านส่งซ้ำ", amountSatang: 91000, whtSatang: 0, purpose: "[test]", invoiceNo: "INV-7701", dueDate: null, bankName: null, bankAccountNo: null, payeeAddress: null };
+    await rejects(service.editPayable(other.id, changed), "มีอยู่ในระบบแล้ว", "แก้เลขที่บิลให้ชนใบเดิมไม่ได้");
+    await service.approvePayable(invoice.id, approver, false);
+    await prisma.accPayable.update({ where: { id: other.id }, data: { invoiceNo: "INV-7701" } });
+    await rejects(service.approvePayable(other.id, approver, false), "อนุมัติซ้ำไม่ได้", "อนุมัติบิลเลขที่เดียวกันสองใบไม่ได้");
+    const twins = (await Promise.all([ingest(bill("ร้านแฝด", 5100, { invoiceNo: "TW-001" })), ingest(bill("ร้านแฝด", 5200, { invoiceNo: "TW-001" }))])).flat();
+    check(twins.filter((p) => p.duplicate).length === 1, "บิลเลขที่เดียวกันเข้าพร้อมกัน รับใบเดียว");
+    const [wrong] = await ingest(bill("ร้านออกบิลผิด", 6000, { invoiceNo: "W-001" }));
+    await service.rejectPayable(wrong.id, "[test] ยอดผิด");
+    const [fixed] = await ingest(bill("ร้านออกบิลผิด", 6500, { invoiceNo: "W-001" }));
+    await service.confirmNotDuplicate(fixed.id, approver);
+    check((await get(fixed.id)).status === "PENDING", "ใบแรกถูกปฏิเสธไปแล้ว ใบที่แก้ยอดมาใหม่ปล่อยได้");
 
     // อนุมัติ + จำว่าเป็นค่าอะไร + เตือนบัญชีเปลี่ยน
     const address = "99 ห้างทดสอบ สาขาบางนา";

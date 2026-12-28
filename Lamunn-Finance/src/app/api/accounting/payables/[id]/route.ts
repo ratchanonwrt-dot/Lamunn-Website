@@ -27,7 +27,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         await rejectPayable(id, requiredText(body.note, "เหตุผล"));
         break;
       case "notDuplicate":
-        await confirmNotDuplicate(id);
+        await confirmNotDuplicate(id, staff);
         break;
       case "restore":
         await restorePayable(id);

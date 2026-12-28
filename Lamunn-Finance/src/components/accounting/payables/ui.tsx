@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import clsx from "clsx";
-import { PAYABLE_STATUS_LABEL, type PayableStatus } from "@/lib/accounting/payables/logic";
+import { PAYABLE_STATUS_LABEL, type BillTiming, type PayableStatus } from "@/lib/accounting/payables/logic";
 import { useServerRefresh } from "../useServerRefresh";
 
 export const inputCls =
@@ -56,7 +56,7 @@ export function usePayableApi() {
 
 export function ErrorText({ children }: { children: string | null }) {
   return children ? (
-    <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+    <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
       {children}
     </p>
   ) : null;
@@ -77,10 +77,43 @@ export function StatusChip({ status }: { status: PayableStatus }) {
   return <span className={clsx("inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", STATUS_COLOR[status])}>{PAYABLE_STATUS_LABEL[status]}</span>;
 }
 
+/** เตือนเฉพาะบิลที่เสี่ยงจ่ายไม่ทัน บิลปกติไม่ต้องมีป้าย จะได้เห็นใบที่ต้องรีบทันที */
+export function TimingChip({ timing }: { timing: BillTiming }) {
+  if (!timing.label) return null;
+  return <span className={clsx("inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold", timing.level === "late" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900")}>{timing.label}</span>;
+}
+
+/** ป้ายใหญ่บนสุดของแต่ละหน้า ตอบคำถามแรกที่คนเปิดเข้ามา: วันนี้มีอะไร */
+export function Hero({ eyebrow, title, notes, children }: { eyebrow: string; title: string; notes: (string | false | null)[]; children?: React.ReactNode }) {
+  return (
+    <section className="mb-4 grid gap-x-8 gap-y-4 rounded-2xl bg-brand-700 p-5 text-white sm:p-6 lg:grid-cols-2">
+      <div>
+        <p className="text-sm font-medium text-brand-100">{eyebrow}</p>
+        <p className="mt-1 text-2xl font-bold leading-tight sm:text-3xl">{title}</p>
+        <ul className="mt-2 space-y-0.5 text-sm text-brand-50">{notes.filter(Boolean).map((n) => <li key={String(n)}>{n}</li>)}</ul>
+      </div>
+      {children && <div className="min-w-0 self-center rounded-xl bg-white/10 px-4 py-2.5">{children}</div>}
+    </section>
+  );
+}
+
+/** หนึ่งโซน = หนึ่งเรื่อง หัวข้ออยู่ในแถบบนที่มีเส้นคั่น ให้เห็นขอบเขตชัดว่าอะไรอยู่กับอะไร */
+export function Zone({ title, detail, aside, children }: { title: string; detail?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-gray-200 bg-white shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3 sm:px-5">
+        <div><h2 className="text-lg font-bold text-gray-900">{title}</h2>{detail && <p className="text-sm text-gray-600">{detail}</p>}</div>
+        {aside && <div className="flex flex-wrap items-center gap-2">{aside}</div>}
+      </div>
+      <div className="p-4 sm:p-5">{children}</div>
+    </section>
+  );
+}
+
 /** กล่องพับสำหรับของที่นานๆ ใช้ที ไม่ให้แย่งสายตาจากงานที่ต้องทำ */
 export function Fold({ title, open, children }: { title: React.ReactNode; open?: boolean; children: React.ReactNode }) {
   return (
-    <details open={open} className="rounded-xl border border-gray-200 bg-white px-4 py-3">
+    <details open={open} className="rounded-2xl border border-gray-200 bg-white px-4 py-3">
       <summary className="cursor-pointer text-sm font-medium text-gray-700">{title}</summary>
       <div className="mt-3">{children}</div>
     </details>

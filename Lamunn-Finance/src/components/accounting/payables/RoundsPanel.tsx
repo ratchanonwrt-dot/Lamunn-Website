@@ -6,8 +6,8 @@ import { Check, Copy, Send } from "lucide-react";
 import AccountingDateInput from "../AccountingDateInput";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang } from "@/lib/accounting/money";
-import type { PayableStatus } from "@/lib/accounting/payables/logic";
-import { ErrorText, Fold, goBtn, inputCls, LineStatus, StatusChip, usePayableApi } from "./ui";
+import { dayLabel, type BillTiming, type PayableStatus } from "@/lib/accounting/payables/logic";
+import { ErrorText, Fold, goBtn, inputCls, LineStatus, StatusChip, TimingChip, usePayableApi, Zone } from "./ui";
 
 export interface RoundItem {
   id: string;
@@ -21,6 +21,7 @@ export interface RoundItem {
   status: PayableStatus;
   tickedBy: string | null;
   note: string | null;
+  timing: BillTiming | null;
 }
 export interface RoundView {
   id: string;
@@ -39,6 +40,7 @@ function ItemText({ item }: { item: RoundItem }) {
     <span className="min-w-0 flex-1">
       <span className="block text-base font-semibold text-gray-900">{item.payeeName}</span>
       <span className="block text-sm text-gray-700">{item.purpose}{item.dueDate && ` · ครบกำหนด ${formatAccountingDate(item.dueDate)}`}</span>
+      {item.timing?.label && <span className="mt-1 block"><TimingChip timing={item.timing} /></span>}
       {item.note && <span className="block text-sm text-amber-800">{item.note}</span>}
     </span>
   );
@@ -83,12 +85,8 @@ function OpenRound({ round, canPay }: { round: RoundView; canPay: boolean }) {
   }
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-bold text-gray-900">รอบวันที่ {formatAccountingDate(round.plannedDate)}</h2>
-        <p className="text-base text-gray-700">รวม <b className="text-gray-900">{total(round.items)}</b> บาท</p>
-      </div>
-      <div className="mt-2 flex items-center gap-3">
+    <Zone title={`รอบวัน${dayLabel(round.plannedDate)}`} detail="ตั้งโอนในแอปธนาคาร แล้วกลับมาติ๊กทีละรายการ" aside={<p className="text-xl font-bold tabular-nums text-gray-900">{total(round.items)} <span className="text-sm font-medium text-gray-600">บาท</span></p>}>
+      <div className="flex items-center gap-3">
         <div className="h-3 flex-1 overflow-hidden rounded-full bg-gray-200" aria-hidden>
           <div className="h-full rounded-full bg-emerald-600" style={{ width: `${round.items.length ? (done / round.items.length) * 100 : 0}%` }} />
         </div>
@@ -115,7 +113,7 @@ function OpenRound({ round, canPay }: { round: RoundView; canPay: boolean }) {
           {done < round.items.length ? `ติ๊กอีก ${round.items.length - done} รายการ ถึงจะส่งได้` : <><Send size={18} />โอนรอบนี้แล้ว แจ้งเจ้าของทาง LINE</>}
         </button>
       )}
-    </section>
+    </Zone>
   );
 }
 
@@ -125,7 +123,7 @@ function SentRound({ round, canPay }: { round: RoundView; canPay: boolean }) {
   return (
     <details className="rounded-xl border border-gray-200 bg-white p-4">
       <summary className="cursor-pointer text-sm text-gray-700">
-        <b className="text-base font-semibold text-gray-900">{formatAccountingDate(round.plannedDate)}</b> · {round.items.length} รายการ · {total(round.items)} บาท
+        <b className="text-base font-semibold text-gray-900">{dayLabel(round.plannedDate)}</b> · {round.items.length} รายการ · {total(round.items)} บาท
         <span className={clsx("ml-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold", paid === round.items.length ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900")}>{paid === round.items.length ? "ยอดตรงครบ" : `ยอดตรง ${paid} จาก ${round.items.length}`}</span>
         {round.lineStatus !== "SENT" && <span className="ml-2 inline-block rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">ยังไม่ได้แจ้ง LINE</span>}
       </summary>
@@ -189,7 +187,7 @@ export default function RoundsPanel({ approved, open, sent, defaultDate, canPay 
             <label className="text-sm text-gray-700">
               <span className="mb-1 block">ใส่ในรอบไหน</span>
               <select value={activeTarget} onChange={(e) => setTarget(e.target.value)} className={clsx(inputCls, "sm:w-auto")}>
-                {open.map((r) => <option key={r.id} value={r.id}>รอบวันที่ {formatAccountingDate(r.plannedDate)}</option>)}
+                {open.map((r) => <option key={r.id} value={r.id}>รอบวัน{dayLabel(r.plannedDate)}</option>)}
                 <option value="new">เปิดรอบใหม่</option>
               </select>
             </label>
@@ -201,7 +199,7 @@ export default function RoundsPanel({ approved, open, sent, defaultDate, canPay 
             </div>
           )}
           <button className={goBtn} disabled={busy || chosen.length === 0} onClick={submit}>
-            {activeTarget === "new" ? "เปิดรอบ" : "เพิ่มเข้ารอบ"} {chosen.length} รายการ · {total(chosen)} บาท
+            {activeTarget === "new" ? "เริ่มรอบโอน" : "เพิ่มเข้ารอบ"} {chosen.length} รายการ · {total(chosen)} บาท
           </button>
         </div>
       )}
@@ -214,15 +212,12 @@ export default function RoundsPanel({ approved, open, sent, defaultDate, canPay 
 
       {approved.length > 0 && (open.length > 0 ? (
         // มีรอบค้างอยู่ ให้ทำรอบนั้นจบก่อน บิลใหม่จึงพับไว้ ไม่ปนกับรายการที่กำลังติ๊ก
-        <details className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+        <details className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3">
           <summary className="cursor-pointer text-base font-semibold text-amber-950">มีบิลใหม่ {approved.length} ใบ ยังไม่อยู่ในรอบ</summary>
           <div className="mt-3">{picker}</div>
         </details>
       ) : (
-        <section className="rounded-xl border border-gray-200 bg-white p-4">
-          <h2 className="mb-3 text-lg font-bold text-gray-900">เลือกบิลที่จะโอนรอบนี้</h2>
-          {picker}
-        </section>
+        <Zone title="บิลที่อนุมัติแล้ว" detail="ติ๊กบิลที่จะโอนรอบนี้ แล้วกดเริ่มรอบโอน">{picker}</Zone>
       ))}
 
       {sent.length > 0 && (

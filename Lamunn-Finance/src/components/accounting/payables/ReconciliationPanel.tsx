@@ -6,7 +6,8 @@ import { Banknote, CalendarClock, Link2, RefreshCw, Upload, X } from "lucide-rea
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang } from "@/lib/accounting/money";
 import { prepareStatement } from "./statementPdf";
-import { ErrorText, Fold, goBtn, inputCls, LineStatus, primaryBtn, secondaryBtn, usePayableApi } from "./ui";
+import { dayLabel } from "@/lib/accounting/payables/logic";
+import { ErrorText, Fold, goBtn, inputCls, LineStatus, primaryBtn, secondaryBtn, usePayableApi, Zone } from "./ui";
 
 export interface ReconItem {
   id: string;
@@ -53,11 +54,11 @@ function UnmatchedCard({ item, lines, canResolve }: { item: ReconItem; lines: Ou
   const sorted = [...lines].sort((a, b) => Math.abs(a.satang - item.netSatang) - Math.abs(b.satang - item.netSatang));
 
   return (
-    <li className="rounded-xl border border-l-8 border-red-200 border-l-red-500 bg-white p-4">
+    <li className="rounded-2xl border border-gray-200 bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0 flex-1 basis-52">
           <p className="text-lg font-bold text-gray-900">{item.payeeName}</p>
-          <p className="text-base text-gray-700">{item.purpose}{item.plannedDate && ` · รอบวันที่ ${formatAccountingDate(item.plannedDate)}`}</p>
+          <p className="text-base text-gray-700">{item.purpose}{item.plannedDate && ` · รอบวัน${dayLabel(item.plannedDate)}`}</p>
           {item.note && <p className="mt-1 text-sm text-red-700">{item.note}</p>}
         </div>
         <p className="whitespace-nowrap text-2xl font-bold text-gray-900">{fmtSatang(item.netSatang)} <span className="text-sm font-medium text-gray-600">บาท</span></p>
@@ -102,7 +103,7 @@ function ItemList({ items }: { items: ReconItem[] }) {
         <li key={i.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
           <span className="min-w-0">
             <span className="block font-semibold text-gray-900">{i.payeeName}</span>
-            <span className="block text-gray-700">{i.purpose}{i.plannedDate && ` · รอบวันที่ ${formatAccountingDate(i.plannedDate)}`}</span>
+            <span className="block text-gray-700">{i.purpose}{i.plannedDate && ` · รอบวัน${dayLabel(i.plannedDate)}`}</span>
             {i.note && <span className="block text-amber-800">{i.note}</span>}
           </span>
           <span className="font-bold text-gray-900">{fmtSatang(i.netSatang)}</span>
@@ -161,13 +162,20 @@ export default function ReconciliationPanel({
   return (
     <div className="space-y-4">
       {canResolve && (
-        <div className={clsx("rounded-xl border-2 border-dashed p-4", waiting.length > 0 ? "border-brand-300 bg-brand-50" : "border-gray-300 bg-white")}>
+        <Zone title="อัปโหลด statement" detail="ไฟล์จากธนาคาร PDF, Excel, CSV หรือรูป ระบบจะเทียบยอดให้ทันที">
           <input ref={fileInput} type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv,.txt" onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
-          <div className="flex flex-wrap items-center gap-3">
-            <button className={clsx(primaryBtn, "py-2.5 text-base")} disabled={busy || reading} onClick={() => fileInput.current?.click()}><Upload size={18} />อัปโหลด statement</button>
-            <span className="text-sm text-gray-700">ไฟล์จากธนาคาร PDF, Excel, CSV หรือรูป</span>
-          </div>
-        </div>
+          <button
+            type="button"
+            disabled={busy || reading}
+            onClick={() => fileInput.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files[0]) void upload(e.dataTransfer.files[0]); }}
+            className="flex w-full flex-col items-center gap-2 rounded-xl border-2 border-dashed border-brand-300 bg-brand-50 px-4 py-6 text-brand-800 transition-colors hover:bg-brand-100 disabled:opacity-60"
+          >
+            <Upload size={26} aria-hidden />
+            <span className="text-base font-semibold">{reading ? "กำลังอ่านไฟล์…" : "กดเพื่อเลือกไฟล์ หรือลากไฟล์มาวาง"}</span>
+          </button>
+        </Zone>
       )}
       {locked && (
         <form className="rounded-xl border border-gray-200 bg-white p-4" onSubmit={(e) => { e.preventDefault(); void upload(locked); }}>
@@ -185,17 +193,18 @@ export default function ReconciliationPanel({
 
       {unmatched.length > 0 && (
         <section>
-          <h2 className="mb-2 text-lg font-bold text-red-800">รายการไม่สำเร็จ</h2>
+          <h2 className="mb-2 flex items-center gap-2 text-lg font-bold text-gray-900">รายการไม่สำเร็จ <span className="rounded-full bg-red-600 px-2.5 text-sm leading-6 text-white">{unmatched.length}</span></h2>
           <ul className="space-y-3">{unmatched.map((i) => <UnmatchedCard key={i.id} item={i} lines={lines} canResolve={canResolve} />)}</ul>
         </section>
       )}
 
       {check.length > 0 && (
-        <details className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+        <details className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3">
           <summary className="cursor-pointer text-base font-semibold text-amber-950">ยอดตรงแล้ว แต่ควรดูผู้รับอีกครั้ง {check.length} รายการ</summary>
           <div className="mt-2 rounded-lg bg-white px-3"><ItemList items={check} /></div>
         </details>
       )}
+      <div className="grid items-start gap-3 lg:grid-cols-2">
       {waiting.length > 0 && <Fold title={`ตั้งโอนแล้ว รอเช็คกับ statement ${waiting.length} รายการ`}><ItemList items={waiting} /></Fold>}
       {lines.length > 0 && (
         <Fold title={`เงินออกจากบัญชีที่ไม่ได้อยู่ในรอบโอน ${lines.length} รายการ`}>
@@ -234,6 +243,7 @@ export default function ReconciliationPanel({
           {canResolve && <button className={clsx(secondaryBtn, "mt-2")} disabled={busy} onClick={async () => report(await call("/api/accounting/payout-statements", "PATCH"))}><RefreshCw size={15} />เทียบยอดใหม่อีกครั้ง</button>}
         </Fold>
       )}
+      </div>
     </div>
   );
 }

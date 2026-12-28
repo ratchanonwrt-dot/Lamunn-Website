@@ -59,7 +59,7 @@ export default function PayableSettings({
       {isSuperAdmin && (
         <details className="rounded-xl border border-gray-200 bg-white p-4">
           <summary className="cursor-pointer text-sm font-semibold text-gray-900">พนักงานคนไหนทำขั้นตอนไหน</summary>
-          <p className="mt-2 text-sm text-gray-500">ติ๊กคนละหนึ่งขั้นตอน เลือกคนสำรองเพิ่มได้ ขั้นที่ไม่เลือกใครเลยทุกคนที่แก้ไขระบบบัญชีได้จะทำได้ คนที่ตรวจบิลจะตั้งโอนบิลใบเดียวกันไม่ได้</p>
+          <p className="mt-2 text-sm text-gray-500">ติ๊กคนละหนึ่งขั้นตอน เลือกคนสำรองเพิ่มได้ ขั้นที่ไม่เลือกใครเลยทุกคนในทีมบัญชีทำได้ (เช่น เช็คยอด ที่ใครก็อัป statement ได้) คนที่ตรวจบิลจะตั้งโอนบิลใบเดียวกันไม่ได้</p>
           <div className="overflow-x-auto"><table className="mt-3 whitespace-nowrap text-sm">
             <thead><tr className="text-left text-gray-500"><th className="py-1 pr-6">ชื่อ</th>{DUTIES.map(([duty, label]) => <th key={duty} className="px-4">{label}</th>)}</tr></thead>
             <tbody>

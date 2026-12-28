@@ -35,10 +35,21 @@ export async function replyLine(replyToken: string, text: string): Promise<void>
   }).catch(() => undefined);
 }
 
-/** ส่งหาเจ้าของ คืนข้อความผิดพลาดแทนการ throw เพราะงานหลัก (ปิดรอบ/กระทบยอด) สำเร็จไปแล้ว ให้กดส่งซ้ำได้ */
+/** ส่งหาเจ้าของ */
 export async function pushToOwner(text: string): Promise<string | null> {
   const to = process.env.PAYABLE_LINE_OWNER_ID?.trim();
-  if (!token() || !to) return "ยังไม่ได้ตั้งค่า LINE ของเจ้าของ";
+  return to ? push(to, text) : "ยังไม่ได้ตั้งค่า LINE ของเจ้าของ";
+}
+
+/** ส่งหาทีมบัญชี (กลุ่มที่มี Milk กับ Reiko) */
+export async function pushToTeam(text: string): Promise<string | null> {
+  const to = process.env.PAYABLE_LINE_TEAM_ID?.trim();
+  return to ? push(to, text) : "ยังไม่ได้ตั้งค่า LINE ของทีมบัญชี";
+}
+
+/** คืนข้อความผิดพลาดแทนการ throw เพราะงานหลัก (ปิดรอบ/กระทบยอด) สำเร็จไปแล้ว ให้กดส่งซ้ำได้ */
+async function push(to: string, text: string): Promise<string | null> {
+  if (!token()) return "ยังไม่ได้ตั้งค่า LINE";
   const messages = splitForLine(text).map((chunk) => ({ type: "text", text: chunk }));
   try {
     for (let i = 0; i < messages.length; i += 5) {

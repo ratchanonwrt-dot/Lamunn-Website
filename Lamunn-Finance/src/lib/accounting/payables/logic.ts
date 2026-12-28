@@ -15,8 +15,9 @@ export const PAYABLE_STATUS_LABEL = {
 } as const;
 export type PayableStatus = keyof typeof PAYABLE_STATUS_LABEL;
 
-/** วันตั้งโอนประจำสัปดาห์ (0 = อาทิตย์) — เป็นแค่ค่าเริ่มต้นตอนเปิดรอบ ผู้ใช้เลือกวันอื่นได้ */
-export const PAYOUT_WEEKDAYS = [2, 5];
+/** วันตั้งโอนประจำสัปดาห์ (0 = อาทิตย์): บิล ศ-ส-อา-จ โอนวันจันทร์ / บิล อ-พ-พฤ โอนวันพฤหัส
+ * เป็นแค่ค่าเริ่มต้นตอนเปิดรอบ ผู้ใช้เลือกวันอื่นได้ */
+export const PAYOUT_WEEKDAYS = [1, 4];
 
 export function todayTH(now = new Date()): string {
   return new Date(now.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
@@ -26,6 +27,53 @@ export function nextPayoutDate(fromIso: string): string {
   const date = new Date(`${fromIso}T00:00:00Z`);
   for (let i = 0; i < 7 && !PAYOUT_WEEKDAYS.includes(date.getUTCDay()); i += 1) date.setUTCDate(date.getUTCDate() + 1);
   return date.toISOString().slice(0, 10);
+}
+
+export function addDays(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export const isPayoutDay = (iso: string) => nextPayoutDate(iso) === iso;
+
+const DAY_NAMES = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์"];
+const MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+export const dayName = (iso: string) => DAY_NAMES[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+/** "จันทร์ 28 ธ.ค." — คนจำรอบโอนเป็นชื่อวัน ไม่ใช่ตัวเลขวันที่ */
+export const dayLabel = (iso: string) => `${dayName(iso)} ${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+
+/** สองรอบโอนของสัปดาห์ที่มีวันนั้นอยู่ เริ่มวันศุกร์ เพราะบิลวันศุกร์เป็นใบแรกของรอบวันจันทร์ */
+export function payoutWeek(iso: string): { payout: string; days: string[] }[] {
+  const start = addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 2) % 7));
+  const groups: { payout: string; days: string[] }[] = [];
+  for (let i = 0; i < 7; i += 1) {
+    const day = addDays(start, i);
+    const payout = nextPayoutDate(day);
+    const last = groups[groups.length - 1];
+    if (last?.payout === payout) last.days.push(day);
+    else groups.push({ payout, days: [day] });
+  }
+  return groups;
+}
+
+export interface BillTiming {
+  /** รอบโอนที่บิลนี้จะได้จ่ายเร็วที่สุด */
+  payout: string;
+  level: "late" | "missed" | "ok";
+  label: string | null;
+}
+
+/** บิลที่ยังไม่ได้โอนจะจ่ายทันไหม — เทียบวันครบกำหนดกับรอบที่จะได้โอนจริง ไม่ใช่กับวันนี้
+ * เพราะบิลที่ครบกำหนดวันพุธ ถ้ารอถึงรอบวันพฤหัสก็สายไปแล้ว ต้องเตือนก่อน */
+export function billTiming(input: { arrivedOn: string; dueDate: string | null; today: string }): BillTiming {
+  const { arrivedOn, dueDate, today } = input;
+  const payout = nextPayoutDate(today);
+  if (dueDate && dueDate < today) return { payout, level: "late", label: "เลยกำหนดจ่ายแล้ว" };
+  if (dueDate && dueDate < payout) return { payout, level: "late", label: `ครบกำหนดก่อนรอบโอนวัน${dayName(payout)}` };
+  const own = nextPayoutDate(arrivedOn);
+  if (own < today) return { payout, level: "missed", label: `ตกรอบวัน${dayLabel(own)}` };
+  return { payout, level: "ok", label: null };
 }
 
 export function isIsoDate(value: unknown): value is string {
@@ -66,6 +114,13 @@ export function normalizeAddress(address: string | null | undefined): string {
 }
 
 export const dedupeKeyOf = (payeeName: string, amountSatang: number) => `${normalizePayee(payeeName)}|${amountSatang}`;
+
+/** เลขที่บิลที่ตัดขีด/ช่องว่างแล้ว ใช้จับบิลใบเดิมที่ยอดหรือชื่ออ่านออกมาไม่เหมือนเดิม
+ * สั้นกว่า 3 ตัวไม่นับ เพราะเลขอย่าง "1" ซ้ำกันได้โดยไม่ใช่บิลเดียวกัน */
+export function invoiceKeyOf(invoiceNo: string | null | undefined): string | null {
+  const key = (invoiceNo ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+  return key.length >= 3 ? key : null;
+}
 
 /** ความคล้ายของข้อความแบบคู่ตัวอักษร (0-1) — ภาษาไทยไม่มีเว้นวรรค จึงเทียบเป็นคำไม่ได้ */
 export function similarity(a: string, b: string): number {
@@ -241,6 +296,26 @@ export function statementNotice(input: { fileName: string; paid: number; unmatch
       ? ["", "ยังไม่เห็นว่าโอนออก:", ...listItems(unmatched), "", "รายการเหล่านี้ไม่ได้โอนเพราะอะไร? ค้างไว้ในหน้า \"กระทบยอดโอน\" ให้การเงินแก้ไขแล้ว"]
       : ["", "ทุกรายการที่ตั้งโอนไว้ออกครบ"]),
   ].join("\n");
+}
+
+/** ข้อความเช้าถึงทีมบัญชี คืน null เมื่อไม่มีอะไรต้องทำ จะได้ไม่ส่งจนคนเลิกอ่าน */
+export function morningNotice(input: {
+  today: string;
+  toReview: number;
+  late: number;
+  duplicate: number;
+  failed: number;
+  toPay: { count: number; satang: number };
+  waitingStatement: number;
+}): string | null {
+  const { today, toReview, late, duplicate, failed, toPay, waitingStatement } = input;
+  const lines: string[] = [];
+  if (toReview) lines.push(`ตรวจบิล: รอตรวจ ${toReview} ใบ${late ? ` (เสี่ยงจ่ายไม่ทัน ${late} ใบ)` : ""}`);
+  if (duplicate) lines.push(`ตรวจบิล: สงสัยซ้ำ ${duplicate} ใบ`);
+  if (failed) lines.push(`ตรวจบิล: อ่านไม่สำเร็จ ${failed} ไฟล์`);
+  if (isPayoutDay(today) && toPay.count) lines.push(`วันนี้วันโอน: อนุมัติแล้ว ${toPay.count} ใบ รวม ${fmtSatang(toPay.satang)} บาท`);
+  if (waitingStatement) lines.push(`เช็คยอด: รอ statement ${waitingStatement} รายการ`);
+  return lines.length ? [`งานเช้าวัน${dayLabel(today)}`, ...lines].join("\n") : null;
 }
 
 /** LINE จำกัด 5,000 ตัวอักษรต่อข้อความ — ตัดที่บรรทัด ไม่ให้ยอดเงินขาดกลางตัวเลข */
