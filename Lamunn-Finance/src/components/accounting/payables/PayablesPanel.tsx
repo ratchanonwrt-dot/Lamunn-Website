@@ -8,7 +8,7 @@ import AccountingDateInput from "../AccountingDateInput";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang, toBaht } from "@/lib/accounting/money";
 import { addDays, dayLabel, dayName, payoutWeek, PAYABLE_STATUS_LABEL, type BillTiming, type PayableStatus } from "@/lib/accounting/payables/logic";
-import { dangerBtn, ErrorText, Field, goBtn, inputCls, primaryBtn, secondaryBtn, StatusChip, TimingChip, usePayableApi, Zone } from "./ui";
+import { dangerBtn, dangerSolidBtn, ErrorText, Field, goBtn, inputCls, primaryBtn, secondaryBtn, StatusChip, TimingChip, usePayableApi, Zone } from "./ui";
 
 export interface PayableRow {
   id: string;
@@ -259,7 +259,7 @@ function PayableDetail({ row, waiting, canAct }: { row: PayableRow; waiting: boo
             )}
             {row.status === "DUPLICATE" && (
               <>
-                <button className={clsx(dangerBtn, "flex-1 border-red-600 bg-red-600 py-2.5 text-base font-semibold text-white hover:bg-red-700")} disabled={busy} onClick={() => act({ action: "reject", note: "บิลซ้ำ" })}><X size={18} />ซ้ำ ไม่จ่าย</button>
+                <button className={clsx(dangerSolidBtn, "flex-1")} disabled={busy} onClick={() => act({ action: "reject", note: "บิลซ้ำ" })}><X size={18} />ซ้ำ ไม่จ่าย</button>
                 {!row.duplicate?.locked && <button className={bigSecondary} disabled={busy} onClick={() => act({ action: "notDuplicate" })}>ไม่ซ้ำ เป็นบิลใหม่</button>}
               </>
             )}
