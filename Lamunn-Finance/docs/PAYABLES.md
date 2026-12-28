@@ -37,6 +37,7 @@
 | ตัวแปร | ค่า |
 |---|---|
 | `ANTHROPIC_API_KEY` | สร้างที่ Claude Console ใช้อ่านบิลและ statement |
+| `PAYABLE_CLAUDE_WORKSPACE_ID` | ใส่เฉพาะเมื่อคีย์เป็นแบบ Organization ดูรหัส `wrkspc_...` ที่หน้า Workspaces ใน Claude Console |
 | `PAYABLE_CLAUDE_MODEL` | ไม่บังคับ ค่าเริ่มต้น `claude-opus-5-6` |
 | `PAYABLE_LINE_CHANNEL_SECRET` / `PAYABLE_LINE_ACCESS_TOKEN` | จาก LINE Developers ของ LINE OA ใหม่ (ใช้ร่วมกับบอทแปลภาษาไม่ได้ เพราะหนึ่ง channel มี webhook เดียว) |
 | `PAYABLE_LINE_GROUP_IDS` | รหัสกลุ่มที่รับบิล คั่นด้วย `,` |

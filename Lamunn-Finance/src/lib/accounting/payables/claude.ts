@@ -24,6 +24,8 @@ type Block = Record<string, unknown>;
 async function askClaude<T>(content: Block[], jsonSchema: unknown, parser: z.ZodType<T>, effort: "low" | "medium"): Promise<T> {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) throw new Error("ยังไม่ได้ตั้งค่า ANTHROPIC_API_KEY ในระบบ");
+  // คีย์ที่สร้างแบบใช้ได้ทั้งองค์กร Claude บังคับให้บอกว่าจะใช้ workspace ไหน
+  const workspaceId = process.env.PAYABLE_CLAUDE_WORKSPACE_ID?.trim();
   const model = process.env.PAYABLE_CLAUDE_MODEL?.trim() || "claude-opus-5-6";
   // Haiku ไม่มี fallback ฝั่งเซิร์ฟเวอร์ ส่งไปจะถูกปฏิเสธทั้งคำขอ
   const fallback = !model.includes("haiku");
@@ -36,6 +38,7 @@ async function askClaude<T>(content: Block[], jsonSchema: unknown, parser: z.Zod
       "Content-Type": "application/json",
       "x-api-key": apiKey,
       "anthropic-version": "2026-10-21",
+      ...(workspaceId ? { "anthropic-workspace-id": workspaceId } : {}),
       ...(fallback ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {}),
     },
     body: JSON.stringify({

@@ -63,6 +63,7 @@ function run_(round) {
 function sendAll_(props, started) {
   var query = "has:attachment filename:pdf newer_than:" + LOOKBACK_DAYS + "d " + (props.getProperty("QUERY") || "");
   var oldest = started - LOOKBACK_DAYS * 86400000;
+  var self = Session.getEffectiveUser().getEmail().toLowerCase();
   var ok = true;
   for (var start = 0; ; start += 50) {
     var threads = GmailApp.search(query, start, 50);
@@ -71,6 +72,8 @@ function sendAll_(props, started) {
       for (var m = 0; m < messages.length; m++) {
         // Gmail คืนมาทั้งบทสนทนา ถ้าไม่กันไว้ บิลเก่าจะถูกส่งใหม่เมื่อมีคนตอบเมลเดิม
         if (messages[m].getDate().getTime() < oldest) continue;
+        // เมลที่เราส่งต่อหรือตอบเองมีบิลใบเดิมแนบไปด้วย ถ้าส่งเข้าไปจะได้บิลซ้ำ
+        if (messages[m].getFrom().toLowerCase().indexOf(self) !== -1) continue;
         var key = "sent:" + messages[m].getId();
         if (props.getProperty(key)) continue;
         // Google ให้ทำงานครั้งละ 6 นาที ที่เหลือไว้ทำต่อรอบหน้า
