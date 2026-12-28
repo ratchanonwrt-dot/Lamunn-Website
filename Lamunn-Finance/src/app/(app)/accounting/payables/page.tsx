@@ -7,7 +7,7 @@ import { Hero } from "@/components/accounting/payables/ui";
 import { fmtSatang, toSatang } from "@/lib/accounting/money";
 import { getDuties } from "@/lib/accounting/payables/duties";
 import { addDays, dayLabel, invoiceKeyOf, isIsoDate, nextPayoutDate, payoutWeek, todayTH } from "@/lib/accounting/payables/logic";
-import { NOT_RENT_WHERE } from "@/lib/accounting/payables/rent";
+import { checkRents } from "@/lib/accounting/payables/rent";
 import { isRentBill } from "@/lib/accounting/payables/rentLogic";
 import { ROW_INCLUDE, toPayableRow } from "@/lib/accounting/payables/rows";
 import { payableCounts } from "@/lib/accounting/payables/service";
@@ -20,7 +20,7 @@ const WORK_TABS = ["pending", "duplicate", "failed"] as const;
 const HISTORY = [
   { key: "all", label: "ทั้งหมด" },
   { key: "approved", label: "อนุมัติแล้ว" },
-  { key: "paid", label: "โอนสำเร็จ" },
+  { key: "paid", label: "จ่ายแล้ว" },
   { key: "rejected", label: "ไม่จ่าย" },
 ];
 const STATUS: Record<string, Prisma.AccPayableWhereInput["status"]> = {
@@ -51,9 +51,8 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
     view !== "day" && tab === "failed"
       ? []
       : prisma.accPayable.findMany({
-          where: view === "day" ? { createdAt: between(date, date), OR: [{ status: { not: "PENDING" } }, NOT_RENT_WHERE] } : {
+          where: view === "day" ? { createdAt: between(date, date) } : {
             status: STATUS[tab],
-            ...(tab === "pending" && { AND: [NOT_RENT_WHERE] }),
             ...(q && {
               OR: (["payeeName", "purpose", "invoiceNo"] as const).map((field) => ({ [field]: { contains: q, mode: "insensitive" as const } })),
             }),
@@ -74,9 +73,9 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
     getDuties(staff),
     isSuperAdmin ? prisma.staffUser.findMany({ where: { isActive: true, role: { notIn: ["MARKETING", "CATERING_STAFF"] } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }) : [],
     isSuperAdmin ? prisma.accPayableDuty.findMany() : [],
-    prisma.accPayable.findMany({ where: { createdAt: between(today, today) }, orderBy: { createdAt: "desc" }, select: { id: true, payeeName: true, amount: true, whtAmount: true, status: true, category: true, isAdvance: true, items: { select: { category: true } } } }),
+    prisma.accPayable.findMany({ where: { createdAt: between(today, today) }, orderBy: { createdAt: "desc" }, select: { id: true, payeeName: true, amount: true, whtAmount: true, status: true } }),
     prisma.accPayableInbox.count({ where: { status: "FAILED", createdAt: between(today, today) } }),
-    view === "day" ? prisma.accPayable.findMany({ where: { createdAt: between(week[0], week[6]), OR: [{ status: { not: "PENDING" } }, NOT_RENT_WHERE] }, select: { createdAt: true, status: true } }) : [],
+    view === "day" ? prisma.accPayable.findMany({ where: { createdAt: between(week[0], week[6]) }, select: { createdAt: true, status: true } }) : [],
     view === "day" ? prisma.accPayableInbox.findMany({ where: { status: "FAILED", createdAt: between(week[0], week[6]) }, select: { createdAt: true } }) : [],
   ]);
 
@@ -90,6 +89,13 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
       })
     : [];
 
+  // เทียบค่าเช่าเฉพาะตอนที่ยังตัดสินใจได้ และดึงชื่อสาขาเมื่อมีบิลให้เลือกเท่านั้น
+  const rentBills = found.filter((r) => r.status === "PENDING" && isRentBill(r));
+  const [rents, branches] = await Promise.all([
+    checkRents(rentBills),
+    rentBills.length ? prisma.branch.findMany({ orderBy: { sortOrder: "asc" }, select: { id: true, name: true } }) : [],
+  ]);
+
   const days: Record<string, DayCount> = {};
   const dayOf = (createdAt: Date) => (days[todayTH(createdAt)] ??= { pending: 0, problem: 0, done: 0 });
   for (const bill of weekBills) dayOf(bill.createdAt)[bill.status === "PENDING" ? "pending" : bill.status === "DUPLICATE" ? "problem" : "done"] += 1;
@@ -99,7 +105,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
     const original = r.status === "DUPLICATE" ? family.find((f) => f.id === r.duplicateOfId) : undefined;
     const sameInvoice = Boolean(original && invoiceKeyOf(r.invoiceNo) && invoiceKeyOf(r.invoiceNo) === invoiceKeyOf(original.invoiceNo));
     return {
-      ...toPayableRow(r, vendors, today),
+      ...toPayableRow(r, vendors, today, rents.get(r.id) ?? null),
       duplicate: original
         ? {
             sameInvoice,
@@ -131,7 +137,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
 
   const net = (p: { amount: Prisma.Decimal; whtAmount: Prisma.Decimal }) => toSatang(p.amount) - toSatang(p.whtAmount);
   const duplicatesToday = newToday.filter((p) => p.status === "DUPLICATE").length;
-  const older = counts.pending - newToday.filter((p) => p.status === "PENDING" && !isRentBill(p)).length;
+  const older = counts.pending - newToday.filter((p) => p.status === "PENDING").length;
   const payout = nextPayoutDate(today);
 
   return (
@@ -168,11 +174,12 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
         q={q}
         canEdit={canEdit}
         canApprove={canApprove}
-        counts={{ pending: counts.pending, rent: counts.rent, duplicate: counts.duplicate, failed: counts.failed }}
+        counts={{ pending: counts.pending, duplicate: counts.duplicate, failed: counts.failed }}
         history={HISTORY}
         days={days}
         failed={failed.map((f) => ({ ...f, createdAt: todayTH(f.createdAt) }))}
         rows={rows}
+        branches={branches}
         vendorNames={Array.from(new Set(vendors.flatMap((v) => [v.name, v.companyName])))}
       />
       {isSuperAdmin && <PayableSettings

@@ -1489,6 +1489,15 @@ model AccPayableInbox {
   @@map("acc_payable_inbox")
 }
 
+/// รหัสเปิดไฟล์ PDF ที่ห้างกำหนด — พนักงานใส่ครั้งเดียว ครั้งหน้าระบบลองเปิดเอง
+model AccPayablePdfPassword {
+  password  String   @id
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  @@map("acc_payable_pdf_passwords")
+}
+
 /// ชิ้นส่วนไฟล์ที่กำลังส่งขึ้นมา — ลบทิ้งเมื่อประกอบเสร็จ
 model AccPayableFilePart {
   ref       String // รหัสไฟล์ต้นทาง

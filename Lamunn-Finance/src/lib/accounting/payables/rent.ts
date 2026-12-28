@@ -5,17 +5,10 @@ import { toSatang } from "../money";
 import { normalizeAddress, shiftMonth, todayTH } from "./logic";
 import { compareRent, findBranch, RENT_CATEGORY, type RentBasis, type RentCheck } from "./rentLogic";
 
-/** บิลค่าเช่าตรวจที่หน้าแยก จึงต้องกรองออกจากหน้าตรวจบิลด้วยเงื่อนไขเดียวกันนี้ */
-export const RENT_WHERE: Prisma.AccPayableWhereInput = {
+/** เงื่อนไขเดียวกับ isRentBill แต่ใช้กรองในฐานข้อมูล */
+const RENT_WHERE: Prisma.AccPayableWhereInput = {
   isAdvance: false,
   OR: [{ category: RENT_CATEGORY }, { items: { some: { category: RENT_CATEGORY } } }],
-};
-// เขียนตรงข้ามเองแทน NOT เพราะ SQL ตัดแถวที่ category เป็น null ทิ้ง บิลที่ยังไม่เลือกหมวดจะหายจากหน้าจอ
-export const NOT_RENT_WHERE: Prisma.AccPayableWhereInput = {
-  OR: [
-    { isAdvance: true },
-    { AND: [{ OR: [{ category: null }, { category: { not: RENT_CATEGORY } }] }, { items: { none: { category: RENT_CATEGORY } } }] },
-  ],
 };
 
 type Db = Prisma.TransactionClient;

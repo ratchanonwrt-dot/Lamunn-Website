@@ -9,7 +9,7 @@ export const PAYABLE_STATUS_LABEL = {
   APPROVED: "อนุมัติแล้ว รอตั้งโอน",
   IN_ROUND: "อยู่ในรอบตั้งโอน",
   SENT: "ตั้งโอนแล้ว รอ statement",
-  PAID: "โอนสำเร็จ",
+  PAID: "จ่ายแล้ว",
   UNMATCHED: "ไม่พบยอดโอน",
   REJECTED: "ไม่จ่าย",
 } as const;
@@ -312,16 +312,17 @@ export function morningNotice(input: {
   today: string;
   toReview: number;
   late: number;
-  rent?: { waiting: number; mismatched: number };
+  /** บิลค่าเช่าที่ยังอนุมัติไม่ได้ เพราะยอดไม่ตรงหรือเทียบไม่ได้ */
+  rentBlocked?: number;
   duplicate: number;
   failed: number;
   toPay: { count: number; satang: number };
   waitingStatement: number;
 }): string | null {
-  const { today, toReview, late, rent, duplicate, failed, toPay, waitingStatement } = input;
+  const { today, toReview, late, rentBlocked, duplicate, failed, toPay, waitingStatement } = input;
   const lines: string[] = [];
   if (toReview) lines.push(`ตรวจบิล: รอตรวจ ${toReview} ใบ${late ? ` (เสี่ยงจ่ายไม่ทัน ${late} ใบ)` : ""}`);
-  if (rent?.waiting) lines.push(`ตรวจค่าเช่า: รอตรวจ ${rent.waiting} ใบ${rent.mismatched ? ` (ไม่ตรงกับ POS ${rent.mismatched} ใบ)` : ""}`);
+  if (rentBlocked) lines.push(`ตรวจบิล: ค่าเช่ายังไม่ตรงกับ POS ${rentBlocked} ใบ`);
   if (duplicate) lines.push(`ตรวจบิล: สงสัยซ้ำ ${duplicate} ใบ`);
   if (failed) lines.push(`ตรวจบิล: อ่านไม่สำเร็จ ${failed} ไฟล์`);
   if (isPayoutDay(today) && toPay.count) lines.push(`วันนี้วันโอน: อนุมัติแล้ว ${toPay.count} ใบ รวม ${fmtSatang(toPay.satang)} บาท`);
@@ -343,3 +344,6 @@ export function splitForLine(text: string, max = 4500): string[] {
   if (current) chunks.push(current);
   return chunks;
 }
+
+/** ขึ้นต้นข้อความของไฟล์ที่ยังไม่มีรหัสเปิด หน้าจอใช้ดูว่าต้องโชว์ช่องใส่รหัสไหม */
+export const LOCKED_FILE = "ไฟล์นี้ติดรหัสผ่าน";

@@ -4,7 +4,7 @@ import { requireSectionApi } from "@/lib/permissions";
 import { hasDuty } from "@/lib/accounting/payables/access";
 import { forbidden, parseEdit, requiredCategory, requiredText, respond } from "@/lib/accounting/payables/http";
 import { isMonth } from "@/lib/accounting/payables/rentLogic";
-import { approvePayable, confirmNotDuplicate, editPayable, PayableError, rejectPayable, restorePayable, setCategory, setRentTarget } from "@/lib/accounting/payables/service";
+import { approvePayable, confirmNotDuplicate, editPayable, markPaid, PayableError, rejectPayable, restorePayable, setCategory, setRentTarget } from "@/lib/accounting/payables/service";
 import { resolveUnmatched, type Resolution } from "@/lib/accounting/payables/statements";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -19,7 +19,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     switch (body.action) {
       case "approve":
         if (body.edit) await editPayable(id, parseEdit(body.edit));
-        await approvePayable(id, staff, body.rememberPurpose === true ? "vendor+purpose" : body.remember === true && "vendor", typeof body.rentNote === "string" ? body.rentNote.trim().slice(0, 500) || null : null);
+        await approvePayable(id, staff, body.rememberPurpose === true ? "vendor+purpose" : body.remember === true && "vendor");
+        break;
+      case "paid":
+        await markPaid(id, staff, body.remember === true && "vendor");
         break;
       case "edit":
         await editPayable(id, parseEdit(body.edit ?? {}));
