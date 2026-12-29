@@ -456,10 +456,12 @@ async function database() {
 
     // กลุ่ม LINE: จำลองทั้ง LINE และ Claude แล้วยิงผ่าน webhook จริง
     const { POST: lineWebhook } = await import("../src/app/api/external/payables/line/route");
-    const lineEnv = { PAYABLE_LINE_CHANNEL_SECRET: "[test]", PAYABLE_LINE_ACCESS_TOKEN: "[test]", PAYABLE_LINE_TEAM_ID: "", PAYABLE_LINE_PURCHASING_ID: "", ANTHROPIC_API_KEY: "[test]" };
+    const lineEnv = { PAYABLE_LINE_CHANNEL_SECRET: "[test]", PAYABLE_LINE_ACCESS_TOKEN: "[test]", PAYABLE_LINE_TEAM_ID: "", PAYABLE_LINE_PURCHASING_ID: "", PAYABLE_LINE_OWNER_ID: "", ANTHROPIC_API_KEY: "[test]" };
     const before = { fetch: globalThis.fetch, env: Object.keys(lineEnv).map((name) => [name, process.env[name]] as const) };
     const lineCalls: string[] = [];
     const replies: string[] = [];
+    const prompts: string[] = [];
+    let reading: (() => object) | null = null;
     const pushes: { to: string; text: string }[] = [];
     let brokenRoom = "";
     Object.assign(process.env, lineEnv);
@@ -473,11 +475,12 @@ async function database() {
       }
       if (String(url).includes("/content")) return new Response(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(String(url))]));
       if (!String(url).includes("anthropic")) return Response.json({});
+      prompts.push(JSON.stringify(JSON.parse(String(init.body)).messages[0].content));
       const read = { payeeName: `[test] ร้านไลน์ ${stamp}`, amount: "93.00", purpose: "[test]", warnings: [], ...Object.fromEntries(["withholdingTax", "invoiceNo", "invoiceDate", "dueDate", "payeeTaxId", "payeeAddress", "bankName", "bankAccountNo", "category", "rentBranch", "rentMonth"].map((k) => [k, null])) };
-      return Response.json({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ bills: [read] }) }] });
+      return Response.json({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(reading ? reading() : { bills: [read] }) }] });
     }) as typeof fetch;
-    const lineSend = async (message: { id: string; type: string; text?: string }) => {
-      const body = JSON.stringify({ events: [{ type: "message", replyToken: "r", source: { type: "group", groupId: "[test]-room" }, message }] });
+    const lineSend = async (message: { id: string; type: string; text?: string }, userId?: string, groupId = "[test]-room") => {
+      const body = JSON.stringify({ events: [{ type: "message", replyToken: "r", source: { type: "group", groupId, userId }, message }] });
       const signature = createHmac("sha256", lineEnv.PAYABLE_LINE_CHANNEL_SECRET).update(body).digest("base64");
       const { status } = await lineWebhook(new Request("https://test.invalid", { method: "POST", headers: { "x-line-signature": signature }, body }));
       const stored = await prisma.accPayableInbox.findMany({ where: { sourceRef: `line:${message.id}` }, include: { payables: true } });
@@ -495,6 +498,33 @@ async function database() {
       check(first.bills.length === 1 && first.bills[0].status === "PENDING" && replies.join() === "", "รับบิลจากกลุ่มแบบเงียบ ไม่ตอบในกลุ่ม");
       const again = await lineSend({ id: `[test]-${stamp}-2`, type: "image" });
       check(again.bills[0]?.status === "DUPLICATE" && replies.join().split("สงสัยว่าซ้ำ").length === 2, "บิลที่สงสัยว่าซ้ำ บอทถึงจะทักในกลุ่ม");
+
+      // ข้อความที่พิมพ์: อ่านเฉพาะของเจ้าของในกลุ่มบัญชี
+      const lines = [["ค่าแบบ 2 ที่", "-28,500", "marketing.production"], ["ที่พัก 2 คืน", "35,881", null], ["(24/12) แอดเฟสบุค", "3000", "marketing.ads"]] as const;
+      const order = `กรรมการสำรองจ่าย\n0001112223\nTTB\n[test] กรรมการ ${stamp}\n${lines.map(([d, a]) => `${d} ${a}`).join("\n")}\nรวม 67,381 บาท`;
+      const sendText = (n: number, text: string, user?: string, room = "[test]-accounting") => lineSend({ id: `[test]-${stamp}-t${n}`, type: "text", text }, user, room);
+      const adsKey = (await prisma.accPayableCategory.findFirstOrThrow({ where: { isActive: true, groupKey: "marketing" } })).key;
+      let statedTotal = "67,381 บาท";
+      reading = () => ({ payments: [{ payeeName: `[test] กรรมการ ${stamp}`, isAdvance: true, bankName: "TTB", bankAccountNo: "0001112223", dueDate: null, purpose: "", statedTotal, warnings: [], items: lines.map(([description, amount, category]) => ({ description, amount, category: category && adsKey })) }] });
+      lineCalls.length = 0;
+      await sendText(0, order, "[test]-owner");
+      process.env.PAYABLE_LINE_OWNER_ID = "[test]-owner";
+      const others = await sendText(1, order, "[test]-staff");
+      await sendText(2, order);
+      await sendText(3, order, "[test]-owner", "[test]-room");
+      await sendText(4, "ขอบคุณครับ", "[test]-owner");
+      check(others.status === 200 && lineCalls.length === 0 && (await prisma.accPayableInbox.count({ where: { sourceRef: { startsWith: `line:[test]-${stamp}-t` } } })) === 0, "ข้อความของคนอื่น กลุ่มอื่น ยังไม่ตั้งรหัสเจ้าของ หรือไม่มีตัวเลข ไม่ถูกเก็บและไม่ถูกส่งให้ AI");
+      prompts.length = 0;
+      const typed = (await sendText(5, order, "[test]-owner")).bills;
+      const typedItems = await prisma.accPayableItem.findMany({ where: { payableId: typed[0]?.id }, orderBy: { seq: "asc" } });
+      check(typed.length === 1 && typed[0].status === "PENDING" && typed[0].isAdvance && Number(typed[0].amount) === 67381 && typed[0].bankAccountNo === "0001112223" && typed[0].warnings.length === 0, "ข้อความกรรมการสำรองจ่าย ขึ้นเป็นรายการเดียวตามยอดรวม รอคนตรวจก่อน");
+      check(typedItems.map((i) => `${i.description}=${Number(i.amount)}`).join() === "ค่าแบบ 2 ที่=28500,ที่พัก 2 คืน=35881,(24/12) แอดเฟสบุค=3000" && prompts[0].includes("แอดเฟสบุค") && !lineCalls.some((u) => u.includes("/content")), "รายการย่อยครบทุกบรรทัด ขีดหน้ายอดไม่ทำให้ติดลบ");
+      const actor = { staffId: "[test]", staffName: "[test]" } as Parameters<typeof service.approvePayable>[1];
+      check(await service.approvePayable(typed[0].id, actor).then(() => false, (e: Error) => e.message.includes("หมวด")), "รายการย่อยที่ยังไม่มีหมวด อนุมัติไม่ได้");
+      statedTotal = "70,000";
+      const off = (await sendText(6, `${order} `, "[test]-owner")).bills;
+      check(Number(off[0]?.amount) === 67381 && off[0].status === "DUPLICATE" && off[0].warnings.some((w) => w.includes("70,000.00")), "ยอดรวมที่พิมพ์ไม่ตรง ใช้ยอดที่บวกได้และเตือน ส่งซ้ำขึ้นสงสัยซ้ำ");
+      reading = null;
 
       // แจ้งเตือนต้องถึงถูกกลุ่ม
       const day = new Date("2091-03-05T00:00:00Z");

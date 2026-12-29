@@ -1,6 +1,6 @@
-import { fetchLineContent, isBillRoom, replyLine, verifyLineSignature } from "@/lib/accounting/payables/line";
+import { fetchLineContent, isBillRoom, readsTextFrom, replyLine, verifyLineSignature } from "@/lib/accounting/payables/line";
 import { fmtSatang } from "@/lib/accounting/money";
-import { processInbox, storeInbox } from "@/lib/accounting/payables/service";
+import { processInbox, storeInbox, TEXT_MIME } from "@/lib/accounting/payables/service";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -20,14 +20,18 @@ async function handle(event: LineEvent): Promise<void> {
   // พิมพ์ !id เพื่อเอารหัสไปตั้งค่า — LINE ไม่มีหน้าจอให้ดูเอง
   if (message.type === "text" && message.text?.trim() === "!id" && replyToken) return replyLine(replyToken, room);
 
-  if (!isBillRoom(room) || !["image", "file"].includes(message.type)) return;
+  if (!isBillRoom(room) || !["image", "file", "text"].includes(message.type)) return;
+  // ไม่มีตัวเลขเลย = ไม่มียอดเงิน เป็นแชตทั่วไป ไม่ต้องส่งให้ AI
+  const text = message.type === "text" ? message.text?.trim() ?? "" : null;
+  if (text !== null && (!readsTextFrom(room, source?.userId) || !/[\d๐-๙]{2}/.test(text))) return;
   if (message.type === "file" && !/\.(pdf|jpe?g|png)$/i.test(message.fileName ?? "")) return;
 
   const { id } = await storeInbox({
     source: "LINE",
     sourceRef: `line:${message.id}`,
-    data: await fetchLineContent(message.id),
-    fileName: message.fileName ?? `LINE-${message.id}.jpg`,
+    data: text === null ? await fetchLineContent(message.id) : Buffer.from(text),
+    mimeType: text === null ? undefined : TEXT_MIME,
+    fileName: message.fileName ?? `LINE-${message.id}.${text === null ? "jpg" : "txt"}`,
     sender: source?.userId ?? room,
   });
   // รับบิลเงียบๆ ไม่ให้รกกลุ่ม ทักเฉพาะบิลซ้ำเพราะคนส่งช่วยยืนยันได้ทันที ที่เหลือดูผลในเว็บ

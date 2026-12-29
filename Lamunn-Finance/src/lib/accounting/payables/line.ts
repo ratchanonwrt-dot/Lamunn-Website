@@ -41,6 +41,12 @@ const purchasingRoom = () => process.env.PAYABLE_LINE_PURCHASING_ID?.trim() ?? "
 /** รับบิลเฉพาะสองกลุ่มนี้ ไม่งั้นใครก็แอดบอทแล้วส่งบิลปลอมเข้าคิวได้ */
 export const isBillRoom = (room: string) => Boolean(room) && [accountingRoom(), purchasingRoom()].includes(room);
 
+/** ข้อความที่พิมพ์อ่านเฉพาะของเจ้าของในกลุ่มบัญชี ไม่งั้นแชตคุยงานของทุกคนในกลุ่มจะถูกส่งให้ AI */
+export function readsTextFrom(room: string, userId: string | undefined): boolean {
+  const owner = process.env.PAYABLE_LINE_OWNER_ID?.trim();
+  return Boolean(owner) && userId === owner && Boolean(room) && room === accountingRoom();
+}
+
 /** ส่งเข้ากลุ่มบัญชี */
 export async function pushToAccounting(text: string): Promise<string | null> {
   const to = accountingRoom();

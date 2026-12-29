@@ -33,9 +33,7 @@ export default async function PartnersPage() {
     <div>
       <h1 className="mb-1 text-xl font-bold text-gray-900">คู่ค้า (ลูกหนี้/เจ้าหนี้)</h1>
       <p className="mb-4 text-sm text-gray-500">
-        ฐานข้อมูลคนที่เราจ่ายเงินให้หรือค้างรับจาก — เลือกได้จากช่อง &ldquo;ซัพพลายเออร์&rdquo; ตอนคีย์ใบสำคัญ
-        และใช้ตอนตรวจบิลในหน้า &ldquo;รายการต้องชำระ&rdquo; (กด &ldquo;ตรวจบิล&rdquo; เพื่อใส่เลขบัญชี หมวด และสาขาที่เช่า)
-        คู่ค้าที่เคยใช้ในใบสำคัญแล้วลบไม่ได้ ปิดใช้งานแทนได้
+        กดที่ชื่อเพื่อดูสาขา ที่อยู่ และแก้ไข ระบบแยกหมวดให้จากชื่อ ถ้าอยู่ผิดหมวดให้กด &ldquo;หมวดและเลขบัญชี&rdquo; แล้วเลือกหมวดค่าใช้จ่ายที่ถูกต้อง
       </p>
 
       {canEdit && (
@@ -47,6 +45,7 @@ export default async function PartnersPage() {
 
       <CategoryProvider categories={categories}>
       <PartnerList
+        categories={categories}
         canEdit={canEdit}
         canEditBilling={canEdit && duties.APPROVER.mine}
         stores={stores.map((s) => ({ id: s.id, name: s.name, creditTerm: s.type === "CREDIT_TERM" }))}
