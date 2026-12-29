@@ -1,6 +1,6 @@
 import { prisma, Prisma, type AccPayableSource } from "@lamunn/db-finance";
 import { fmtSatang, toBaht, toSatang } from "../money";
-import { extractBills, sniffMime, type ExtractedBill } from "./claude";
+import { extractBills, sniffMime, TEXT_MIME, type ExtractedBill } from "./claude";
 import type { PayableActor } from "./access";
 import type { Category } from "./categories";
 import { checkRents } from "./rent";
@@ -9,6 +9,7 @@ import { unlockPdf } from "./pdfUnlock";
 import { loadPartners, partnerFor, partnersOf, type Partner } from "./partners";
 import { accountDigits, dedupeKeyOf, invoiceKeyOf, LOCKED_FILE, normalizePayee, pickVendor } from "./logic";
 
+export { TEXT_MIME };
 export type Tx = Prisma.TransactionClient;
 /** รวมหมวดที่เลิกใช้แล้วด้วย (isActive: false) บิลเก่าจะได้ยังมีชื่อหมวด */
 export const loadCategories = (db: Tx = prisma): Promise<Category[]> => db.accPayableCategory.findMany({ orderBy: { seq: "asc" }, select: { key: true, groupKey: true, label: true, isActive: true } });
@@ -36,12 +37,14 @@ export async function storeInbox(input: {
   source: AccPayableSource;
   sourceRef: string;
   data: Buffer;
+  /** ใส่เฉพาะข้อความที่พิมพ์มา ส่วนไฟล์ดูชนิดจากเนื้อไฟล์เอง */
+  mimeType?: typeof TEXT_MIME;
   fileName: string;
   sender?: string | null;
   subject?: string | null;
   createdBy?: string | null;
 }): Promise<{ id: string; isNew: boolean }> {
-  const mimeType = sniffMime(input.data);
+  const mimeType = input.mimeType ?? sniffMime(input.data);
   if (!mimeType || mimeType === "xlsx") throw new PayableError("รองรับเฉพาะไฟล์ PDF, JPG และ PNG");
   if (mimeType === "application/pdf" && input.data.length > MAX_BYTES.pdf) throw new PayableError("ไฟล์ใหญ่เกิน 20 MB");
   if (mimeType !== "application/pdf" && input.data.length > MAX_BYTES.image) throw new PayableError("รูปใหญ่เกิน 7 MB");
@@ -178,7 +181,7 @@ async function createPayable(
   const vendor = partnerFor(vendors, bill.payeeAddress);
   // ข้อความผูกกับที่อยู่ ("ค่าเช่าสาขาบางนา") จึงใช้เฉพาะตอนที่อยู่ตรง ไม่ใช้กับบิลของที่อื่น
   // พิมพ์เอง = พนักงานตั้งใจเขียนข้อความนี้ อย่าเอาข้อความในสมุดไปทับ
-  const purpose = (meta.source === "MANUAL" ? null : pickVendor(vendors, bill.payeeAddress)?.payPurpose) || bill.purpose;
+  const purpose = (meta.source === "MANUAL" || meta.isAdvance ? null : pickVendor(vendors, bill.payeeAddress)?.payPurpose) || bill.purpose;
   const items = meta.items ?? [];
   assertItemsTotal(items, bill.amountSatang);
   // หมวดที่เลิกใช้แล้วแต่คู่ค้ายังจำอยู่ ไม่เอามาใส่บิลใหม่
@@ -287,7 +290,7 @@ export async function processInbox(id: string, extractor: Extractor = readBills)
       });
       if (closed.count === 0) return [];
       const created: CreatedPayable[] = [];
-      for (const bill of bills) created.push(await createPayable(tx, bill, { source: inbox.source, inboxId: id, createdBy: inbox.createdBy }));
+      for (const bill of bills) created.push(await createPayable(tx, bill, { source: inbox.source, inboxId: id, createdBy: inbox.createdBy, isAdvance: bill.isAdvance, items: bill.items }));
       return created;
     }, { timeout: 20_000 });
   } catch (error) {
@@ -422,7 +425,7 @@ async function settle(id: string, actor: PayableActor, remember: Remember, paid:
     const row = await tx.accPayable.findUnique({ where: { id }, include: { items: true } });
     if (!row) throw new PayableError("ไม่พบรายการ");
     if (!row.purpose.trim()) throw new PayableError("กรุณาระบุก่อนว่าเป็นค่าอะไร");
-    if (row.items.length === 0 && !row.category) throw new PayableError("กรุณาเลือกหมวดค่าใช้จ่ายก่อน");
+    if (row.items.length === 0 ? !row.category : row.items.some((i) => !i.category)) throw new PayableError("กรุณาเลือกหมวดค่าใช้จ่ายก่อน");
     if (toSatang(row.amount) - toSatang(row.whtAmount) <= 0) throw new PayableError("ยอดโอนต้องมากกว่า 0 บาท");
     // ด่านสุดท้ายก่อนเงินออก: เลขที่บิลอาจเพิ่งถูกแก้ให้ตรงกับใบที่อนุมัติไปแล้ว
     await lockDedupe(tx);

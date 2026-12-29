@@ -327,11 +327,11 @@ function PayableDetail({ row, waiting, canAct, branches }: { row: PayableRow; wa
     if (!itemId) setCategory(next);
     if (!(await act({ action: "category", category: next, itemId })) && !itemId) setCategory(before);
   }
-  const complete = editing ? (form.items.length ? itemsTotal(form.items) === parseBaht(form.amount) : Boolean(form.category)) : row.items.length > 0 || Boolean(category);
+  const complete = editing ? (form.items.length ? itemsTotal(form.items) === parseBaht(form.amount) && form.items.every((i) => i.category) : Boolean(form.category)) : row.items.length ? row.items.every((i) => i.category) : Boolean(category);
   const needsRentNote = Boolean(row.rent && row.rent.state !== "match");
   const ready = complete && (!needsRentNote || Boolean(rentNote.trim()));
   const approveLabel = editing ? "บันทึกและอนุมัติ" : "อนุมัติ";
-  const blocked = complete ? "เขียนเหตุผลก่อนอนุมัติ" : (editing ? form.items.length : row.items.length) ? "รายการย่อยยังรวมไม่เท่ายอดบิล" : "เลือกหมวดก่อนอนุมัติ";
+  const blocked = complete ? "เขียนเหตุผลก่อนอนุมัติ" : editing && form.items.length && itemsTotal(form.items) !== parseBaht(form.amount) ? "รายการย่อยยังรวมไม่เท่ายอดบิล" : "เลือกหมวดก่อนอนุมัติ";
 
   return (
     <div className="grid gap-5 border-t border-gray-200 p-4 lg:grid-cols-2">

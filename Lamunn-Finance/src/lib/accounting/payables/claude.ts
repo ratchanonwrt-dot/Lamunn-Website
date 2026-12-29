@@ -1,8 +1,8 @@
 import ExcelJS from "exceljs";
 import { z } from "zod";
-import { toBaht } from "../money";
+import { fmtSatang, toBaht } from "../money";
 import { categoryGuide, type Category } from "./categories";
-import { isIsoDate, parseBaht } from "./logic";
+import { isIsoDate, parseBaht, todayTH } from "./logic";
 import { isMonth } from "./rentLogic";
 
 /** เรียก Claude ด้วย fetch ตรงแบบเดียวกับ autokey.ts เพื่อไม่ต้องเพิ่ม dependency ให้ทั้งแอป */
@@ -76,7 +76,10 @@ export function sniffMime(data: Buffer): "application/pdf" | "image/jpeg" | "ima
   return null;
 }
 
+export const TEXT_MIME = "text/plain; charset=utf-8";
+
 function fileBlock(data: Buffer, mimeType: string): Block {
+  if (mimeType === TEXT_MIME) return { type: "text", text: `<message>\n${data.toString("utf8")}\n</message>` };
   return {
     type: mimeType === "application/pdf" ? "document" : "image",
     source: { type: "base64", media_type: mimeType, data: data.toString("base64") },
@@ -103,6 +106,9 @@ export interface ExtractedBill {
   bankAccountNo: string | null;
   purpose: string;
   warnings: string[];
+  /** เฉพาะข้อความที่พิมพ์มา: กรรมการสำรองจ่าย และรายการย่อย (category ว่าง = AI ไม่แน่ใจ ให้คนเลือก) */
+  isAdvance?: boolean;
+  items?: { description: string; category: string; amountSatang: number }[];
 }
 
 const billParser = z.object({
@@ -162,6 +168,7 @@ const clean = (value: string | null) => value?.trim() || null;
 const dateOrNull = (value: string | null) => (isIsoDate(value) ? value : null);
 
 export async function extractBills(data: Buffer, mimeType: string, branchNames: string[] = [], categories: Category[] = []): Promise<ExtractedBill[]> {
+  if (mimeType === TEXT_MIME) return extractMessage(data, categories);
   const result = await askClaude([fileBlock(data, mimeType), { type: "text", text: `${BILL_PROMPT}\n- rentBranch เลือกจากสาขาเหล่านี้ (บิลอาจพิมพ์เป็นภาษาไทย) ไม่แน่ใจให้เป็น null: ${branchNames.join(", ")}\n- category เลือกจากรหัสเหล่านี้:\n${categoryGuide(categories)}` }], billSchema, billParser, "medium");
   return result.bills.map((bill) => {
     const amountSatang = parseBaht(bill.amount);
@@ -188,6 +195,90 @@ export async function extractBills(data: Buffer, mimeType: string, branchNames: 
       rentBranch: clean(bill.rentBranch),
       rentMonth: isMonth(bill.rentMonth) ? bill.rentMonth : null,
       warnings,
+    };
+  });
+}
+
+// ---------- อ่านข้อความที่เจ้าของพิมพ์ ----------
+
+const messageParser = z.object({
+  payments: z.array(
+    z.object({
+      payeeName: z.string(),
+      isAdvance: z.boolean(),
+      bankName: z.string().nullable(),
+      bankAccountNo: z.string().nullable(),
+      dueDate: z.string().nullable(),
+      purpose: z.string(),
+      items: z.array(z.object({ description: z.string(), amount: z.string(), category: z.string().nullable() })),
+      statedTotal: z.string().nullable(),
+      warnings: z.array(z.string()),
+    })
+  ),
+});
+
+const messageSchema = object({
+  payments: {
+    type: "array",
+    items: object({
+      payeeName: { type: "string", description: "ชื่อผู้รับเงินโอน ไม่บอกให้เป็นข้อความว่าง" },
+      isAdvance: { type: "boolean", description: "true เมื่อเป็นการคืนเงินให้กรรมการหรือพนักงานที่สำรองจ่ายไปก่อน" },
+      bankName: nullable,
+      bankAccountNo: nullable,
+      dueDate: { ...nullable, description: "YYYY-MM-DD ปี ค.ศ. เฉพาะเมื่อข้อความกำหนดวันที่ต้องจ่าย ไม่ใช่วันที่ของแต่ละรายการ" },
+      purpose: { type: "string", description: "สั้นๆ ภาษาไทยว่าเป็นค่าอะไร" },
+      items: {
+        type: "array",
+        items: object({
+          description: { type: "string", description: "ตามที่พิมพ์ รวมวันที่ในวงเล็บถ้ามี เช่น (24/12) แอดเฟสบุค" },
+          amount: { type: "string", description: "บาท เลขบวกเสมอ ไม่บอกให้เป็นข้อความว่าง" },
+          category: { ...nullable, description: "รหัสหมวดจากรายการที่ให้ไว้เท่านั้น ไม่แน่ใจให้เป็น null" },
+        }),
+      },
+      statedTotal: { ...nullable, description: "ยอดรวมเป็นบาทเฉพาะที่พิมพ์ในข้อความ ห้ามบวกเอง" },
+      warnings: { type: "array", items: { type: "string" } },
+    }),
+  },
+});
+
+const MESSAGE_PROMPT = `ข้อความข้างบนคือแชตที่เจ้าของร้านอาหาร/เบเกอรี่ Lamunn พิมพ์ในกลุ่มบัญชี ดึงรายการที่แจ้งให้ตั้งโอนเงิน
+- นับข้อความที่สั่งให้โอนหรือจ่าย และข้อความแจ้ง "กรรมการสำรองจ่าย" ที่มีรายการพร้อมยอดเงิน การคุยงาน คำถาม ยอดขาย การเล่าว่าจ่ายแล้วโดยไม่ได้ขอเงินคืน หรือเงินที่คนอื่นต้องจ่ายให้เรา ให้ตอบ payments เป็นรายการว่าง
+- หนึ่งผู้รับเงินต่อหนึ่ง payment ใส่ทุกรายการของคนนั้นใน items ให้ครบทุกบรรทัดตามลำดับ แม้ชื่อซ้ำกัน ถ้ามีเรื่องเดียวให้ items มีรายการเดียว
+- ขีด - หน้ายอดเงินเป็นตัวคั่น ไม่ใช่เลขติดลบ ถ้าข้อความบอกชัดว่าเป็นส่วนลดหรือยอดที่ต้องหักออก ให้เขียนใน warnings
+- บรรทัด "รวม" ใส่ใน statedTotal ไม่ใช่รายการ
+- เลขยาวติดกันใกล้ชื่อธนาคารคือเลขบัญชี ไม่ใช่ยอดเงิน
+- แปลงปี พ.ศ. เป็น ค.ศ. และแปลงคำอย่าง "พรุ่งนี้" จากวันที่วันนี้
+- ห้ามเดา ช่องที่ไม่มีให้เป็น null ส่วนที่กำกวมให้เขียนใน warnings เป็นภาษาไทย`;
+
+async function extractMessage(data: Buffer, categories: Category[]): Promise<ExtractedBill[]> {
+  const result = await askClaude([fileBlock(data, TEXT_MIME), { type: "text", text: `${MESSAGE_PROMPT}\n- วันนี้คือ ${todayTH()}\n- category เลือกจากรหัสเหล่านี้:\n${categoryGuide(categories)}` }], messageSchema, messageParser, "medium");
+  return result.payments.map((payment) => {
+    const items = payment.items.map((item) => ({
+      description: item.description.trim().slice(0, 255),
+      category: categories.some((c) => c.isActive && c.key === item.category) ? item.category! : "",
+      amountSatang: parseBaht(item.amount.trim().replace(/^-/, "")) ?? 0,
+    }));
+    if (!payment.payeeName.trim() || !items.length || items.some((i) => !i.amountSatang || !i.description)) throw new Error("ข้อความนี้ขาดชื่อผู้รับเงินหรือยอดเงิน กรุณาเพิ่มรายการเอง");
+    // บวกเองด้วยโค้ด ไม่เชื่อยอดรวมที่พิมพ์หรือที่ AI บวก ยอดนี้คือเงินที่จะตั้งโอนจริง
+    const amountSatang = items.reduce((sum, i) => sum + i.amountSatang, 0);
+    const stated = parseBaht(payment.statedTotal?.replace(/บาท/g, ""));
+    const split = payment.isAdvance || items.length > 1;
+    return {
+      payeeName: payment.payeeName.trim(),
+      amountSatang,
+      whtSatang: 0,
+      invoiceNo: null,
+      invoiceDate: null,
+      dueDate: dateOrNull(payment.dueDate),
+      payeeTaxId: null,
+      payeeAddress: null,
+      bankName: clean(payment.bankName),
+      bankAccountNo: clean(payment.bankAccountNo),
+      purpose: payment.isAdvance ? "คืนเงินสำรองจ่าย" : payment.purpose.trim() || items[0].description,
+      category: split ? null : items[0].category || null,
+      isAdvance: payment.isAdvance,
+      items: split ? items : [],
+      warnings: [...(stated && stated !== amountSatang ? [`ในข้อความเขียนรวม ${fmtSatang(stated)} บาท แต่บวกทุกรายการได้ ${fmtSatang(amountSatang)} บาท กรุณาเช็คก่อนอนุมัติ`] : []), ...payment.warnings],
     };
   });
 }
