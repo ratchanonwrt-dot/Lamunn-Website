@@ -43,6 +43,8 @@ export interface YearOverview {
   channelTotals: { storefront: number; delivery: number; ecommerce: number; event: number };
   /** ปีก่อนมีข้อมูลในระบบครบทั้งปีไหม — ระบบเริ่มเก็บข้อมูลกลางปี ตัวเลขเทียบปีก่อนอาจไม่ครบ */
   lastYearFirstDataDate: string | null;
+  /** ยอดขายสะสมทุกช่องทางตั้งแต่มีข้อมูลในระบบถึงวันนี้ (ไม่ขึ้นกับปีที่เลือก) + วันแรกที่มียอด */
+  allTime: { total: number; firstDate: string | null };
 }
 
 function pct(a: number, b: number): number | null {
@@ -60,11 +62,17 @@ export async function computeYearOverview(year: number): Promise<YearOverview> {
   const cutoff = today < yearEnd ? today : yearEnd;
   const lastCutoff = new Date(Date.UTC(year - 1, cutoff.getUTCMonth(), Math.min(cutoff.getUTCDate(), new Date(Date.UTC(year - 1, cutoff.getUTCMonth() + 1, 0)).getUTCDate())));
 
-  const [{ branches, salesRows, companyRows }, events] = await Promise.all([
+  const [{ branches, salesRows, companyRows }, events, allEvents] = await Promise.all([
     loadAllSalesData(),
     prisma.eventSale.findMany({
       where: { startDate: { gte: lastStart, lte: yearEnd } },
       select: { startDate: true, storefront: true, grab: true, lineman: true },
+    }),
+    // ยอดสะสมทั้งหมดต้องรวม Event ทุกปี ไม่ใช่แค่ 2 ปีที่ query ด้านบน — รวมใน DB ทีเดียว ไม่ต้องดึงทุกแถว
+    prisma.eventSale.aggregate({
+      where: { startDate: { lte: today } },
+      _sum: { storefront: true, grab: true, lineman: true },
+      _min: { startDate: true },
     }),
   ]);
   const typeOf = new Map(branches.map((b) => [b.id, b.type]));
@@ -80,11 +88,21 @@ export async function computeYearOverview(year: number): Promise<YearOverview> {
     if (amount > 0 && (!lastYearFirst || d < lastYearFirst)) lastYearFirst = d;
   };
 
+  // ยอดสะสมทั้งหมด: นิยามช่องทางเดียวกับยอดรายปี (หน้าร้าน + Grab + Lineman + Shopee + E-Commerce + Event)
+  let allTimeTotal = (allEvents._sum.storefront ?? 0) + (allEvents._sum.grab ?? 0) + (allEvents._sum.lineman ?? 0);
+  let allTimeFirst: Date | null = allEvents._min.startDate ?? null;
+  const addAllTime = (d: Date, amount: number) => {
+    if (d > today) return;
+    allTimeTotal += amount;
+    if (amount > 0 && (!allTimeFirst || d < allTimeFirst)) allTimeFirst = d;
+  };
+
   for (const r of salesRows) {
     const type = typeOf.get(r.branchId);
     if (!type) continue;
     const storefront = type === "CASH" ? (r.cashPos ?? 0) + (r.transfer ?? 0) : r.cashTransferCombined ?? 0;
     const delivery = r.grab + r.lineman + r.shopee;
+    addAllTime(r.date, storefront + delivery);
     if (r.date >= yearStart && r.date <= cutoff) {
       const m = cur[r.date.getUTCMonth()];
       m.storefront += storefront;
@@ -95,6 +113,7 @@ export async function computeYearOverview(year: number): Promise<YearOverview> {
   }
   for (const c of companyRows) {
     const ecom = c.tiktok + c.fbLine + c.pickup + c.catering;
+    addAllTime(c.date, ecom);
     if (c.date >= yearStart && c.date <= cutoff) cur[c.date.getUTCMonth()].ecommerce += ecom;
     else if (c.date >= lastStart && c.date <= lastEnd) addPrev(c.date, ecom);
   }
@@ -162,6 +181,7 @@ export async function computeYearOverview(year: number): Promise<YearOverview> {
   );
 
   const firstPrev = lastYearFirst as Date | null;
+  const firstAll = allTimeFirst as Date | null;
   return {
     year,
     months,
@@ -177,5 +197,6 @@ export async function computeYearOverview(year: number): Promise<YearOverview> {
     ma3,
     channelTotals,
     lastYearFirstDataDate: firstPrev ? firstPrev.toISOString().slice(0, 10) : null,
+    allTime: { total: allTimeTotal, firstDate: firstAll ? firstAll.toISOString().slice(0, 10) : null },
   };
 }

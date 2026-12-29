@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarCheck, ChevronLeft, ChevronRight, Gauge, Target, TrendingDown, TrendingUp, Trophy, Minus } from "lucide-react";
+import { Sparkles, CalendarCheck, ChevronLeft, ChevronRight, Gauge, Target, TrendingDown, TrendingUp, Trophy, Minus } from "lucide-react";
 import { HeroStat, StatTile, tbodyRow, tfootRow, theadRow } from "@/components/ui/FinanceUI";
 import { formatBaht, formatPercent } from "@/lib/format";
 import YearBarChart from "@/components/charts/YearBarChart";
@@ -7,6 +7,12 @@ import LineChart from "@/components/charts/LineChart";
 import type { YearOverview as YearData } from "@/lib/yearOverview";
 
 const MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+
+const THAI_MONTHS_FULL = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+function formatThaiDateIso(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${THAI_MONTHS_FULL[m - 1]} ${y + 543}`;
+}
 
 function Change({ value }: { value: number | null }) {
   if (value === null) return <span className="text-xs text-gray-400">-</span>;
@@ -33,6 +39,21 @@ export default function YearOverview({ d, month }: { d: YearData; month: number 
 
   return (
     <section className="mb-8">
+      {/* ตัวเลขใหญ่สุดของหน้า: ยอดขายสะสมทั้งหมดตั้งแต่เริ่มมีข้อมูล (ไม่ขึ้นกับปี/เดือนที่เลือก) */}
+      <div className="relative mb-6 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 via-indigo-600 to-violet-600 p-6 text-white shadow-lg sm:p-8">
+        <Sparkles className="absolute -right-6 -top-6 h-40 w-40 opacity-15" />
+        <p className="text-sm font-medium opacity-90">ยอดขายรวมทั้งหมด</p>
+        <p className="mt-1 text-4xl font-extrabold tracking-tight sm:text-5xl">
+          {formatBaht(d.allTime.total)} <span className="text-xl font-semibold opacity-80 sm:text-2xl">บาท</span>
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2 text-xs">
+          {d.allTime.firstDate && (
+            <span className="rounded-full bg-white/15 px-3 py-1">ตั้งแต่ {formatThaiDateIso(d.allTime.firstDate)} ถึงวันนี้</span>
+          )}
+          <span className="rounded-full bg-white/15 px-3 py-1">ทุกช่องทาง: หน้าร้าน · Delivery · E-Commerce · Event</span>
+        </div>
+      </div>
+
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Link href={`/dashboard?year=${d.year - 1}&month=${month}`} className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm hover:bg-gray-50" aria-label="ปีก่อน">
