@@ -8,12 +8,6 @@ import type { YearOverview as YearData } from "@/lib/yearOverview";
 
 const MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
-const THAI_MONTHS_FULL = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
-function formatThaiDateIso(iso: string) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return `${d} ${THAI_MONTHS_FULL[m - 1]} ${y + 543}`;
-}
-
 function Change({ value }: { value: number | null }) {
   if (value === null) return <span className="text-xs text-gray-400">-</span>;
   const up = value >= 0;
@@ -48,9 +42,6 @@ export default function YearOverview({ d, month }: { d: YearData; month: number 
           {formatBaht(d.allTime.total)} <span className="text-xl font-semibold sm:text-2xl">บาท</span>
         </p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs">
-          {d.allTime.firstDate && (
-            <span className="rounded-full bg-white/10 px-3 py-1 text-gray-200">ตั้งแต่ {formatThaiDateIso(d.allTime.firstDate)}</span>
-          )}
           <span className="rounded-full bg-white/10 px-3 py-1 text-gray-200">ทุกช่องทาง: หน้าร้าน · Delivery · E-Commerce · Event</span>
         </div>
       </div>
