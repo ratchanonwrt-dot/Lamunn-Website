@@ -40,17 +40,18 @@ export default function YearOverview({ d, month }: { d: YearData; month: number 
   return (
     <section className="mb-8">
       {/* ตัวเลขใหญ่สุดของหน้า: ยอดขายสะสมทั้งหมดตั้งแต่เริ่มมีข้อมูล (ไม่ขึ้นกับปี/เดือนที่เลือก) */}
-      <div className="relative mb-6 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 via-indigo-600 to-violet-600 p-6 text-white shadow-lg sm:p-8">
-        <Sparkles className="absolute -right-6 -top-6 h-40 w-40 opacity-15" />
-        <p className="text-sm font-medium opacity-90">ยอดขายรวมทั้งหมด</p>
-        <p className="mt-1 text-4xl font-extrabold tracking-tight sm:text-5xl">
-          {formatBaht(d.allTime.total)} <span className="text-xl font-semibold opacity-80 sm:text-2xl">บาท</span>
+      {/* พื้นเข้ม + ตัวเลขสีทอง ให้ต่างจากการ์ดสีน้ำเงินอื่นในหน้าชัด ๆ */}
+      <div className="relative mb-6 overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-gray-900 to-slate-800 p-6 text-white shadow-xl ring-1 ring-amber-400/30 sm:p-8">
+        <Sparkles className="absolute -right-6 -top-6 h-40 w-40 text-amber-300 opacity-20" />
+        <p className="text-sm font-semibold uppercase tracking-wider text-amber-300">ยอดขายรวมทั้งหมด</p>
+        <p className="mt-1 bg-gradient-to-r from-amber-200 via-yellow-300 to-amber-400 bg-clip-text text-4xl font-extrabold tracking-tight text-transparent sm:text-6xl">
+          {formatBaht(d.allTime.total)} <span className="text-xl font-semibold sm:text-2xl">บาท</span>
         </p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs">
           {d.allTime.firstDate && (
-            <span className="rounded-full bg-white/15 px-3 py-1">ตั้งแต่ {formatThaiDateIso(d.allTime.firstDate)} ถึงวันนี้</span>
+            <span className="rounded-full bg-white/10 px-3 py-1 text-gray-200">ตั้งแต่ {formatThaiDateIso(d.allTime.firstDate)}</span>
           )}
-          <span className="rounded-full bg-white/15 px-3 py-1">ทุกช่องทาง: หน้าร้าน · Delivery · E-Commerce · Event</span>
+          <span className="rounded-full bg-white/10 px-3 py-1 text-gray-200">ทุกช่องทาง: หน้าร้าน · Delivery · E-Commerce · Event</span>
         </div>
       </div>
 
