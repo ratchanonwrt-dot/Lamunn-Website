@@ -846,6 +846,14 @@ model AccPartner {
   note      String?
   isActive  Boolean        @default(true)
 
+  // ใช้ตอนตรวจบิล (รายการต้องชำระ) — บิลที่ชื่อหรือเลขผู้เสียภาษีตรงจะได้ค่าจากที่นี่
+  nickname      String? // ชื่อที่เราเรียก บางบิลพิมพ์ชื่อร้านแทนชื่อบริษัท
+  bankName      String?
+  bankAccountNo String?
+  payCategory   String?
+  payPurpose    String?
+  storeIds      String[] @default([]) // Branch.id ของสาขาเราที่เช่ากับรายนี้ สาขาเครดิตเทอมเชื่อมจากหน้าวางบิลให้เอง ไม่ต้องใส่
+
   lines               AccJournalLine[]
   purchaseTaxInvoices AccPurchaseTaxInvoice[]
   whtCertificates     AccWhtCertificate[]
@@ -1634,13 +1642,13 @@ model AccPayableItem {
   description String
   category    String
   amount      Decimal    @db.Decimal(15, 2)
+  rentExtra   Boolean    @default(false) // ค่าอื่นที่ห้างรวมมาในบิลค่าเช่า ไม่เอาไปเทียบกับ POS แม้หมวดเดียวกัน (เช่น ค่าส่วนกลาง)
 
   @@unique([payableId, seq])
   @@map("acc_payable_items")
 }
 
-// สมุดคู่ค้าของระบบโอนเงิน: บิลที่ชื่อตรงจะได้หมวด เลขบัญชี และข้อความ "ค่าอะไร" จากที่นี่
-// รายเดียวมีได้หลายที่อยู่ เช่น ห้างเดียวหลายสาขา
+// เลิกใช้แล้ว: ย้ายไปรวมกับ AccPartner เก็บตารางเดิมไว้เผื่อต้องย้อนดูข้อมูลก่อนย้าย
 model AccPayableVendor {
   id            String   @id @default(cuid())
   name          String // ชื่อที่พนักงานเรียก
@@ -1660,6 +1668,19 @@ model AccPayableVendor {
   @@unique([companyKey, addressKey])
   @@index([nameKey])
   @@map("acc_payable_vendors")
+}
+
+// หมวดค่าใช้จ่ายที่พนักงานแก้เองได้ บิลเก็บ key ไว้ จึงเปลี่ยนชื่อได้โดยบิลเก่าไม่ต้องแก้ตาม
+model AccPayableCategory {
+  key       String   @id
+  groupKey  String // กลุ่มใน CATEGORY_GROUPS
+  label     String
+  seq       Int
+  isActive  Boolean  @default(true) // false = เลิกใช้ เลือกใหม่ไม่ได้ แต่บิลเก่ายังแสดงชื่อได้
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("acc_payable_categories")
 }
 
 // ใครอนุมัติ / ใครตั้งโอน — แยกจาก RolePermission เพราะต้องกำหนดเป็นรายคน ไม่ใช่รายตำแหน่ง

@@ -2,13 +2,22 @@ import { prisma, Prisma, type AccPayableSource } from "@lamunn/db-finance";
 import { fmtSatang, toBaht, toSatang } from "../money";
 import { extractBills, sniffMime, type ExtractedBill } from "./claude";
 import type { PayableActor } from "./access";
-import { isCategory } from "./categories";
+import type { Category } from "./categories";
 import { checkRents } from "./rent";
-import { isRentBill, type RentKind } from "./rentLogic";
+import { isRentBill, isRentExtra, RENT_CATEGORY, type RentKind } from "./rentLogic";
 import { unlockPdf } from "./pdfUnlock";
-import { accountDigits, dedupeKeyOf, invoiceKeyOf, LOCKED_FILE, normalizeAddress, normalizePayee, pickVendor } from "./logic";
+import { loadPartners, partnerFor, partnersOf, type Partner } from "./partners";
+import { accountDigits, dedupeKeyOf, invoiceKeyOf, LOCKED_FILE, normalizePayee, pickVendor } from "./logic";
 
 export type Tx = Prisma.TransactionClient;
+/** รวมหมวดที่เลิกใช้แล้วด้วย (isActive: false) บิลเก่าจะได้ยังมีชื่อหมวด */
+export const loadCategories = (db: Tx = prisma): Promise<Category[]> => db.accPayableCategory.findMany({ orderBy: { seq: "asc" }, select: { key: true, groupKey: true, label: true, isActive: true } });
+
+async function assertCategories(keys: (string | null)[]): Promise<void> {
+  const wanted = Array.from(new Set(keys.filter((key): key is string => Boolean(key))));
+  if (wanted.length && (await prisma.accPayableCategory.count({ where: { key: { in: wanted } } })) !== wanted.length) throw new PayableError("ไม่พบหมวดที่เลือก กรุณาเลือกหมวดใหม่");
+}
+
 type Extractor = (data: Buffer, mimeType: string) => Promise<ExtractedBill[]>;
 
 /** ข้อผิดพลาดที่ผู้ใช้แก้เองได้ — API ส่งข้อความนี้ถึงหน้าจอ ส่วน error อื่นถือเป็นบั๊ก */
@@ -97,23 +106,21 @@ export interface CreatedPayable {
   duplicate: boolean;
 }
 
-type Vendor = Prisma.AccPayableVendorGetPayload<object>;
-
-/** บิลพิมพ์ได้ทั้งชื่อร้านและชื่อบริษัท จึงหาทั้งสองช่อง แล้วใช้กุญแจชื่อบริษัทเป็นตัวกลาง
+/** บิลพิมพ์ได้ทั้งชื่อร้านและชื่อบริษัท จึงหาทั้งสองแบบ แล้วใช้กุญแจชื่อบริษัทเป็นตัวกลาง
  * ไม่งั้นบิลใบเดียวกันที่พิมพ์คนละชื่อจะหลุดการกันซ้ำ */
-async function findVendors(tx: Tx, payeeName: string): Promise<{ vendors: Vendor[]; payeeKey: string }> {
+async function findVendors(tx: Tx, payeeName: string, taxId: string | null): Promise<{ vendors: Partner[]; payeeKey: string }> {
   const key = normalizePayee(payeeName);
-  const vendors = await tx.accPayableVendor.findMany({ where: { OR: [{ companyKey: key }, { nameKey: key }] } });
+  const vendors = partnersOf(await loadPartners(tx), key, taxId);
   return { vendors, payeeKey: sameValue(vendors, "companyKey") ?? key };
 }
 
 /** ค่าที่ทุกแถวของคู่ค้ารายนี้ตรงกัน ใช้เมื่อรู้ว่าเป็นรายไหนแต่ไม่รู้ว่าสาขาไหน */
-function sameValue<K extends "companyKey" | "category" | "bankAccountNo">(vendors: Vendor[], field: K): Vendor[K] | null {
+function sameValue<K extends "companyKey" | "payCategory" | "bankAccountNo">(vendors: Partner[], field: K): Partner[K] | null {
   return vendors.length > 0 && vendors.every((v) => v[field] === vendors[0][field]) ? vendors[0][field] : null;
 }
 
 /** บัญชีปลายทางเปลี่ยนจากที่เคยใช้ = รูปแบบการหลอกโอนเงินที่พบบ่อยที่สุด ต้องเตือนก่อนอนุมัติ */
-async function bankWarning(tx: Tx, vendors: Vendor[], payeeKey: string, payeeTaxId: string | null, account: string | null): Promise<string | null> {
+async function bankWarning(tx: Tx, vendors: Partner[], payeeKey: string, payeeTaxId: string | null, account: string | null): Promise<string | null> {
   const digits = accountDigits(account);
   if (digits.length < 8) return null;
   // เลขที่คนกรอกไว้ในสมุดคู่ค้าเชื่อถือได้กว่าเลขที่เคยเห็นในบิลเก่า
@@ -166,14 +173,18 @@ async function createPayable(
   bill: ExtractedBill,
   meta: { source: AccPayableSource; inboxId?: string; createdBy?: string | null; isAdvance?: boolean; items?: PayableItemInput[] }
 ): Promise<CreatedPayable> {
-  const { vendors, payeeKey } = await findVendors(tx, bill.payeeName);
+  const { vendors, payeeKey } = await findVendors(tx, bill.payeeName, bill.payeeTaxId);
   const dedupeKey = dedupeKeyOf(payeeKey, bill.amountSatang);
-  const vendor = pickVendor(vendors, bill.payeeAddress);
+  const vendor = partnerFor(vendors, bill.payeeAddress);
+  // ข้อความผูกกับที่อยู่ ("ค่าเช่าสาขาบางนา") จึงใช้เฉพาะตอนที่อยู่ตรง ไม่ใช้กับบิลของที่อื่น
   // พิมพ์เอง = พนักงานตั้งใจเขียนข้อความนี้ อย่าเอาข้อความในสมุดไปทับ
-  const purpose = (meta.source === "MANUAL" ? null : vendor?.purpose) || bill.purpose;
+  const purpose = (meta.source === "MANUAL" ? null : pickVendor(vendors, bill.payeeAddress)?.payPurpose) || bill.purpose;
   const items = meta.items ?? [];
   assertItemsTotal(items, bill.amountSatang);
-  const category = items.length ? null : (meta.source === "MANUAL" && bill.category) || vendor?.category || sameValue(vendors, "category") || bill.category || null;
+  // หมวดที่เลิกใช้แล้วแต่คู่ค้ายังจำอยู่ ไม่เอามาใส่บิลใหม่
+  const active = new Set((await loadCategories(tx)).filter((c) => c.isActive).map((c) => c.key));
+  const offers = [meta.source === "MANUAL" ? bill.category : null, vendor?.payCategory, sameValue(vendors.filter((v) => v.payCategory), "payCategory"), bill.category];
+  const category = items.length ? null : offers.find((key) => key && active.has(key)) ?? null;
   // บิลไม่พิมพ์เลขบัญชี ใช้เลขจากสมุดคู่ค้า ถ้ารายเดียวมีหลายบัญชีและไม่รู้ว่าสาขาไหน ปล่อยว่างให้คนเลือก
   const account = bill.bankAccountNo ? null : vendor ?? (sameValue(vendors, "bankAccountNo") ? vendors[0] : null);
   const warning = await bankWarning(tx, vendors, payeeKey, bill.payeeTaxId, bill.bankAccountNo);
@@ -224,8 +235,8 @@ async function createPayable(
 /** อ่านไฟล์หนึ่งไฟล์ด้วย AI แล้วสร้างรายการ — เรียกซ้ำได้ปลอดภัย รายการถูกสร้างพร้อมกับปิดสถานะไฟล์ใน transaction เดียว */
 const readBills: Extractor = async (data, mimeType) => {
   // ให้ AI เลือกจากชื่อสาขาจริง เพราะบิลห้างพิมพ์ชื่อไทย แต่ระบบเก็บชื่ออังกฤษ เทียบตัวอักษรกันไม่ได้
-  const branches = await prisma.branch.findMany({ select: { name: true }, orderBy: { sortOrder: "asc" } });
-  return extractBills(data, mimeType, branches.map((b) => b.name));
+  const [branches, categories] = await Promise.all([prisma.branch.findMany({ select: { name: true }, orderBy: { sortOrder: "asc" } }), loadCategories()]);
+  return extractBills(data, mimeType, branches.map((b) => b.name), categories);
 };
 
 /** ลองรหัสที่เคยใส่ไว้ทั้งหมด รวมไฟล์ที่ไม่ตั้งรหัสเปิด (ล็อกแค่การแก้ไข) และเลขทะเบียนบริษัทที่ห้างนิยมใช้เป็นรหัส */
@@ -314,6 +325,7 @@ export function countWaitingInbox(): Promise<number> {
 
 export async function createManualPayable(bill: ExtractedBill, createdBy: string, split: { isAdvance?: boolean; items?: PayableItemInput[] } = {}): Promise<CreatedPayable> {
   if (split.isAdvance && !split.items?.length) throw new PayableError("กรุณาใส่รายการที่กรรมการสำรองจ่ายอย่างน้อย 1 รายการ");
+  await assertCategories([bill.category ?? null, ...(split.items ?? []).map((i) => i.category)]);
   return prisma.$transaction((tx) => createPayable(tx, bill, { source: "MANUAL", createdBy, ...split }));
 }
 
@@ -323,6 +335,8 @@ export interface PayableItemInput {
   description: string;
   category: string;
   amountSatang: number;
+  /** ค่าอื่นในบิลค่าเช่า ไม่เอาไปเทียบกับ POS */
+  rentExtra?: boolean;
 }
 
 function assertItemsTotal(items: PayableItemInput[], amountSatang: number): void {
@@ -332,7 +346,7 @@ function assertItemsTotal(items: PayableItemInput[], amountSatang: number): void
 }
 
 const toItemRows = (payableId: string, items: PayableItemInput[]) =>
-  items.map((item, seq) => ({ payableId, seq, description: item.description, category: item.category, amount: toBaht(item.amountSatang) }));
+  items.map((item, seq) => ({ payableId, seq, description: item.description, category: item.category, amount: toBaht(item.amountSatang), rentExtra: item.rentExtra ?? false }));
 
 // ---------- ตรวจ / อนุมัติ ----------
 
@@ -351,11 +365,12 @@ export interface PayableEdit {
 }
 
 export async function editPayable(id: string, edit: PayableEdit): Promise<void> {
-  const row = await prisma.accPayable.findUnique({ where: { id }, select: { dedupeKey: true, payeeTaxId: true } });
+  const row = await prisma.accPayable.findUnique({ where: { id }, select: { dedupeKey: true, payeeTaxId: true, payeeName: true } });
   if (!row) throw new PayableError("ไม่พบรายการ");
   // รายการที่คนยืนยันแล้วว่าไม่ซ้ำมี "#id" ต่อท้ายกุญแจ ต้องคงไว้ ไม่งั้นแก้คำผิดแล้วจะชนรายการเดิมอีก
   assertItemsTotal(edit.items, edit.amountSatang);
-  const { payeeKey } = await findVendors(prisma, edit.payeeName);
+  await assertCategories([edit.category, ...edit.items.map((i) => i.category)]);
+  const { payeeKey } = await findVendors(prisma, edit.payeeName, edit.payeeName === row.payeeName ? row.payeeTaxId : null);
   const base = dedupeKeyOf(payeeKey, edit.amountSatang);
   const confirmed = Boolean(row.dedupeKey?.endsWith(`#${id}`));
   const dedupeKey = confirmed ? `${base}#${id}` : base;
@@ -395,14 +410,15 @@ export async function editPayable(id: string, edit: PayableEdit): Promise<void> 
 
 type Remember = false | "vendor" | "vendor+purpose";
 
-export const approvePayable = (id: string, actor: PayableActor, remember: Remember = false) => settle(id, actor, remember, false);
+/** rentNote: เหตุผลที่อนุมัติทั้งที่ค่าเช่าไม่ตรงหรือเทียบไม่ได้ — คืน id คู่ค้าที่สร้างใหม่ (ถ้ามี) */
+export const approvePayable = (id: string, actor: PayableActor, remember: Remember = false, rentNote: string | null = null) => settle(id, actor, remember, false, rentNote);
 
 /** บิลที่จ่ายไปแล้วนอกระบบ (โอนด่วน เงินสด หักบัญชี): ปิดบิลโดยไม่เข้ารอบตั้งโอน ไม่งั้นจะถูกโอนซ้ำ
- * ค่าเช่าที่ยอดไม่ตรงก็บันทึกได้ เพราะเงินออกไปแล้ว การห้ามมีแต่ทำให้บิลค้าง */
-export const markPaid = (id: string, actor: PayableActor, remember: Remember = false) => settle(id, actor, remember, true);
+ * ค่าเช่าที่ยอดไม่ตรงไม่ต้องใส่เหตุผล เพราะเงินออกไปแล้ว */
+export const markPaid = (id: string, actor: PayableActor, remember: Remember = false) => settle(id, actor, remember, true, null);
 
-async function settle(id: string, actor: PayableActor, remember: Remember, paid: boolean): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+async function settle(id: string, actor: PayableActor, remember: Remember, paid: boolean, rentNote: string | null): Promise<string | null> {
+  return prisma.$transaction(async (tx) => {
     const row = await tx.accPayable.findUnique({ where: { id }, include: { items: true } });
     if (!row) throw new PayableError("ไม่พบรายการ");
     if (!row.purpose.trim()) throw new PayableError("กรุณาระบุก่อนว่าเป็นค่าอะไร");
@@ -415,15 +431,15 @@ async function settle(id: string, actor: PayableActor, remember: Remember, paid:
     }
     // คำนวณใหม่ตรงนี้ ไม่เชื่อผลจากหน้าจอ เพราะยอด POS หรือบิลใบอื่นของสาขาอาจเพิ่งเปลี่ยน
     const rent = isRentBill(row) ? (await checkRents([row], tx)).get(id)! : null;
-    if (!paid && rent && rent.state !== "match") {
-      throw new PayableError(rent.state === "unknown" ? `ยังเทียบค่าเช่าไม่ได้ จึงอนุมัติไม่ได้: ${rent.hints[0]}` : "ค่าเช่าไม่ตรงกับยอดที่คำนวณจาก POS จึงอนุมัติไม่ได้");
+    if (!paid && rent && rent.state !== "match" && !rentNote) {
+      throw new PayableError(rent.state === "unknown" ? `ยังเทียบค่าเช่าไม่ได้ (${rent.hints[0]}) กรุณาเขียนเหตุผลก่อนอนุมัติ` : "ค่าเช่าไม่ตรงกับยอดที่คำนวณจาก POS กรุณาเขียนเหตุผลก่อนอนุมัติ");
     }
     const rentData = rent && {
       rentBranchId: rent.branchId,
       rentMonth: rent.month,
       rentKind: rent.kind === "FULL" ? null : rent.kind,
       rentExpected: rent.expectedSatang === null ? null : toBaht(rent.expectedSatang),
-      rentNote: null,
+      rentNote: rent.state === "match" ? null : rentNote,
     };
     const result = await tx.accPayable.updateMany({
       // updatedAt: ถ้ามีคนแก้ยอดระหว่างที่อีกคนกดอนุมัติ ต้องไม่อนุมัติยอดที่ผู้อนุมัติไม่ได้เห็น
@@ -438,13 +454,14 @@ async function settle(id: string, actor: PayableActor, remember: Remember, paid:
       },
     });
     if (result.count === 0) throw new PayableError("รายการนี้เปลี่ยนสถานะไปแล้ว กรุณารีเฟรช");
-    if (remember) await rememberVendor(tx, row, remember === "vendor+purpose", actor.staffName);
+    const store = rent?.state === "match" ? rent.branchId : null;
+    return remember || store ? rememberVendor(tx, row, remember, store) : null;
   }, { timeout: 15_000 });
 }
 
 /** แก้หมวดได้ทุกสถานะ รวมถึงหลังโอนแล้ว เพราะเลือกผิดมักมารู้ตอนดูหน้าสรุป — ไม่กระทบยอดเงิน */
 export async function setCategory(id: string, category: string, itemId?: string): Promise<void> {
-  if (!isCategory(category)) throw new PayableError("กรุณาเลือกหมวดค่าใช้จ่าย");
+  await assertCategories([category]);
   const result = itemId
     ? await prisma.accPayableItem.updateMany({ where: { id: itemId, payableId: id }, data: { category } })
     : await prisma.accPayable.updateMany({ where: { id, items: { none: {} } }, data: { category } });
@@ -461,61 +478,95 @@ export async function setRentTarget(id: string, branchId: string, month: string)
 /** บอกว่าบิลนี้เป็นค่าเช่าทั้งเดือน เฉพาะ Minimum หรือเฉพาะส่วนเกิน (ห้างที่เก็บเดือนละสองบิล) */
 export const setRentKind = (id: string, kind: RentKind) => transition(id, "PENDING", { rentKind: kind === "FULL" ? null : kind });
 
-// ---------- สมุดคู่ค้า ----------
+/** ห้างรวมค่าอื่นมาในบิลค่าเช่า: หักออกเป็นรายการย่อย ที่เหลือคือค่าเช่าที่เอาไปเทียบกับ POS */
+export async function setRentExtras(id: string, extras: PayableItemInput[]): Promise<void> {
+  await assertCategories(extras.map((i) => i.category));
+  await prisma.$transaction(async (tx) => {
+    const row = await tx.accPayable.findUnique({ where: { id }, include: { items: { orderBy: { seq: "asc" } } } });
+    if (!row || !isRentBill(row)) throw new PayableError("ไม่พบบิลค่าเช่านี้");
+    const rentSatang = toSatang(row.amount) - extras.reduce((sum, i) => sum + i.amountSatang, 0);
+    if (rentSatang <= 0) throw new PayableError("ค่าอื่นรวมกันต้องน้อยกว่ายอดบิล");
+    const result = await tx.accPayable.updateMany({ where: { id, status: "PENDING", updatedAt: row.updatedAt }, data: { category: extras.length ? null : RENT_CATEGORY } });
+    if (result.count === 0) throw new PayableError("รายการนี้เปลี่ยนไปแล้ว กรุณารีเฟรช");
+    await tx.accPayableItem.deleteMany({ where: { payableId: id } });
+    if (!extras.length) return;
+    const description = row.items.find((i) => !isRentExtra(i))?.description ?? "ค่าเช่า";
+    await tx.accPayableItem.createMany({ data: toItemRows(id, [{ description, category: RENT_CATEGORY, amountSatang: rentSatang }, ...extras.map((i) => ({ ...i, rentExtra: true }))]) });
+  });
+}
 
-export interface VendorInput {
-  name: string;
-  companyName: string;
-  address: string;
+// ---------- คู่ค้า (ทะเบียนเดียวกับบัญชี) ----------
+
+export interface PartnerBilling {
+  nickname: string | null;
   bankName: string | null;
   bankAccountNo: string | null;
-  category: string | null;
-  purpose: string | null;
+  payCategory: string | null;
+  payPurpose: string | null;
+  storeIds: string[];
 }
 
-const vendorData = (input: VendorInput) => ({
-  ...input,
-  nameKey: normalizePayee(input.name),
-  companyKey: normalizePayee(input.companyName),
-  addressKey: normalizeAddress(input.address),
-});
-
-export async function saveVendor(input: VendorInput, createdBy: string, id?: string): Promise<void> {
-  try {
-    if (id) await prisma.accPayableVendor.update({ where: { id }, data: vendorData(input) });
-    else await prisma.accPayableVendor.create({ data: { ...vendorData(input), createdBy } });
-    if (input.category) {
-      // บิลของรายนี้ที่รอตรวจอยู่แล้วได้หมวดทันที ไม่ต้องไล่เลือกซ้ำ
-      const { companyKey, nameKey } = vendorData(input);
-      await prisma.accPayable.updateMany({
-        where: { payeeKey: { in: [companyKey, nameKey] }, status: { in: ["PENDING", "DUPLICATE"] }, category: null, items: { none: {} } },
-        data: { category: input.category },
-      });
-    }
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      if (error.code === "P2002") throw new PayableError("มีคู่ค้าชื่อบริษัทและที่อยู่นี้อยู่แล้ว");
-      if (error.code === "P2025") throw new PayableError("คู่ค้ารายนี้ถูกลบไปแล้ว กรุณารีเฟรช");
-    }
-    throw error;
+export async function savePartnerBilling(id: string, input: PartnerBilling): Promise<{ name: string }> {
+  await assertCategories([input.payCategory]);
+  const known = await prisma.branch.count({ where: { id: { in: input.storeIds } } });
+  if (known !== new Set(input.storeIds).size) throw new PayableError("ไม่พบสาขาที่เลือก กรุณารีเฟรช");
+  const result = await prisma.accPartner.updateMany({ where: { id }, data: input });
+  if (result.count === 0) throw new PayableError("คู่ค้ารายนี้ถูกลบไปแล้ว กรุณารีเฟรช");
+  const partner = await prisma.accPartner.findUniqueOrThrow({ where: { id }, select: { name: true, taxId: true } });
+  if (input.payCategory) {
+    // บิลของรายนี้ที่รอตรวจอยู่แล้วได้หมวดทันที ไม่ต้องไล่เลือกซ้ำ
+    const keys = [partner.name, input.nickname].flatMap((name) => (name ? [normalizePayee(name)] : []));
+    await prisma.accPayable.updateMany({
+      where: {
+        OR: [{ payeeKey: { in: keys } }, ...(accountDigits(partner.taxId).length === 13 ? [{ payeeTaxId: partner.taxId }] : [])],
+        status: { in: ["PENDING", "DUPLICATE"] },
+        category: null,
+        items: { none: {} },
+      },
+      data: { category: input.payCategory },
+    });
   }
+  return { name: partner.name };
 }
 
-/** จำจากบิลที่เพิ่งอนุมัติ: อัปเดตแถวเดิมของคู่ค้าถ้ามี ช่องที่บิลไม่มีให้คงค่าเดิมไว้ */
-async function rememberVendor(tx: Tx, bill: Prisma.AccPayableGetPayload<object>, withPurpose: boolean, createdBy: string): Promise<void> {
-  const { vendors } = await findVendors(tx, bill.payeeName);
-  const address = bill.payeeAddress?.trim() ?? "";
-  const learned = {
-    ...(bill.bankAccountNo && { bankName: bill.bankName, bankAccountNo: bill.bankAccountNo }),
-    ...(bill.category && { category: bill.category }),
-    ...(withPurpose && { purpose: bill.purpose }),
-  };
-  const existing = pickVendor(vendors, address);
-  if (existing) await tx.accPayableVendor.update({ where: { id: existing.id }, data: learned });
-  else {
-    const base = { name: bill.payeeName, companyName: bill.payeeName, address, bankName: null, bankAccountNo: null, category: null, purpose: null };
-    await tx.accPayableVendor.create({ data: { ...vendorData({ ...base, ...learned }), createdBy } });
+/** จำจากบิลที่เพิ่งอนุมัติลงทะเบียนคู่ค้า ช่องที่บิลไม่มีให้คงค่าเดิมไว้
+ * store: สาขาที่ค่าเช่าตรงแล้ว บิลหน้าจะรู้เองว่าเป็นของสาขาไหน */
+async function rememberVendor(tx: Tx, bill: Prisma.AccPayableGetPayload<object>, remember: Remember, store: string | null): Promise<string | null> {
+  const { vendors } = await findVendors(tx, bill.payeeName, bill.payeeTaxId);
+  const target = partnerFor(vendors, bill.payeeAddress);
+  const learned = remember
+    ? {
+        ...(bill.bankAccountNo && { bankName: bill.bankName, bankAccountNo: bill.bankAccountNo }),
+        ...(bill.category && { payCategory: bill.category }),
+        ...(remember === "vendor+purpose" && { payPurpose: bill.purpose }),
+      }
+    : {};
+  if (target) {
+    const storeIds = store && !target.storeIds.includes(store) ? [...target.storeIds, store] : target.storeIds;
+    await tx.accPartner.update({ where: { id: target.id }, data: { ...learned, storeIds } });
+    return null;
   }
+  if (!remember) return null;
+  if (vendors.length > 0) {
+    // รู้ว่าบริษัทไหนแต่ไม่รู้ว่าสาขาภาษีไหน จำได้แค่หมวด ส่วนเลขบัญชีอาจต่างกันตามสาขา
+    if (bill.category) await tx.accPartner.updateMany({ where: { id: { in: vendors.map((v) => v.id) }, payCategory: null }, data: { payCategory: bill.category } });
+    return null;
+  }
+  const address = bill.payeeAddress?.trim() || null;
+  const created = await tx.accPartner.create({
+    data: {
+      name: bill.payeeName,
+      type: "CREDITOR",
+      taxId: accountDigits(bill.payeeTaxId).length === 13 ? accountDigits(bill.payeeTaxId) : null,
+      address,
+      ...learned,
+      storeIds: store ? [store] : [],
+      // เอกสารภาษีอ่านที่อยู่จากตารางสาขาของคู่ค้า เหมือนตอนเพิ่มจากหน้าคู่ค้า
+      ...(address && { branches: { create: { branchTag: "สำนักงานใหญ่", address, isDefault: true } } }),
+    },
+    select: { id: true },
+  });
+  return created.id;
 }
 
 async function transition(id: string, from: Prisma.AccPayableWhereInput["status"], data: Prisma.AccPayableUncheckedUpdateManyInput): Promise<void> {

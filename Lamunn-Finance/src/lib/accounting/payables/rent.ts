@@ -3,6 +3,7 @@ import { applyGpRateHistories } from "@/lib/gpRateHistory";
 import { computeRent } from "@/lib/rentCalc";
 import { toSatang } from "../money";
 import { normalizeAddress, shiftMonth, todayTH } from "./logic";
+import { linkMallStores, loadPartners, partnerFor, partnersOf } from "./partners";
 import { compareRent, findBranch, isRentKind, RENT_CATEGORY, type RentBasis, type RentCheck, type RentKind } from "./rentLogic";
 
 /** เงื่อนไขเดียวกับ isRentBill แต่ใช้กรองในฐานข้อมูล */
@@ -15,16 +16,16 @@ type Db = Prisma.TransactionClient;
 export type RentBill = Prisma.AccPayableGetPayload<{ include: { items: true } }>;
 const APPROVED: Prisma.AccPayableWhereInput["status"] = { in: ["APPROVED", "IN_ROUND", "SENT", "UNMATCHED", "PAID"] };
 
-/** บิลค่าเช่ามักรวมค่าน้ำไฟมาด้วย ถ้าแยกรายการไว้แล้วเทียบเฉพาะส่วนที่เป็นค่าเช่า */
+/** บิลค่าเช่ามักรวมค่าน้ำไฟและค่าส่วนกลางมาด้วย ถ้าแยกไว้แล้วเทียบเฉพาะส่วนที่เป็นค่าเช่า */
 export const rentPart = (bill: RentBill) =>
-  bill.items.length ? bill.items.filter((i) => i.category === RENT_CATEGORY).reduce((sum, i) => sum + toSatang(i.amount), 0) : toSatang(bill.amount);
+  bill.items.length ? bill.items.filter((i) => i.category === RENT_CATEGORY && !i.rentExtra).reduce((sum, i) => sum + toSatang(i.amount), 0) : toSatang(bill.amount);
 
 /** เทียบบิลค่าเช่ากับยอดที่คำนวณจาก POS ด้วยสูตรเดียวกับหน้า "ค่าเช่า" (อ่านอย่างเดียว)
  * รับ db เพื่อให้ตรวจซ้ำใน transaction ตอนอนุมัติได้โดยไม่แย่งการเชื่อมต่อฐานข้อมูล */
 export async function checkRents(bills: RentBill[], db: Db = prisma): Promise<Map<string, RentCheck>> {
   const checks = new Map<string, RentCheck>();
   if (bills.length === 0) return checks;
-  const branches = await db.branch.findMany({ include: { rentConfig: true } });
+  const branches = await db.branch.findMany({ include: { rentConfig: true, creditTermConfig: { select: { mallLegalName: true } } } });
   const learned = bills.some((b) => !b.rentBranchId)
     ? await db.accPayable.findMany({
         where: { payeeKey: { in: bills.map((b) => b.payeeKey) }, rentBranchId: { not: null }, payeeAddress: { not: null }, status: APPROVED },
@@ -34,15 +35,22 @@ export async function checkRents(bills: RentBill[], db: Db = prisma): Promise<Ma
       })
     : [];
 
+  const partners = bills.some((b) => !b.rentBranchId) ? await loadPartners(db) : [];
+  const mallStores = linkMallStores(partners, branches);
+
   const targets = bills.map((bill) => {
+    const partner = partnerFor(partnersOf(partners, bill.payeeKey, bill.payeeTaxId), bill.payeeAddress);
+    const linked = partner ? branches.filter((b) => partner.storeIds.includes(b.id) || mallStores.get(partner.id)?.includes(b.id)) : [];
     const address = normalizeAddress(bill.payeeAddress);
     const before = address && learned.find((l) => l.payeeKey === bill.payeeKey && normalizeAddress(l.payeeAddress) === address);
     const branch =
       branches.find((b) => b.id === bill.rentBranchId) ??
+      findBranch(linked, bill.purpose) ??
       findBranch(branches, bill.purpose) ??
       findBranch(branches, bill.payeeAddress) ??
       (before ? branches.find((b) => b.id === before.rentBranchId) : undefined) ??
-      null;
+      // บิลไม่บอกสาขา แต่คู่ค้ารายนี้ผูกกับสาขาเราแค่สาขาเดียว
+      (linked.length === 1 ? linked[0] : null);
     const config = branch?.rentConfig;
     const kindBlocked = !branch
       ? "เลือกสาขาก่อน"

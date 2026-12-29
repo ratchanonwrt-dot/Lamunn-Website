@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { useServerRefresh } from "./useServerRefresh";
+import PartnerBillingForm, { PartnerBillingSummary, type PartnerBillingValues, type StoreOption } from "./PartnerBillingForm";
 import PartnerBranchManager, { type PartnerBranchItem } from "./PartnerBranchManager";
 import { partnerAccountForType } from "@/lib/accounting/partnerAccounts";
 
@@ -18,6 +19,9 @@ export interface PartnerListItem {
   isActive: boolean;
   usedCount: number;
   branches: PartnerBranchItem[];
+  billing: PartnerBillingValues;
+  /** สาขาเครดิตเทอมที่เชื่อมให้เองจากหน้าวางบิล */
+  mallStoreIds: string[];
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -33,10 +37,11 @@ const TYPE_ORDER: PartnerListItem["type"][] = ["CREDITOR", "DEBTOR"];
  *
  * แก้/ปิดใช้/ลบ แล้วแถวเปลี่ยนบนจอทันทีที่ API ตอบ (แก้สำเนาในหน่วยความจำก่อน)
  * ส่วน router.refresh() วิ่งเบื้องหลังเพื่อ sync ข้อมูลจากเซิร์ฟเวอร์ตามมา — ไม่ต้องรอหน้าโหลดซ้ำ */
-export default function PartnerList({ partners, canEdit }: { partners: PartnerListItem[]; canEdit: boolean }) {
+export default function PartnerList({ partners, canEdit, canEditBilling, stores }: { partners: PartnerListItem[]; canEdit: boolean; canEditBilling: boolean; stores: StoreOption[] }) {
   const [items, setItems] = useState(partners);
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [billingId, setBillingId] = useState<string | null>(null);
   const [branchPartnerId, setBranchPartnerId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -51,7 +56,7 @@ export default function PartnerList({ partners, canEdit }: { partners: PartnerLi
   const filtered = useMemo(() => {
     if (!q) return items;
     return items.filter((p) =>
-      [p.name, p.taxId, p.phone, p.branchTag, p.note, p.address, ...p.branches.flatMap((branch) => [branch.branchTag, branch.address])]
+      [p.name, p.billing.nickname, p.billing.bankAccountNo, p.taxId, p.phone, p.branchTag, p.note, p.address, ...p.branches.flatMap((branch) => [branch.branchTag, branch.address])]
         .some((f) => (f ?? "").toLowerCase().includes(q))
     );
   }, [items, q]);
@@ -128,6 +133,7 @@ export default function PartnerList({ partners, canEdit }: { partners: PartnerLi
                           <td className="py-2 pl-4 text-gray-800">
                             <Highlight text={p.name} query={q} />
                             {!p.isActive && <span className="ml-2 text-xs font-normal text-gray-400">(ปิดใช้งาน)</span>}
+                            <PartnerBillingSummary billing={p.billing} mallStoreIds={p.mallStoreIds} stores={stores} />
                           </td>
                           <td className="py-2 text-xs text-gray-400">{p.phone ?? ""}</td>
                           <td className="py-2 font-mono text-xs text-gray-400">{p.taxId ?? ""}</td>
@@ -136,11 +142,12 @@ export default function PartnerList({ partners, canEdit }: { partners: PartnerLi
                           <td className="w-24 py-2 text-right text-xs text-gray-400">
                             {p.usedCount ? `${p.usedCount} รายการ` : ""}
                           </td>
-                          <td className="w-40 py-2 pr-4">
+                          <td className="w-52 py-2 pr-4">
                             {canEdit && (
                               <RowActions
                                 partner={p}
                                 onEdit={() => setEditingId(p.id)}
+                                onBilling={canEditBilling ? () => setBillingId((current) => current === p.id ? null : p.id) : undefined}
                                 onBranches={() => setBranchPartnerId((current) => current === p.id ? null : p.id)}
                                 onToggled={(isActive) => patch(p.id, { isActive })}
                                 onRemoved={() => remove(p.id)}
@@ -156,7 +163,24 @@ export default function PartnerList({ partners, canEdit }: { partners: PartnerLi
                           </td>
                         </tr>
                       ) : null;
-                      return [partnerRow, branchRow];
+                      const billingRow = billingId === p.id ? (
+                        <tr key={`${p.id}-billing`} className="border-b border-gray-100">
+                          <td colSpan={7} className="p-4 pt-1">
+                            <PartnerBillingForm
+                              partnerId={p.id}
+                              initial={p.billing}
+                              mallStoreIds={p.mallStoreIds}
+                              stores={stores}
+                              onSaved={(billing) => {
+                                patch(p.id, { billing });
+                                setBillingId(null);
+                              }}
+                              onCancel={() => setBillingId(null)}
+                            />
+                          </td>
+                        </tr>
+                      ) : null;
+                      return [partnerRow, billingRow, branchRow];
                     })}
                 </tbody>
               </table>
@@ -185,12 +209,14 @@ function Highlight({ text, query }: { text: string; query: string }) {
 function RowActions({
   partner,
   onEdit,
+  onBilling,
   onBranches,
   onToggled,
   onRemoved,
 }: {
   partner: PartnerListItem;
   onEdit: () => void;
+  onBilling?: () => void;
   onBranches: () => void;
   onToggled: (isActive: boolean) => void;
   onRemoved: () => void;
@@ -239,6 +265,11 @@ function RowActions({
       <button type="button" onClick={onEdit} className="text-xs text-brand-700 hover:underline">
         แก้ไข
       </button>
+      {onBilling && (
+        <button type="button" onClick={onBilling} className="whitespace-nowrap text-xs text-emerald-700 hover:underline">
+          ตรวจบิล
+        </button>
+      )}
       <button type="button" onClick={onBranches} className="whitespace-nowrap text-xs text-indigo-700 hover:underline">
         สาขา ({partner.branches.length})
       </button>

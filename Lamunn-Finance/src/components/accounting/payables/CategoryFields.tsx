@@ -1,11 +1,21 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import clsx from "clsx";
 import { Plus, Trash2 } from "lucide-react";
 import { fmtSatang } from "@/lib/accounting/money";
-import { CATEGORY_GROUPS } from "@/lib/accounting/payables/categories";
+import { CATEGORY_GROUPS, categoryLabel, categoryShort, type Category } from "@/lib/accounting/payables/categories";
 import { parseBaht } from "@/lib/accounting/payables/logic";
 import { inputCls, secondaryBtn } from "./ui";
+
+/** หมวดอยู่ในฐานข้อมูล หน้าเป็นคนโหลดแล้วส่งลงมาครั้งเดียว ช่องเลือกหมวดซึ่งอยู่ลึกหลายชั้นจะได้ไม่ต้องรับต่อกันมา */
+const Categories = createContext<Category[]>([]);
+export const CategoryProvider = ({ categories, children }: { categories: Category[]; children: React.ReactNode }) => <Categories.Provider value={categories}>{children}</Categories.Provider>;
+
+export function CategoryName({ value, short }: { value: string | null | undefined; short?: boolean }) {
+  const categories = useContext(Categories);
+  return <>{short ? categoryShort(categories, value) : categoryLabel(categories, value)}</>;
+}
 
 export function CategorySelect({ value, onChange, disabled, required, label = "หมวดค่าใช้จ่าย", className }: {
   value: string;
@@ -15,12 +25,14 @@ export function CategorySelect({ value, onChange, disabled, required, label = "�
   label?: string;
   className?: string;
 }) {
+  // หมวดที่เลิกใช้แล้วเลือกใหม่ไม่ได้ แต่บิลที่ใช้อยู่ต้องยังเห็นชื่อ
+  const categories = useContext(Categories).filter((c) => c.isActive || c.key === value);
   return (
     <select aria-label={label} required={required} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} className={clsx(inputCls, !value && "text-gray-600", className)}>
       <option value="" disabled={required}>เลือกหมวด</option>
       {CATEGORY_GROUPS.map((group) => (
         <optgroup key={group.key} label={group.label}>
-          {group.items.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          {categories.filter((c) => c.groupKey === group.key).map((c) => <option key={c.key} value={c.key}>{c.label}{!c.isActive && " (เลิกใช้แล้ว)"}</option>)}
         </optgroup>
       ))}
     </select>
@@ -31,12 +43,13 @@ export interface ItemForm {
   description: string;
   category: string;
   amount: string;
+  rentExtra?: boolean;
 }
 export const blankItem: ItemForm = { description: "", category: "", amount: "" };
 export const itemsTotal = (items: ItemForm[]) => items.reduce((sum, i) => sum + (parseBaht(i.amount) ?? 0), 0);
 
 /** แยกยอดเดียวเป็นหลายหมวด — target คือยอดบิลที่ต้องรวมให้ได้พอดี ส่วนกรรมการสำรองจ่ายไม่มี target เพราะยอดโอนมาจากผลรวม */
-export function ItemsEditor({ items, onChange, target }: { items: ItemForm[]; onChange: (items: ItemForm[]) => void; target?: number | null }) {
+export function ItemsEditor({ items, onChange, target, blank = blankItem, addLabel = "เพิ่มรายการย่อย" }: { items: ItemForm[]; onChange: (items: ItemForm[]) => void; target?: number | null; blank?: ItemForm; addLabel?: string }) {
   const total = itemsTotal(items);
   const left = target == null ? 0 : target - total;
   const set = (index: number, patch: Partial<ItemForm>) => onChange(items.map((item, i) => (i === index ? { ...item, ...patch } : item)));
@@ -53,7 +66,7 @@ export function ItemsEditor({ items, onChange, target }: { items: ItemForm[]; on
         ))}
       </ul>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <button type="button" className={secondaryBtn} onClick={() => onChange([...items, blankItem])}><Plus size={15} />เพิ่มรายการย่อย</button>
+        <button type="button" className={secondaryBtn} onClick={() => onChange([...items, blank])}><Plus size={15} />{addLabel}</button>
         <p className="text-right text-sm text-gray-700">
           รวม <b className="text-lg tabular-nums text-gray-900">{fmtSatang(total)}</b> บาท
           {left !== 0 && <span className="block font-medium text-red-700">{left > 0 ? `ยังขาดอีก ${fmtSatang(left)}` : `เกินยอดบิล ${fmtSatang(-left)}`} บาท</span>}

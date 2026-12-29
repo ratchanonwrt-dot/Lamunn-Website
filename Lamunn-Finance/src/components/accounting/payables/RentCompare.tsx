@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import clsx from "clsx";
 import { AlertTriangle, Check, ChevronDown } from "lucide-react";
-import { fmtSatang } from "@/lib/accounting/money";
+import { fmtSatang, toBaht } from "@/lib/accounting/money";
 import { monthLabel, shiftMonth } from "@/lib/accounting/payables/logic";
-import { RENT_KIND_LABEL, type RentCheck, type RentKind } from "@/lib/accounting/payables/rentLogic";
-import { inputCls } from "./ui";
+import { RENT_KIND_LABEL, RENT_TOLERANCE_SATANG, type RentCheck, type RentKind } from "@/lib/accounting/payables/rentLogic";
+import { blankItem, ItemsEditor, itemsTotal, type ItemForm } from "./CategoryFields";
+import { goBtn, inputCls, primaryBtn } from "./ui";
 
 const baht = (satang: number | null) => (satang === null ? "คำนวณไม่ได้" : fmtSatang(satang));
 
@@ -24,7 +26,7 @@ export function RentChip({ rent }: { rent: RentCheck }) {
 /** แจ้งเตือนบรรทัดเดียวบนบิล กดแล้วค่อยเห็นว่าคำนวณมาอย่างไร บิลอื่นในหน้าเดียวกันจะได้ไม่ถูกเบียด */
 export function RentNotice({ rent, open, onToggle }: { rent: RentCheck; open: boolean; onToggle: () => void }) {
   const good = rent.state === "match";
-  const text = good ? `ค่าเช่า${rentVerdict(rent)} อนุมัติได้` : rent.state === "unknown" ? "ยังเทียบค่าเช่าไม่ได้ อนุมัติไม่ได้" : `ค่าเช่าไม่ตรง ${rentVerdict(rent)} บาท อนุมัติไม่ได้`;
+  const text = good ? `ค่าเช่า${rentVerdict(rent)} อนุมัติได้` : rent.state === "unknown" ? "ยังเทียบค่าเช่าไม่ได้" : `ค่าเช่าไม่ตรง ${rentVerdict(rent)} บาท`;
   return (
     <button type="button" aria-expanded={open} onClick={onToggle} className={clsx("flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left", good ? "border-emerald-300 bg-emerald-50 text-emerald-900" : rent.state === "unknown" ? "border-amber-400 bg-amber-50 text-amber-950" : "border-red-300 bg-red-50 text-red-900")}>
       {good ? <Check size={20} strokeWidth={3} className="shrink-0" aria-hidden /> : <AlertTriangle size={20} className="shrink-0" aria-hidden />}
@@ -34,12 +36,36 @@ export function RentNotice({ rent, open, onToggle }: { rent: RentCheck; open: bo
   );
 }
 
+/** บอกว่าในบิลมีค่าอะไรรวมมาบ้าง หักออกแล้วที่เหลือต้องเท่าค่าเช่า จึงยืนยันได้ว่าค่าเช่าถูก */
+function RentExtras({ rent, saved, busy, onSave }: { rent: RentCheck; saved: ItemForm[]; busy: boolean; onSave: (items: ItemForm[]) => void }) {
+  const over = rent.state === "over";
+  // บิลเกินมักเกินเพราะค่าเดียว ใส่ยอดที่เกินไว้ให้เลย คนตรวจเหลือแค่บอกว่าเป็นค่าอะไร
+  const [items, setItems] = useState<ItemForm[]>(() => (over ? [...saved, { ...blankItem, amount: toBaht(rent.diffSatang!).toFixed(2) }] : saved));
+  const changed = JSON.stringify(items) !== JSON.stringify(saved);
+  const left = rent.diffSatang === null ? null : rent.diffSatang + itemsTotal(saved) - itemsTotal(items);
+  const matches = left !== null && Math.abs(left) <= RENT_TOLERANCE_SATANG;
+  return (
+    <form className="mt-4" onSubmit={(e) => { e.preventDefault(); onSave(items); }}>
+      <p className="mb-1 text-base font-bold text-gray-900">{over ? "ส่วนที่เกินเป็นค่าอะไร" : "ค่าอื่นที่รวมมาในบิลนี้"}</p>
+      <ItemsEditor items={items} onChange={setItems} blank={blankItem} addLabel="เพิ่มค่าอื่น" />
+      {changed && (
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button className={matches ? goBtn : primaryBtn} disabled={busy}>{matches ? "ยืนยันว่าค่าเช่าถูกต้อง" : "บันทึก แล้วเทียบใหม่"}</button>
+          {left !== null && !matches && <span className="text-sm font-medium text-red-800">{left > 0 ? "ยังเกินอีก" : "ใส่มากกว่าส่วนที่เกิน"} {fmtSatang(Math.abs(left))} บาท</span>}
+        </div>
+      )}
+    </form>
+  );
+}
+
 /** คำถามเดียวของส่วนนี้: บิลห้างกับยอดที่เราคำนวณต่างกันเท่าไร จึงวางสองยอดคู่กันและส่วนต่างตัวใหญ่ */
-export default function RentCompare({ rent, branches, canAct, busy, onTarget, onKind }: {
+export default function RentCompare({ rent, branches, canAct, busy, extras, onTarget, onKind, onExtras }: {
   rent: RentCheck;
   branches: { id: string; name: string }[];
   canAct: boolean;
   busy: boolean;
+  extras: ItemForm[];
+  onExtras: (items: ItemForm[]) => void;
   onTarget: (target: { branchId: string; month: string }) => void;
   onKind: (kind: RentKind) => void;
 }) {
@@ -61,7 +87,8 @@ export default function RentCompare({ rent, branches, canAct, busy, onTarget, on
           </div>
         ))}
       </dl>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      {canAct && <RentExtras key={`${rent.diffSatang}${JSON.stringify(extras)}`} rent={rent} saved={extras} busy={busy} onSave={onExtras} />}
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
         <label className="text-sm text-gray-700">สาขา{rent.guessed.includes("branch") && " (ระบบเดาให้ ดูอีกที)"}
           <select className={clsx(inputCls, "mt-1")} disabled={!canAct || busy} value={rent.branchId ?? ""} onChange={(e) => onTarget({ branchId: e.target.value, month: rent.month })}>
             <option value="" disabled>เลือกสาขา</option>

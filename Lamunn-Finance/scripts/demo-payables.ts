@@ -4,7 +4,7 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@lamunn/db-finance";
 import type { ExtractedBill } from "../src/lib/accounting/payables/claude";
-import { approvePayable, createManualPayable, processInbox, saveVendor, storeInbox, type PayableItemInput } from "../src/lib/accounting/payables/service";
+import { approvePayable, createManualPayable, processInbox, savePartnerBilling, storeInbox, type PayableItemInput } from "../src/lib/accounting/payables/service";
 import { openRound, submitRound, tickPayable } from "../src/lib/accounting/payables/rounds";
 import { processStatement, storeStatement } from "../src/lib/accounting/payables/statements";
 
@@ -137,8 +137,10 @@ async function main() {
   await add(bill("บริษัท ไข่สดฟาร์ม จำกัด", 9600, "ค่าไข่ไก่ 80 แผง", { bankName: "กรุงไทย", bankAccountNo: "444-5-66666-7", category: "cogs.ingredient" }), "2092-01-06", true);
 
   // ให้ Milk ตรวจ: ปกติ / เลยกำหนด / บัญชีปลายทางเปลี่ยน / ซ้ำเลขที่บิล / ซ้ำแบบรายเดือน / อ่านไม่ออก
-  const vendor = (name: string, companyName: string, category: string, bankName: string | null = null, bankAccountNo: string | null = null, purpose: string | null = null) =>
-    saveVendor({ name: `[test] ${name}`, companyName: `[test] ${companyName}`, address: "", bankName, bankAccountNo, category, purpose }, "[test]");
+  const vendor = async (name: string, companyName: string, category: string, bankName: string | null = null, bankAccountNo: string | null = null, purpose: string | null = null) => {
+    const { id } = await prisma.accPartner.create({ data: { name: `[test] ${companyName}`, type: "CREDITOR" }, select: { id: true } });
+    await savePartnerBilling(id, { nickname: name === companyName ? null : `[test] ${name}`, bankName, bankAccountNo, payCategory: category, payPurpose: purpose, storeIds: [] });
+  };
   await vendor("ห้างบางนา", "บริษัท ห้างบางนา จำกัด", "branch.rent", "ไทยพาณิชย์", "101-2-02020-3", "ค่าเช่าสาขาบางนา");
   await vendor("แป้งไทย", "บริษัท แป้งไทย จำกัด", "cogs.ingredient", "กสิกรไทย", "111-2-33333-4");
   await vendor("นมสดใหม่", "บริษัท นมสดใหม่ จำกัด", "cogs.ingredient", "กรุงเทพ", "888-1-23456-7");

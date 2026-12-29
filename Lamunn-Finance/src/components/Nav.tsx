@@ -135,7 +135,6 @@ const accountingLinks: NavLink[] = [
   { href: "/accounting/payables", label: "รายการต้องชำระ", icon: FileInput, color: "bg-amber-100 text-amber-600", section: "ACCOUNTING" },
   { href: "/accounting/payout-rounds", label: "รอบการตั้งโอน", icon: Send, color: "bg-sky-100 text-sky-600", section: "ACCOUNTING" },
   { href: "/accounting/payout-reconciliation", label: "กระทบยอดโอน", icon: FileCheck, color: "bg-emerald-100 text-emerald-600", section: "ACCOUNTING" },
-  { href: "/accounting/payable-vendors", label: "คู่ค้ารับโอน", icon: Handshake, color: "bg-violet-100 text-violet-600", section: "ACCOUNTING" },
   { href: "/accounting/expense-summary", label: "สรุปค่าใช้จ่าย", icon: BarChart3, color: "bg-blue-100 text-blue-600", section: "ACCOUNTING" },
 ];
 
