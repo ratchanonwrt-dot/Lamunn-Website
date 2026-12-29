@@ -8,7 +8,7 @@ import { fmtSatang, toSatang } from "@/lib/accounting/money";
 import { summarizeExpenses, type CategoryTotal, type ExpenseEntry } from "@/lib/accounting/payables/categories";
 import { getDuties } from "@/lib/accounting/payables/duties";
 import { dayLabel, isIsoDate, monthLabel, shiftMonth, todayTH } from "@/lib/accounting/payables/logic";
-import { payableCounts } from "@/lib/accounting/payables/service";
+import { loadCategories, payableCounts } from "@/lib/accounting/payables/service";
 import { requireSectionPage } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +46,7 @@ export default async function ExpenseSummaryPage({ searchParams }: { searchParam
   const until = `${shiftMonth(month, 1)}-01`;
   const inMonth = { round: { plannedDate: { gte: new Date(`${from}T00:00:00Z`), lt: new Date(`${until}T00:00:00Z`) } } };
 
-  const [paid, missing, counts, duties] = await Promise.all([
+  const [paid, missing, counts, duties, categories] = await Promise.all([
     prisma.accPayable.findMany({
       where: {
         OR: [
@@ -60,6 +60,7 @@ export default async function ExpenseSummaryPage({ searchParams }: { searchParam
     prisma.accPayable.count({ where: { status: "UNMATCHED", ...inMonth } }),
     payableCounts(),
     getDuties(staff),
+    loadCategories(),
   ]);
 
   // ใช้ยอดเต็มตามบิล: ภาษีที่หักไว้ก็เป็นค่าใช้จ่ายของบริษัท แค่นำส่งสรรพากรแทนที่จะโอนให้คู่ค้า
@@ -69,7 +70,7 @@ export default async function ExpenseSummaryPage({ searchParams }: { searchParam
       ? p.items.map((i) => ({ ...shared, id: i.id, category: i.category, satang: toSatang(i.amount), description: i.description }))
       : [{ ...shared, id: p.id, category: p.category, satang: toSatang(p.amount), description: p.purpose }];
   });
-  const { expenseSatang, unconfirmedSatang, groups, separate, uncategorized } = summarizeExpenses(entries);
+  const { expenseSatang, unconfirmedSatang, groups, separate, uncategorized } = summarizeExpenses(entries, categories);
   const max = Math.max(1, ...groups.flatMap((g) => g.categories.map((c) => c.satang)));
   const separateMax = Math.max(1, ...(separate?.categories.map((c) => c.satang) ?? []));
 

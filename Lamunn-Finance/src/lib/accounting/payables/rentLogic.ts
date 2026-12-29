@@ -49,6 +49,9 @@ export interface RentCheck {
 export const isRentBill = (bill: { category: string | null; isAdvance: boolean; items: { category: string }[] }) =>
   !bill.isAdvance && (bill.category === RENT_CATEGORY || bill.items.some((i) => i.category === RENT_CATEGORY));
 
+/** รายการในบิลค่าเช่าที่ไม่ใช่ตัวค่าเช่า */
+export const isRentExtra = (item: { category: string; rentExtra: boolean }) => item.rentExtra || item.category !== RENT_CATEGORY;
+
 const near = (a: number, b: number) => Math.abs(a - b) <= RENT_TOLERANCE_SATANG;
 const monthEnd = (month: string) => new Date(Date.parse(`${shiftMonth(month, 1)}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 

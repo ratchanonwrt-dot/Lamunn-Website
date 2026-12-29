@@ -7,10 +7,12 @@ import { Hero } from "@/components/accounting/payables/ui";
 import { fmtSatang, toSatang } from "@/lib/accounting/money";
 import { getDuties } from "@/lib/accounting/payables/duties";
 import { addDays, dayLabel, invoiceKeyOf, isIsoDate, nextPayoutDate, payoutWeek, todayTH } from "@/lib/accounting/payables/logic";
+import { CategoryProvider } from "@/components/accounting/payables/CategoryFields";
+import { loadPartners } from "@/lib/accounting/payables/partners";
 import { checkRents } from "@/lib/accounting/payables/rent";
 import { isRentBill } from "@/lib/accounting/payables/rentLogic";
 import { ROW_INCLUDE, toPayableRow } from "@/lib/accounting/payables/rows";
-import { payableCounts } from "@/lib/accounting/payables/service";
+import { loadCategories, payableCounts } from "@/lib/accounting/payables/service";
 import { getPermissionMap, requireSectionPage } from "@/lib/permissions";
 import type { Role } from "@/lib/requireStaff";
 
@@ -46,7 +48,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
   const isSuperAdmin = staff.role === "SUPER_ADMIN";
   const showFailed = view === "day" || tab === "failed";
 
-  const [counts, found, failed, vendors, duties, staffUsers, assigned, newToday, failedToday, weekBills, weekFailed] = await Promise.all([
+  const [counts, found, failed, vendors, categories, duties, staffUsers, assigned, newToday, failedToday, weekBills, weekFailed] = await Promise.all([
     payableCounts(),
     view !== "day" && tab === "failed"
       ? []
@@ -69,7 +71,8 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
           select: { id: true, source: true, fileName: true, mimeType: true, sender: true, subject: true, errorMessage: true, createdAt: true },
         })
       : [],
-    prisma.accPayableVendor.findMany({ orderBy: { name: "asc" }, select: { name: true, nameKey: true, companyName: true, companyKey: true, category: true } }),
+    loadPartners(),
+    loadCategories(),
     getDuties(staff),
     isSuperAdmin ? prisma.staffUser.findMany({ where: { isActive: true, role: { notIn: ["MARKETING", "CATERING_STAFF"] } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }) : [],
     isSuperAdmin ? prisma.accPayableDuty.findMany() : [],
@@ -165,6 +168,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
           </ul>
         )}
       </Hero>
+      <CategoryProvider categories={categories}>
       <PayablesPanel
         key={`${view}-${tab}-${date}`}
         view={view}
@@ -180,8 +184,9 @@ export default async function PayablesPage({ searchParams }: { searchParams: { t
         failed={failed.map((f) => ({ ...f, createdAt: todayTH(f.createdAt) }))}
         rows={rows}
         branches={branches}
-        vendorNames={Array.from(new Set(vendors.flatMap((v) => [v.name, v.companyName])))}
+        vendorNames={Array.from(new Set(vendors.flatMap((v) => (v.nickname ? [v.nickname, v.name] : [v.name]))))}
       />
+      </CategoryProvider>
       {isSuperAdmin && <PayableSettings
         setup={[
           { label: "Claude อ่านบิลและ statement", ready: has("ANTHROPIC_API_KEY") },

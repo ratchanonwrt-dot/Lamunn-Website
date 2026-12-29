@@ -1,6 +1,6 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { BarChart3, Check, Contact, Eye } from "lucide-react";
+import { BarChart3, Check, Contact, Eye, Tags } from "lucide-react";
 import type { DutyInfo } from "@/lib/accounting/payables/duties";
 import type { payableCounts } from "@/lib/accounting/payables/service";
 
@@ -15,7 +15,8 @@ const STEPS: { duty: DutyKey; href: string; name: string; title: string; waiting
 
 /** หน้าประกอบที่ไม่ใช่ขั้นตอนประจำวัน อยู่มุมขวาบนให้เข้าถึงได้จากทุกหน้า */
 const EXTRAS = [
-  { page: "vendors", href: "/accounting/payable-vendors", name: "คู่ค้า", title: "คู่ค้า", Icon: Contact },
+  { page: "vendors", href: "/accounting/partners", name: "คู่ค้า", title: "คู่ค้า", Icon: Contact },
+  { page: "categories", href: "/accounting/expense-categories", name: "หมวด", title: "หมวดค่าใช้จ่าย", Icon: Tags },
   { page: "summary", href: "/accounting/expense-summary", name: "สรุปค่าใช้จ่าย", title: "สรุปค่าใช้จ่าย", Icon: BarChart3 },
 ] as const;
 

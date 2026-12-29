@@ -3,6 +3,7 @@ import type { PayableRow } from "@/components/accounting/payables/PayablesPanel"
 import { toSatang } from "../money";
 import { isRentKind, type RentCheck } from "./rentLogic";
 import { billTiming, todayTH } from "./logic";
+import type { Partner } from "./partners";
 
 export const ROW_INCLUDE = {
   inbox: { select: { mimeType: true, sender: true } },
@@ -10,7 +11,7 @@ export const ROW_INCLUDE = {
   items: { orderBy: { seq: "asc" } },
 } satisfies Prisma.AccPayableInclude;
 type Payable = Prisma.AccPayableGetPayload<{ include: typeof ROW_INCLUDE }>;
-export type KnownVendor = { nameKey: string; companyKey: string; category: string | null };
+export type KnownVendor = Pick<Partner, "nameKey" | "companyKey" | "taxId" | "payCategory">;
 
 const iso = (date: Date | null | undefined) => date?.toISOString().slice(0, 10) ?? null;
 
@@ -36,9 +37,9 @@ export function toPayableRow(r: Payable, vendors: KnownVendor[], today: string, 
     purpose: r.purpose,
     category: r.category,
     isAdvance: r.isAdvance,
-    items: r.items.map((i) => ({ id: i.id, description: i.description, category: i.category, satang: toSatang(i.amount) })),
+    items: r.items.map((i) => ({ id: i.id, description: i.description, category: i.category, satang: toSatang(i.amount), rentExtra: i.rentExtra })),
     // รู้จักแล้วและมีหมวดให้ ไม่ต้องถามว่าจะจำไหมอีก
-    vendorKnown: vendors.some((v) => (v.companyKey === r.payeeKey || v.nameKey === r.payeeKey) && (v.category || r.items.length > 0)),
+    vendorKnown: vendors.some((v) => (v.companyKey === r.payeeKey || v.nameKey === r.payeeKey || (v.taxId && v.taxId === r.payeeTaxId)) && (v.payCategory || r.items.length > 0)),
     warnings: r.warnings,
     status: r.status,
     statusNote: r.statusNote,

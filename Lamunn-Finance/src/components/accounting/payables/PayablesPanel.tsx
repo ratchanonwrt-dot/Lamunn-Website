@@ -8,9 +8,8 @@ import AccountingDateInput from "../AccountingDateInput";
 import { formatAccountingDate } from "@/lib/accounting/dateFormat";
 import { fmtSatang, toBaht } from "@/lib/accounting/money";
 import { addDays, dayLabel, dayName, LOCKED_FILE, monthLabel, parseBaht, payoutWeek, type BillTiming, type PayableStatus } from "@/lib/accounting/payables/logic";
-import { categoryLabel, categoryShort } from "@/lib/accounting/payables/categories";
-import { blankItem, CategorySelect, ItemsEditor, itemsTotal, type ItemForm } from "./CategoryFields";
-import { RENT_CATEGORY, RENT_KIND_LABEL, type RentCheck, type RentKind } from "@/lib/accounting/payables/rentLogic";
+import { blankItem, CategoryName, CategorySelect, ItemsEditor, itemsTotal, type ItemForm } from "./CategoryFields";
+import { isRentExtra, RENT_CATEGORY, RENT_KIND_LABEL, type RentCheck, type RentKind } from "@/lib/accounting/payables/rentLogic";
 import RentCompare, { RentChip, RentNotice } from "./RentCompare";
 import { AdvanceChip, dangerBtn, dangerSolidBtn, ErrorText, Field, goBtn, inputCls, primaryBtn, secondaryBtn, StatusChip, TimingChip, usePayableApi, Zone } from "./ui";
 
@@ -32,7 +31,7 @@ export interface PayableRow {
   purpose: string;
   category: string | null;
   isAdvance: boolean;
-  items: { id: string; description: string; category: string; satang: number }[];
+  items: { id: string; description: string; category: string; satang: number; rentExtra: boolean }[];
   vendorKnown: boolean;
   warnings: string[];
   status: PayableStatus;
@@ -106,6 +105,7 @@ type TextForm = typeof blankForm;
 type Form = TextForm & { items: ItemForm[] };
 const newBill: Form = { ...blankForm, items: [] };
 const newAdvance: Form = { ...blankForm, purpose: "คืนเงินสำรองจ่าย", items: [blankItem] };
+const toItemForm = (i: PayableRow["items"][number]): ItemForm => ({ description: i.description, category: i.category, amount: plain(i.satang), rentExtra: i.rentExtra });
 const toForm = (row: PayableRow): Form => ({
   payeeName: row.payeeName,
   amount: plain(row.amountSatang),
@@ -117,7 +117,7 @@ const toForm = (row: PayableRow): Form => ({
   bankAccountNo: row.bankAccountNo ?? "",
   payeeAddress: row.payeeAddress ?? "",
   category: row.category ?? "",
-  items: row.items.map((i) => ({ description: i.description, category: i.category, amount: plain(i.satang) })),
+  items: row.items.map(toItemForm),
 });
 
 function BillFields({ form, setForm }: { form: Form; setForm: (form: Form) => void }) {
@@ -258,7 +258,7 @@ function CategoryPicker({ row, canAct, value, onPick, busy }: { row: PayableRow;
             <li key={item.id} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2.5 text-sm">
               <span className="text-gray-900">{item.description}</span>
               <b className="font-semibold tabular-nums text-gray-900">{fmtSatang(item.satang)}</b>
-              <span className="col-span-2 text-gray-700">{canAct ? <CategorySelect required value={item.category} disabled={busy} onChange={(c) => onPick(c, item.id)} label={`หมวดของ ${item.description}`} /> : categoryLabel(item.category)}</span>
+              <span className="col-span-2 text-gray-700">{canAct ? <CategorySelect required value={item.category} disabled={busy} onChange={(c) => onPick(c, item.id)} label={`หมวดของ ${item.description}`} /> : <CategoryName value={item.category} />}</span>
             </li>
           ))}
         </ul>
@@ -268,7 +268,7 @@ function CategoryPicker({ row, canAct, value, onPick, busy }: { row: PayableRow;
   return (
     <div className={clsx("rounded-xl border p-3", value ? "border-gray-200" : "border-amber-400 bg-amber-50")}>
       <p className="mb-1.5 text-sm font-semibold text-gray-900">หมวดค่าใช้จ่าย</p>
-      {canAct ? <CategorySelect required value={value} disabled={busy} onChange={(c) => onPick(c)} /> : <p className="text-sm text-gray-700">{categoryLabel(value)}</p>}
+      {canAct ? <CategorySelect required value={value} disabled={busy} onChange={(c) => onPick(c)} /> : <p className="text-sm text-gray-700"><CategoryName value={value} /></p>}
     </div>
   );
 }
@@ -286,7 +286,7 @@ function PayableItem({ row, open, onToggle, canAct, branches }: { row: PayableRo
           <span className="mt-1 flex flex-wrap gap-1.5 empty:hidden">
             {row.rent && <RentChip rent={row.rent} />}
             {row.rent?.branchName && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700">{row.rent.branchName} {monthLabel(row.rent.month)}{row.rent.kind !== "FULL" && ` · ${RENT_KIND_LABEL[row.rent.kind]}`}</span>}
-            {row.status !== "DUPLICATE" && !row.rent && <span className={clsx("rounded-full px-2.5 py-0.5 text-xs font-semibold", row.category || row.items.length ? "bg-gray-100 text-gray-700" : "bg-amber-100 text-amber-900")}>{row.items.length ? `${row.items.length} รายการย่อย` : categoryShort(row.category)}</span>}
+            {row.status !== "DUPLICATE" && !row.rent && <span className={clsx("rounded-full px-2.5 py-0.5 text-xs font-semibold", row.category || row.items.length ? "bg-gray-100 text-gray-700" : "bg-amber-100 text-amber-900")}>{row.items.length ? `${row.items.length} รายการย่อย` : <CategoryName value={row.category} short />}</span>}
             {(!waiting || row.status === "DUPLICATE") && <StatusChip status={row.status} />}
             {row.duplicate && row.duplicate.arrivals.length > 1 && <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">ส่งมา {row.duplicate.arrivals.length} ครั้ง</span>}
             {row.timing && <TimingChip timing={row.timing} />}
@@ -312,13 +312,14 @@ function PayableDetail({ row, waiting, canAct, branches }: { row: PayableRow; wa
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [showRent, setShowRent] = useState(false);
+  const [rentNote, setRentNote] = useState("");
   const [confirmPaid, setConfirmPaid] = useState(false);
   // กำลังแก้เป็นค่าเช่าอยู่ก็ต้องบันทึกให้ระบบเทียบก่อน ยังอนุมัติทันทีไม่ได้
   const rentForm = editing && (form.items.length ? form.items.some((i) => i.category === RENT_CATEGORY) : form.category === RENT_CATEGORY);
   const act = (body: object) => call(`/api/accounting/payables/${row.id}`, "PATCH", body);
 
   async function approve() {
-    const done = await act({ action: "approve", remember: !row.vendorKnown && remember, rememberPurpose: editing && rememberPurpose, edit: editing ? form : undefined });
+    const done = await act({ action: "approve", remember: !row.vendorKnown && remember, rememberPurpose: editing && rememberPurpose, rentNote, edit: editing ? form : undefined });
     if (done) setEditing(false);
   }
   async function pickCategory(next: string, itemId?: string) {
@@ -327,16 +328,17 @@ function PayableDetail({ row, waiting, canAct, branches }: { row: PayableRow; wa
     if (!(await act({ action: "category", category: next, itemId })) && !itemId) setCategory(before);
   }
   const complete = editing ? (form.items.length ? itemsTotal(form.items) === parseBaht(form.amount) : Boolean(form.category)) : row.items.length > 0 || Boolean(category);
-  const ready = complete && (!row.rent || row.rent.state === "match");
+  const needsRentNote = Boolean(row.rent && row.rent.state !== "match");
+  const ready = complete && (!needsRentNote || Boolean(rentNote.trim()));
   const approveLabel = editing ? "บันทึกและอนุมัติ" : "อนุมัติ";
-  const blocked = complete ? "ค่าเช่าต้องตรงก่อนอนุมัติ" : (editing ? form.items.length : row.items.length) ? "รายการย่อยยังรวมไม่เท่ายอดบิล" : "เลือกหมวดก่อนอนุมัติ";
+  const blocked = complete ? "เขียนเหตุผลก่อนอนุมัติ" : (editing ? form.items.length : row.items.length) ? "รายการย่อยยังรวมไม่เท่ายอดบิล" : "เลือกหมวดก่อนอนุมัติ";
 
   return (
     <div className="grid gap-5 border-t border-gray-200 p-4 lg:grid-cols-2">
       {row.rent && !editing && (
         <div className="space-y-2 lg:col-span-2">
           <RentNotice rent={row.rent} open={showRent} onToggle={() => setShowRent(!showRent)} />
-          {showRent && <RentCompare rent={row.rent} branches={branches} canAct={canAct} busy={busy} onTarget={(target) => void act({ action: "rent", ...target })} onKind={(kind) => void act({ action: "rentKind", kind })} />}
+          {showRent && <RentCompare rent={row.rent} branches={branches} canAct={canAct} busy={busy} extras={row.items.filter(isRentExtra).map(toItemForm)} onExtras={(items) => void act({ action: "rentExtras", items })} onTarget={(target) => void act({ action: "rent", ...target })} onKind={(kind) => void act({ action: "rentKind", kind })} />}
         </div>
       )}
       <BillPreview row={row} />
@@ -367,6 +369,9 @@ function PayableDetail({ row, waiting, canAct, branches }: { row: PayableRow; wa
           </label>
         )}
         {row.rentNote && <p className="text-sm text-gray-700">เหตุผลที่ค่าเช่าไม่ตรง: {row.rentNote}</p>}
+        {canAct && needsRentNote && !editing && !rejecting && !confirmPaid && (
+          <Field label={row.rent!.state === "unknown" ? "เทียบค่าเช่าไม่ได้ อนุมัติเพราะอะไร" : "ค่าเช่าไม่ตรงเพราะอะไร"}><input value={rentNote} maxLength={500} onChange={(e) => setRentNote(e.target.value)} placeholder="เช่น เช็คกับห้างแล้ว ยอดขายปรับย้อนหลัง" className={inputCls} /></Field>
+        )}
         {row.statusNote && <p className="text-sm text-gray-700">หมายเหตุ: {row.statusNote}</p>}
 
         {canAct && rejecting && (

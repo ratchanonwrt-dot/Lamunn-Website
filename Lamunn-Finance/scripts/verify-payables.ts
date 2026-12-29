@@ -8,8 +8,10 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import type { ExtractedBill, ExtractedStatement } from "../src/lib/accounting/payables/claude";
 import { checkStatementTotals, mergeStatements, sniffMime, statementContent } from "../src/lib/accounting/payables/claude";
-import { categoryGuide, CATEGORY_GROUPS, isCategory, summarizeExpenses, type ExpenseEntry } from "../src/lib/accounting/payables/categories";
+import { categoryGuide, categoryLabel, summarizeExpenses, type ExpenseEntry } from "../src/lib/accounting/payables/categories";
 import { compareRent, findBranch, isRentBill, type RentBasis } from "../src/lib/accounting/payables/rentLogic";
+import * as store from "../src/lib/accounting/payables/categoryStore";
+import { linkMallStores, loadPartners } from "../src/lib/accounting/payables/partners";
 import { billTiming, dayLabel, invoiceKeyOf, LOCKED_FILE, matchTransfers, morningNotice, nextPayoutDate, payoutWeek, normalizePayee, parseBaht, pickVendor, normalizeAddress, roundNotice, splitForLine, type MatchItem, type MatchLine } from "../src/lib/accounting/payables/logic";
 
 const host = (() => { try { return new URL(process.env.DATABASE_URL ?? "").hostname; } catch { return ""; } })();
@@ -79,12 +81,11 @@ function pure() {
   check(isRentBill({ category: null, isAdvance: false, items: [{ category: "branch.rent" }] }) && !isRentBill({ category: "branch.rent", isAdvance: true, items: [] }), "บิลที่มีค่าเช่าปนอยู่นับเป็นบิลค่าเช่า ส่วนเงินสำรองจ่ายไม่นับ");
 
   // หมวดค่าใช้จ่าย
-  const keys = CATEGORY_GROUPS.flatMap((g) => g.items.map(([key]) => key));
-  check(new Set(keys).size === keys.length && keys.length === 27 && categoryGuide().split("\n").length === 27, "มีหมวดครบ 27 หมวด รหัสไม่ซ้ำ");
-  check(isCategory("cogs.packaging") && !isCategory("อื่นๆ") && !isCategory(null), "รับเฉพาะรหัสหมวดที่มีจริง");
+  const listed = [["cogs.ingredient", "cogs"], ["marketing.ads", "marketing"], ["separate.deposit", "separate"], ["separate.owner", "separate"]].map(([key, groupKey]) => ({ key, groupKey, label: key, isActive: key !== "marketing.ads" }));
+  check(!categoryGuide(listed).includes("marketing.ads") && categoryGuide(listed).split("\n").length === 3, "AI ไม่เห็นหมวดที่เลิกใช้แล้ว");
   const spent = (category: string | null, satang: number, confirmed = true): ExpenseEntry => ({ id: `${category}${satang}`, category, satang, confirmed, payeeName: "", description: "", date: "2091-01-05", isAdvance: false });
-  const sum = summarizeExpenses([spent("cogs.ingredient", 1001), spent("cogs.ingredient", 2), spent("marketing.ads", 500, false), spent("separate.deposit", 90000, false), spent("separate.owner", 7), spent(null, 33)]);
-  check(sum.expenseSatang === 1503 && sum.groups.find((g) => g.key === "cogs")!.satang === 1003, "รวมยอดตามหมวดตรงทุกสตางค์");
+  const sum = summarizeExpenses([spent("cogs.ingredient", 1001), spent("cogs.ingredient", 2), spent("marketing.ads", 500, false), spent("separate.deposit", 90000, false), spent("separate.owner", 7), spent(null, 33)], listed);
+  check(sum.expenseSatang === 1503 && sum.groups.find((g) => g.key === "cogs")!.satang === 1003, "รวมยอดตามหมวดตรงทุกสตางค์ รวมหมวดที่เลิกใช้แล้ว");
   check(sum.separate?.satang === 90007 && sum.unconfirmedSatang === 500, "มัดจำ/เงินส่วนตัวแยกต่างหาก ไม่ปนกับค่าใช้จ่ายรายเดือน");
   check(sum.uncategorized.length === 1, "รายการไม่มีหมวดถูกแจ้งแยก ไม่หายเงียบ");
   check(roundNotice("2091-01-05", [{ payeeName: "ก", purpose: "คืนเงินสำรองจ่าย", netSatang: 300, details: [{ text: "น้ำมัน", satang: 100 }, { text: "กล่อง", satang: 200 }] }]).includes("- น้ำมัน 1.00\n   - กล่อง 2.00"), "LINE แจกแจงรายการข้างในยอดสำรองจ่าย");
@@ -290,6 +291,9 @@ async function database() {
   const statementIds: string[] = [];
   const staffIds: string[] = [];
   const branchIds: string[] = [];
+  const rentOf = async (id: string) => (await checkRents([await prisma.accPayable.findUniqueOrThrow({ where: { id }, include: { items: true } })])).get(id)!;
+  const partnerIds: string[] = [];
+  const categoryKeys: string[] = [];
   const payableIds = new Set<string>();
   const get = (id: string) => prisma.accPayable.findUniqueOrThrow({ where: { id } });
   let n = 0;
@@ -404,7 +408,7 @@ async function database() {
     const [rent] = await ingest(bill("บริษัท ห้างทดสอบ จำกัด", 2000000, { payeeAddress: address, bankAccountNo: "111-1-11111-1", whtSatang: 100000 }));
     const edit = { payeeName: "[test] บริษัท ห้างทดสอบ จำกัด", amountSatang: 2000000, whtSatang: 100000, purpose: "[test] ค่าเช่าสาขาบางนา", invoiceNo: null, dueDate: null, bankName: null, bankAccountNo: "111-1-11111-1", payeeAddress: address, category: "branch.utility", items: [] };
     await service.editPayable(rent.id, edit);
-    await service.approvePayable(rent.id, approver, "vendor+purpose");
+    partnerIds.push((await service.approvePayable(rent.id, approver, "vendor+purpose"))!);
     const [nextRent] = await ingest(bill("บจก. ห้างทดสอบ", 2100000, { payeeAddress: address, bankAccountNo: "222-2-22222-2" }));
     const nextRow = await get(nextRent.id);
     check(nextRow.purpose === "[test] ค่าเช่าสาขาบางนา", "บิลเดือนถัดไปรู้เองว่าเป็นค่าอะไรจากชื่อและที่อยู่");
@@ -418,18 +422,24 @@ async function database() {
     // หมวด
     const [blank] = await ingest(bill("ร้านไม่มีหมวด", 4100, { category: null }));
     await rejects(service.approvePayable(blank.id, approver), "เลือกหมวด", "ไม่เลือกหมวด อนุมัติไม่ได้");
-    await rejects(service.setCategory(blank.id, "มั่ว"), "เลือกหมวด", "หมวดที่ไม่มีจริงบันทึกไม่ได้");
+    await rejects(service.setCategory(blank.id, "มั่ว"), "ไม่พบหมวด", "หมวดที่ไม่มีจริงบันทึกไม่ได้");
     await service.setCategory(blank.id, "branch.repair");
     await service.approvePayable(blank.id, approver);
     await service.setCategory(blank.id, "branch.supplies");
     check((await get(blank.id)).category === "branch.supplies", "แก้หมวดหลังอนุมัติได้ ไม่กระทบยอด");
 
     // สมุดคู่ค้า
-    const vendor = { name: "[test] ร้านชื่อเล่น", companyName: "บริษัท [test] ชื่อจริงยาวมาก จำกัด", address: "", bankName: "กสิกรไทย", bankAccountNo: "555-5-55555-5", category: "marketing.kol", purpose: null };
+    const partner = async (data: { name: string; taxId?: string; branchTag?: string; address?: string; type?: "DEBTOR" }) => {
+      const { id } = await prisma.accPartner.create({ data: { type: "CREDITOR", ...data }, select: { id: true } });
+      partnerIds.push(id);
+      return id;
+    };
+    const billing = { nickname: null, bankName: null, bankAccountNo: null, payCategory: null, payPurpose: null, storeIds: [] };
+    const shop = await partner({ name: "บริษัท [test] ชื่อจริงยาวมาก จำกัด" });
     const [early1] = await ingest(bill("ร้านชื่อเล่น", 8100, { category: null }));
-    await service.saveVendor(vendor, approver.staffName);
-    check((await get(early1.id)).category === "marketing.kol", "เพิ่มคู่ค้าแล้ว บิลที่รอตรวจอยู่ได้หมวดทันที");
-    await rejects(service.saveVendor(vendor, approver.staffName), "อยู่แล้ว", "เพิ่มคู่ค้าซ้ำไม่ได้");
+    await service.savePartnerBilling(shop, { ...billing, nickname: "[test] ร้านชื่อเล่น", bankName: "กสิกรไทย", bankAccountNo: "555-5-55555-5", payCategory: "marketing.kol" });
+    check((await get(early1.id)).category === "marketing.kol", "ตั้งหมวดให้คู่ค้าแล้ว บิลที่รอตรวจอยู่ได้หมวดทันที");
+    await rejects(service.savePartnerBilling(shop, { ...billing, storeIds: ["ไม่มีจริง"] }), "ไม่พบสาขา", "ผูกคู่ค้ากับสาขาที่ไม่มีจริงไม่ได้");
     const [byCompany] = await ingest({ ...bill("x", 8200), payeeName: "บจก. [test] ชื่อจริงยาวมาก", category: "hq.software" });
     const known = await get(byCompany.id);
     check(known.category === "marketing.kol" && known.bankAccountNo === "555-5-55555-5" && known.bankName === "กสิกรไทย", "บิลที่ใช้ชื่อบริษัท ได้หมวดและเลขบัญชีจากสมุดคู่ค้า");
@@ -438,10 +448,54 @@ async function database() {
     const swappedRow = await get(swapped.id);
     check(swappedRow.bankAccountNo === "999-9-99999-9" && swappedRow.warnings[0]?.includes("สมุดคู่ค้า"), "เลขบัญชีในบิลไม่ตรงสมุดคู่ค้า เตือนโดยไม่แก้เลขเงียบๆ");
     const [learn] = await ingest(bill("ร้านจำไว้", 8400, { bankAccountNo: "444-4-44444-4", bankName: "กรุงไทย" }));
-    await service.approvePayable(learn.id, approver, "vendor");
+    partnerIds.push((await service.approvePayable(learn.id, approver, "vendor"))!);
     const [learned] = await ingest(bill("ร้านจำไว้", 8500, { category: null }));
     const learnedRow = await get(learned.id);
     check(learnedRow.category === "cogs.ingredient" && learnedRow.bankAccountNo === "444-4-44444-4" && learnedRow.purpose === "[test] ค่าร้านจำไว้", "กดจำคู่ค้าตอนอนุมัติ บิลหน้าได้หมวดและเลขบัญชี แต่ข้อความยังมาจากบิลจริง");
+
+    // หมวดที่พนักงานแก้เอง
+    const label = `[test] หมวดใหม่ ${Date.now()}`;
+    check((await service.loadCategories()).filter((c) => !c.key.startsWith("custom.")).length === 27, "หมวดเดิม 27 หมวดย้ายมาครบ");
+    const added = await store.addCategory({ label, groupKey: "hq" });
+    categoryKeys.push(added);
+    await rejects(store.addCategory({ label: label.replace(/ /g, ""), groupKey: "cogs" }), "อยู่แล้ว", "เพิ่มหมวดชื่อซ้ำไม่ได้");
+    await rejects(store.addCategory({ label: `${label} x`, groupKey: "ไม่มี" }), "เลือกกลุ่ม", "กลุ่มที่ไม่มีจริงใช้ไม่ได้");
+    await store.editCategory(added, { label: `${label} แก้`, groupKey: "marketing" });
+    const usedShop = await partner({ name: "[test] ร้านหมวดใหม่" });
+    await service.savePartnerBilling(usedShop, { ...billing, payCategory: added });
+    const [custom] = await ingest(bill("ร้านหมวดใหม่", 9100, { category: null }));
+    check((await get(custom.id)).category === added && categoryLabel(await service.loadCategories(), added) === `${label} แก้`, "หมวดที่เพิ่มเองใช้กับบิลและคู่ค้าได้");
+    check((await store.removeCategory(added)) === "retired" && (await service.loadCategories()).some((c) => c.key === added && !c.isActive), "ลบหมวดที่มีบิลใช้อยู่ เปลี่ยนเป็นเลิกใช้ ชื่อไม่หาย");
+    const [afterRetire] = await ingest(bill("ร้านหมวดใหม่", 9200, { category: null }));
+    check((await get(afterRetire.id)).category === null, "หมวดที่เลิกใช้แล้ว ไม่ถูกใส่ให้บิลใหม่");
+    await store.restoreCategory(added);
+    const spare = await store.addCategory({ label: `${label} ไม่ได้ใช้`, groupKey: "hq" });
+    categoryKeys.push(spare);
+    check((await store.removeCategory(spare)) === "deleted", "หมวดที่ไม่เคยใช้ ลบทิ้งได้เลย");
+    await rejects(store.removeCategory("branch.rent"), "ลบไม่ได้", "หมวดค่าเช่าที่ใช้ตรวจกับ POS ลบไม่ได้");
+    await rejects(store.editCategory("branch.rent", { label: "ค่าเช่า", groupKey: "hq" }), "ย้ายกลุ่มไม่ได้", "หมวดค่าเช่าย้ายกลุ่มไม่ได้");
+
+    // ทะเบียนคู่ค้าเดียวกับบัญชี: ห้างเดียวหลายสาขาภาษี + เชื่อมสาขาเครดิตเทอม
+    const TAX = "0999999999999";
+    const mallHq = await partner({ name: "บริษัท [test] ซิตี้มอลทดสอบ กรุ๊ป จำกัด", taxId: TAX, branchTag: "สำนักงานใหญ่", address: "1 ถนนใหญ่ แขวงกลาง กรุงเทพ 10110" });
+    const mall4 = await partner({ name: "บริษัท [test] ซิตี้มอลทดสอบ กรุ๊ป จำกัด", taxId: TAX, branchTag: "00004", address: "129 ถนนรัชดาภิเษก แขวงบุคคโล เขตธนบุรี 10600" });
+    const debtor = await partner({ name: "บริษัท [test] ซิตี้มอลทดสอบ กรุ๊ป จำกัด", taxId: TAX, branchTag: "00004", type: "DEBTOR" });
+    const mallStore = await prisma.branch.create({ data: { code: `test-mall-${Date.now()}`, name: "[test] ไม่มีชื่อในบิล", type: "CREDIT_TERM", creditTermConfig: { create: { mallLegalName: "บริษัท [test] ซิตีมอลทดสอบ กรุ๊ป สาขาที่ 00004" } } } });
+    branchIds.push(mallStore.id);
+    const all = await loadPartners();
+    const links = linkMallStores(all, [{ id: mallStore.id, creditTermConfig: { mallLegalName: "บริษัท [test] ซิตีมอลทดสอบ กรุ๊ป สาขาที่ 00004" } }]);
+    check(links.get(mall4)?.[0] === mallStore.id && !links.has(mallHq) && !links.has(debtor), "สาขาเครดิตเทอมเชื่อมกับคู่ค้าที่เลขสาขาตรง แม้สะกดวรรณยุกต์ต่างกัน");
+    check(linkMallStores(all, [{ id: "x", creditTermConfig: { mallLegalName: "บริษัท [test] คนละห้าง สาขาที่ 00004" } }, { id: "y", creditTermConfig: null }]).size === 0, "คนละบริษัทเลขสาขาเดียวกัน ไม่เชื่อมมั่ว");
+    await service.savePartnerBilling(mallHq, { ...billing, payCategory: "branch.rent" });
+    const mallInvoice = { ...bill("x", 7700, { category: null, payeeTaxId: TAX, payeeAddress: "129 ถนนรัชดาภิเษก แขวงบุคคโล เขตธนบุรี 10600" }), payeeName: "THE [test] CITY GROUP" };
+    const [byTax] = await ingest(mallInvoice);
+    const byTaxRow = await get(byTax.id);
+    check(byTaxRow.category === "branch.rent" && byTaxRow.payeeKey === normalizePayee("บริษัท [test] ซิตี้มอลทดสอบ กรุ๊ป จำกัด"), "ชื่อในบิลไม่ตรง แต่เลขผู้เสียภาษีตรง รู้ว่าเป็นคู่ค้ารายไหน");
+    const mallRent = await rentOf(byTax.id);
+    check(mallRent.branchId === mallStore.id && mallRent.guessed.includes("branch"), "บิลไม่บอกสาขา รู้จากที่อยู่คู่ค้าว่าเป็นสาขาเครดิตเทอมไหน");
+    const partnersBefore = await prisma.accPartner.count();
+    await service.approvePayable(byTax.id, approver, "vendor", "[test] ไม่มียอดขาย");
+    check((await prisma.accPartner.count()) === partnersBefore, "จำคู่ค้าที่มีในทะเบียนแล้ว ไม่สร้างรายซ้ำ");
 
     // กรรมการสำรองจ่าย: หลายหมวด โอนยอดเดียว
     const parts = [{ description: "[test] น้ำมัน", category: "hq.travel", amountSatang: 120050 }, { description: "[test] กล่องเค้ก", category: "cogs.packaging", amountSatang: 30025 }];
@@ -467,7 +521,6 @@ async function database() {
     const sale = (date: string, cashPos: number, transfer: number, grab: number, lineman: number) => ({ branchId: mall.id, date: new Date(`${date}T00:00:00Z`), cashPos, transfer, grab, lineman, shopee: 5000 });
     await prisma.dailySales.createMany({ data: [sale("2090-12-31", 777, 0, 0, 0), sale("2091-01-01", 30000.5, 20000, 4000, 0), sale("2091-01-31", 9999.5, 30000, 0, 6000), sale("2091-02-28", 100000, 0, 0, 0)] });
     await prisma.gpRateHistory.create({ data: { branchId: mall.id, effectiveYear: 2091, effectiveMonth: 2, gpPercentStorefront: 0.25, gpPercentDelivery: 0.1 } });
-    const rentOf = async (id: string) => (await checkRents([await prisma.accPayable.findUniqueOrThrow({ where: { id }, include: { items: true } })])).get(id)!;
     const mallBill = (baht: number, over: Partial<ExtractedBill> = {}) => bill("ห้างค่าเช่า", baht * 100, { category: "branch.rent", rentBranch: mall.name, rentMonth: "2091-01", payeeAddress: "ชั้น G ห้องทดสอบ", ...over });
 
     const [good] = await ingest(mallBill(19000));
@@ -483,7 +536,7 @@ async function database() {
     const [february] = await ingest(mallBill(27300, { rentMonth: "2091-02" }));
     const febCheck = await rentOf(february.id);
     check(febCheck.expectedSatang === 2500000 && febCheck.diffSatang === 230000, "ใช้ GP ที่ปรับใหม่ตามเดือนของบิล และบอกส่วนต่าง");
-    await rejects(service.approvePayable(february.id, approver), "ไม่ตรงกับยอดที่คำนวณจาก POS", "ค่าเช่าไม่ตรง อนุมัติไม่ได้");
+    await rejects(service.approvePayable(february.id, approver), "ไม่ตรงกับยอดที่คำนวณจาก POS", "ค่าเช่าไม่ตรง อนุมัติโดยไม่เขียนเหตุผลไม่ได้");
     const febEdit = { payeeName: "[test] ห้างค่าเช่า", amountSatang: 2730000, whtSatang: 0, purpose: "[test] ค่าเช่าและค่าไฟ", invoiceNo: null, dueDate: null, bankName: null, bankAccountNo: null, payeeAddress: "ชั้น G ห้องทดสอบ", category: null, items: [{ description: "[test] ค่าเช่า", category: "branch.rent", amountSatang: 2500000 }, { description: "[test] ค่าไฟ", category: "branch.utility", amountSatang: 230000 }] };
     await service.editPayable(february.id, febEdit);
     check((await rentOf(february.id)).state === "match", "แยกค่าไฟออกจากบิลแล้ว เทียบเฉพาะส่วนค่าเช่า");
@@ -497,7 +550,7 @@ async function database() {
     await service.setRentTarget(stranger.id, mall.id, "2091-03");
     check((await rentOf(stranger.id)).hints[0].includes("ไม่มียอดขาย"), "เดือนที่ไม่มียอดขาย ขึ้นว่าเทียบไม่ได้");
     await rejects(service.setRentTarget(stranger.id, "ไม่มีจริง", "2091-03"), "ไม่พบสาขา", "เลือกสาขาที่ไม่มีจริงไม่ได้");
-    await rejects(service.approvePayable(stranger.id, approver), "ยังเทียบค่าเช่าไม่ได้", "ค่าเช่าเทียบไม่ได้ อนุมัติไม่ได้");
+    await rejects(service.approvePayable(stranger.id, approver), "ยังเทียบค่าเช่าไม่ได้", "ค่าเช่าเทียบไม่ได้ อนุมัติโดยไม่เขียนเหตุผลไม่ได้");
     check((await get(stranger.id)).status === "PENDING", "อนุมัติไม่ผ่านแล้วบิลยังรอตรวจอยู่");
 
     // ห้างที่เก็บสองบิล (ม.ค.: GP 19,000 / Minimum 12,000) และ Minimum ล่วงหน้าของเดือนที่ยังไม่มียอดขาย
@@ -518,6 +571,25 @@ async function database() {
     await service.setRentKind(stranger.id, "MINIMUM");
     check((await rentOf(stranger.id)).kind === "FULL" && (await rentOf(stranger.id)).kindBlocked!.includes("ยังไม่ได้ตั้ง Minimum"), "สาขาที่ไม่ได้ตั้ง Minimum เลือกไม่ได้ และบอกเหตุผล");
     await rejects(service.setRentKind(minimumBill.id, "FULL"), "เปลี่ยนสถานะไปแล้ว", "เปลี่ยนแบบหลังอนุมัติไม่ได้");
+
+    // ค่าอื่นที่ห้างรวมมา + เหตุผลเมื่อยังไม่ตรง (ก.พ. ใหม่: GP 20% ของ 50,000 = 10,000 ไม่ถึง Minimum 12,000)
+    await prisma.dailySales.create({ data: { branchId: twoBill.id, date: new Date("2091-02-28T00:00:00Z"), cashPos: 50000 } });
+    const [mixed] = await ingest(mallBill(13500, { rentBranch: twoBill.name, rentMonth: "2091-02" }));
+    const common = { description: "[test] ค่าส่วนกลาง", category: "branch.rent", amountSatang: 100000 };
+    const power = { description: "[test] ค่าไฟ", category: "branch.utility", amountSatang: 50000 };
+    await service.setRentExtras(mixed.id, [common]);
+    check((await rentOf(mixed.id)).diffSatang === 50000, "ค่าส่วนกลางหมวดเดียวกับค่าเช่า ก็ไม่ถูกเอาไปเทียบ");
+    await service.setRentExtras(mixed.id, [common, power]);
+    const mixedRow = await prisma.accPayable.findUniqueOrThrow({ where: { id: mixed.id }, include: { items: true } });
+    check((await rentOf(mixed.id)).state === "match" && mixedRow.items.length === 3 && mixedRow.items.reduce((sum, i) => sum + Number(i.amount), 0) === 13500, "ใส่ค่าอื่นครบแล้วตรง และรายการย่อยยังรวมเท่ายอดบิล");
+    await rejects(service.setRentExtras(mixed.id, [{ ...power, amountSatang: 1350000 }]), "น้อยกว่ายอดบิล", "ค่าอื่นเท่ากับทั้งบิลไม่ได้");
+    await service.setRentExtras(mixed.id, []);
+    const plainRow = await prisma.accPayable.findUniqueOrThrow({ where: { id: mixed.id }, include: { items: true } });
+    check(plainRow.category === "branch.rent" && plainRow.items.length === 0, "ลบค่าอื่นออกหมด กลับเป็นบิลค่าเช่าก้อนเดียว");
+    await service.approvePayable(mixed.id, approver, false, "[test] เช็คกับห้างแล้ว");
+    const noted = await get(mixed.id);
+    check(noted.status === "APPROVED" && noted.rentNote === "[test] เช็คกับห้างแล้ว" && Number(noted.rentExpected) === 12000, "ยอดไม่ตรงแต่เขียนเหตุผล อนุมัติได้ และเก็บเหตุผลไว้");
+    await rejects(service.setRentExtras(mixed.id, [power]), "เปลี่ยนไปแล้ว", "แก้ค่าอื่นหลังอนุมัติไม่ได้");
 
     // จ่ายแล้วนอกรอบ
     await service.markPaid(stranger.id, approver);
@@ -619,7 +691,8 @@ async function database() {
     await prisma.accPayoutRound.deleteMany({ where: { id: { in: roundIds } } });
     await prisma.accPayoutStatement.deleteMany({ where: { id: { in: statementIds } } });
     await prisma.accPayableInbox.deleteMany({ where: { id: { in: inboxIds } } });
-    await prisma.accPayableVendor.deleteMany({ where: { createdBy: approver.staffName } });
+    await prisma.accPartner.deleteMany({ where: { id: { in: partnerIds } } });
+    await prisma.accPayableCategory.deleteMany({ where: { key: { in: categoryKeys } } });
     await prisma.$disconnect();
   }
 }
