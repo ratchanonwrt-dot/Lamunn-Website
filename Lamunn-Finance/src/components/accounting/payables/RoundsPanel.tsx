@@ -127,7 +127,7 @@ function OpenRound({ round, canPay }: { round: RoundView; canPay: boolean }) {
       <div className="mt-3"><ErrorText>{error}</ErrorText></div>
       {canPay && (
         <button className={clsx(goBtn, "w-full py-3")} disabled={busy || done < round.items.length} onClick={() => call(url, "PATCH", { action: "submit" })}>
-          {done < round.items.length ? `ติ๊กอีก ${round.items.length - done} รายการ ถึงจะส่งได้` : <><Send size={18} />โอนรอบนี้แล้ว แจ้งเจ้าของทาง LINE</>}
+          {done < round.items.length ? `ติ๊กอีก ${round.items.length - done} รายการ ถึงจะส่งได้` : <><Send size={18} />โอนรอบนี้แล้ว แจ้งกลุ่มบัญชีทาง LINE</>}
         </button>
       )}
     </Zone>

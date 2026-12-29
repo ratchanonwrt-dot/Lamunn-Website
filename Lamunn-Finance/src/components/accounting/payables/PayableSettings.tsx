@@ -61,7 +61,7 @@ export default function PayableSettings({
           ))}
         </ul>
         <div className="mt-3 flex items-center gap-3">
-          <button type="button" className={secondaryBtn} disabled={busy} onClick={async () => setTested(Boolean(await call("/api/accounting/payables/line-test", "POST")))}>ส่ง LINE ทดสอบหาเจ้าของ</button>
+          <button type="button" className={secondaryBtn} disabled={busy} onClick={async () => setTested(Boolean(await call("/api/accounting/payables/line-test", "POST")))}>ส่ง LINE ทดสอบเข้าทั้งสองกลุ่ม</button>
           {tested && <span role="status" className="text-sm text-emerald-700">ส่งแล้ว เช็คใน LINE ได้เลย</span>}
         </div>
       </details>
