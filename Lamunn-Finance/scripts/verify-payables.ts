@@ -350,7 +350,7 @@ async function database() {
     check(retried?.length === 1, "กดอ่านใหม่แล้วสำเร็จ");
 
     // ไฟล์ใหญ่ 20 MB ส่งทีละส่วน
-    const { createHash, randomBytes } = await import("node:crypto");
+    const { createHash, createHmac, randomBytes } = await import("node:crypto");
     const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(20 * 1024 * 1024 - 9)]);
     const part = (i: number) => pdf.subarray(i * 3 * 1024 * 1024, (i + 1) * 3 * 1024 * 1024);
     const bigRef = `[test]:${stamp}:big`;
@@ -452,6 +452,48 @@ async function database() {
     const [learned] = await ingest(bill("ร้านจำไว้", 8500, { category: null }));
     const learnedRow = await get(learned.id);
     check(learnedRow.category === "cogs.ingredient" && learnedRow.bankAccountNo === "444-4-44444-4" && learnedRow.purpose === "[test] ค่าร้านจำไว้", "กดจำคู่ค้าตอนอนุมัติ บิลหน้าได้หมวดและเลขบัญชี แต่ข้อความยังมาจากบิลจริง");
+
+    // กลุ่ม LINE: จำลองทั้ง LINE และ Claude แล้วยิงผ่าน webhook จริง
+    const { POST: lineWebhook } = await import("../src/app/api/external/payables/line/route");
+    const lineEnv = { PAYABLE_LINE_CHANNEL_SECRET: "[test]", PAYABLE_LINE_ACCESS_TOKEN: "[test]", PAYABLE_LINE_GROUP_IDS: "", ANTHROPIC_API_KEY: "[test]" };
+    const before = { fetch: globalThis.fetch, env: Object.keys(lineEnv).map((name) => [name, process.env[name]] as const) };
+    const lineCalls: string[] = [];
+    const replies: string[] = [];
+    Object.assign(process.env, lineEnv);
+    globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+      lineCalls.push(String(url));
+      if (String(url).endsWith("/reply")) replies.push(JSON.parse(String(init.body)).messages[0].text);
+      if (String(url).includes("/content")) return new Response(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(String(url))]));
+      if (!String(url).includes("anthropic")) return Response.json({});
+      const read = { payeeName: `[test] ร้านไลน์ ${stamp}`, amount: "93.00", purpose: "[test]", warnings: [], ...Object.fromEntries(["withholdingTax", "invoiceNo", "invoiceDate", "dueDate", "payeeTaxId", "payeeAddress", "bankName", "bankAccountNo", "category", "rentBranch", "rentMonth"].map((k) => [k, null])) };
+      return Response.json({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ bills: [read] }) }] });
+    }) as typeof fetch;
+    const lineSend = async (message: { id: string; type: string; text?: string }) => {
+      const body = JSON.stringify({ events: [{ type: "message", replyToken: "r", source: { type: "group", groupId: "[test]-room" }, message }] });
+      const signature = createHmac("sha256", lineEnv.PAYABLE_LINE_CHANNEL_SECRET).update(body).digest("base64");
+      const { status } = await lineWebhook(new Request("https://test.invalid", { method: "POST", headers: { "x-line-signature": signature }, body }));
+      const stored = await prisma.accPayableInbox.findMany({ where: { sourceRef: `line:${message.id}` }, include: { payables: true } });
+      inboxIds.push(...stored.map((i) => i.id));
+      return { status, bills: stored.flatMap((i) => i.payables) };
+    };
+    try {
+      const closed = await lineSend({ id: `[test]-${stamp}-0`, type: "image" });
+      check(closed.status === 200 && closed.bills.length === 0 && lineCalls.length === 0, "ยังไม่ใส่รหัสกลุ่มบิล บอทไม่ดึงรูป ไม่เรียก AI และไม่ตอบ");
+      await lineSend({ id: `[test]-${stamp}-id`, type: "text", text: "!id" });
+      check(replies.join() === "[test]-room", "พิมพ์ !id บอทตอบรหัสห้อง");
+      process.env.PAYABLE_LINE_GROUP_IDS = "[test]-room";
+      replies.length = 0;
+      const first = await lineSend({ id: `[test]-${stamp}-1`, type: "image" });
+      check(first.bills.length === 1 && first.bills[0].status === "PENDING" && replies.join() === "", "รับบิลจากกลุ่มแบบเงียบ ไม่ตอบในกลุ่ม");
+      const again = await lineSend({ id: `[test]-${stamp}-2`, type: "image" });
+      check(again.bills[0]?.status === "DUPLICATE" && replies.join().split("สงสัยว่าซ้ำ").length === 2, "บิลที่สงสัยว่าซ้ำ บอทถึงจะทักในกลุ่ม");
+    } finally {
+      globalThis.fetch = before.fetch;
+      for (const [name, value] of before.env) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
 
     // หมวดที่พนักงานแก้เอง
     const label = `[test] หมวดใหม่ ${Date.now()}`;

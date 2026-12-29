@@ -33,12 +33,10 @@ async function handle(event: LineEvent): Promise<void> {
     fileName: message.fileName ?? `LINE-${message.id}.jpg`,
     sender: source?.userId ?? room,
   });
-  const created = await processInbox(id);
-  if (!created?.length || !replyToken) return;
-  await replyLine(
-    replyToken,
-    created.map((p) => `${p.duplicate ? "สงสัยว่าซ้ำ รอบัญชีตรวจ" : "รับบิลแล้ว รออนุมัติ"}\n${p.payeeName} — ${fmtSatang(p.amountSatang)} บาท`).join("\n\n")
-  );
+  // รับบิลเงียบๆ ไม่ให้รกกลุ่ม ทักเฉพาะบิลซ้ำเพราะคนส่งช่วยยืนยันได้ทันที ที่เหลือดูผลในเว็บ
+  const duplicates = (await processInbox(id))?.filter((p) => p.duplicate) ?? [];
+  if (!duplicates.length || !replyToken) return;
+  await replyLine(replyToken, duplicates.map((p) => `สงสัยว่าซ้ำ รอบัญชีตรวจ\n${p.payeeName} — ${fmtSatang(p.amountSatang)} บาท`).join("\n\n"));
 }
 
 export async function POST(req: Request): Promise<Response> {
