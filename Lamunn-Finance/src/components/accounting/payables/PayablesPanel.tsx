@@ -127,7 +127,7 @@ function BillFields({ form, setForm }: { form: Form; setForm: (form: Form) => vo
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="ชื่อผู้รับเงิน" wide>{text("payeeName", { required: true, list: "payable-vendors" })}</Field>
-      <Field label="เป็นค่าอะไร (เจ้าของเห็นข้อความนี้ใน LINE)" wide>{text("purpose", { required: true })}</Field>
+      <Field label="เป็นค่าอะไร (ข้อความนี้ขึ้นใน LINE)" wide>{text("purpose", { required: true })}</Field>
       <Field label="ยอดตามบิล (บาท)">{text("amount", { required: true, inputMode: "decimal" })}</Field>
       <Field label="หักภาษี ณ ที่จ่าย (บาท)">{text("whtAmount", { inputMode: "decimal", placeholder: "0.00" })}</Field>
       <Field label="เลขที่บิล">{text("invoiceNo")}</Field>
@@ -157,7 +157,7 @@ function AdvanceFields({ form, setForm }: { form: Form; setForm: (form: Form) =>
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="ชื่อกรรมการที่สำรองจ่าย">{text("payeeName", { required: true, list: "payable-vendors" })}</Field>
-        <Field label="ข้อความที่เจ้าของเห็นใน LINE">{text("purpose", { required: true })}</Field>
+        <Field label="ข้อความที่ขึ้นใน LINE">{text("purpose", { required: true })}</Field>
         <Field label="ธนาคาร">{text("bankName")}</Field>
         <Field label="เลขบัญชี (เว้นไว้ได้ถ้ามีในสมุดคู่ค้า)">{text("bankAccountNo")}</Field>
       </div>

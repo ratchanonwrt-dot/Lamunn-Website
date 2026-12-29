@@ -1,6 +1,6 @@
 import { prisma } from "@lamunn/db-finance";
 import { toSatang } from "../money";
-import { pushToTeam } from "./line";
+import { pushToAccounting } from "./line";
 import { billTiming, morningNotice, todayTH } from "./logic";
 import { checkRents } from "./rent";
 import { isRentBill } from "./rentLogic";
@@ -26,6 +26,6 @@ export async function sendMorningNotice(today = todayTH()): Promise<{ sent: bool
     waitingStatement: counts.sent,
   });
   if (!text) return { sent: false, error: null };
-  const error = await pushToTeam(text);
+  const error = await pushToAccounting(text);
   return { sent: !error, error };
 }

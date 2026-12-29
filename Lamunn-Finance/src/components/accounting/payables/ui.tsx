@@ -135,7 +135,7 @@ export function Field({ label, children, wide }: { label: string; children: Reac
 }
 
 export function LineStatus({ status, error, onResend, busy }: { status: string; error: string | null; onResend?: () => void; busy: boolean }) {
-  if (status === "SENT") return <span className="text-xs text-emerald-700">แจ้งเจ้าของทาง LINE แล้ว</span>;
+  if (status === "SENT") return <span className="text-xs text-emerald-700">แจ้งทาง LINE แล้ว</span>;
   return (
     <span className="inline-flex flex-wrap items-center gap-2 text-xs text-red-700">
       ยังไม่ได้แจ้ง LINE{error ? `: ${error}` : ""}

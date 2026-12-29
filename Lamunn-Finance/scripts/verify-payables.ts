@@ -16,9 +16,10 @@ import { billTiming, dayLabel, invoiceKeyOf, LOCKED_FILE, matchTransfers, mornin
 
 const host = (() => { try { return new URL(process.env.DATABASE_URL ?? "").hostname; } catch { return ""; } })();
 if (!["localhost", "127.0.0.1"].includes(host)) throw new Error("หยุด: สคริปต์นี้รันได้เฉพาะ DATABASE_URL ที่เป็น localhost");
-// กันไม่ให้การทดสอบส่ง LINE หาเจ้าของจริง
+// กันไม่ให้การทดสอบส่ง LINE เข้ากลุ่มจริง
 delete process.env.PAYABLE_LINE_ACCESS_TOKEN;
-delete process.env.PAYABLE_LINE_OWNER_ID;
+delete process.env.PAYABLE_LINE_TEAM_ID;
+delete process.env.PAYABLE_LINE_PURCHASING_ID;
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`FAIL: ${message}`);
@@ -455,14 +456,21 @@ async function database() {
 
     // กลุ่ม LINE: จำลองทั้ง LINE และ Claude แล้วยิงผ่าน webhook จริง
     const { POST: lineWebhook } = await import("../src/app/api/external/payables/line/route");
-    const lineEnv = { PAYABLE_LINE_CHANNEL_SECRET: "[test]", PAYABLE_LINE_ACCESS_TOKEN: "[test]", PAYABLE_LINE_GROUP_IDS: "", ANTHROPIC_API_KEY: "[test]" };
+    const lineEnv = { PAYABLE_LINE_CHANNEL_SECRET: "[test]", PAYABLE_LINE_ACCESS_TOKEN: "[test]", PAYABLE_LINE_TEAM_ID: "", PAYABLE_LINE_PURCHASING_ID: "", ANTHROPIC_API_KEY: "[test]" };
     const before = { fetch: globalThis.fetch, env: Object.keys(lineEnv).map((name) => [name, process.env[name]] as const) };
     const lineCalls: string[] = [];
     const replies: string[] = [];
+    const pushes: { to: string; text: string }[] = [];
+    let brokenRoom = "";
     Object.assign(process.env, lineEnv);
     globalThis.fetch = (async (url: unknown, init: RequestInit) => {
       lineCalls.push(String(url));
       if (String(url).endsWith("/reply")) replies.push(JSON.parse(String(init.body)).messages[0].text);
+      if (String(url).endsWith("/push")) {
+        const { to, messages } = JSON.parse(String(init.body));
+        if (to === brokenRoom) return new Response(null, { status: 500 });
+        pushes.push({ to, text: messages[0].text });
+      }
       if (String(url).includes("/content")) return new Response(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(String(url))]));
       if (!String(url).includes("anthropic")) return Response.json({});
       const read = { payeeName: `[test] ร้านไลน์ ${stamp}`, amount: "93.00", purpose: "[test]", warnings: [], ...Object.fromEntries(["withholdingTax", "invoiceNo", "invoiceDate", "dueDate", "payeeTaxId", "payeeAddress", "bankName", "bankAccountNo", "category", "rentBranch", "rentMonth"].map((k) => [k, null])) };
@@ -481,12 +489,35 @@ async function database() {
       check(closed.status === 200 && closed.bills.length === 0 && lineCalls.length === 0, "ยังไม่ใส่รหัสกลุ่มบิล บอทไม่ดึงรูป ไม่เรียก AI และไม่ตอบ");
       await lineSend({ id: `[test]-${stamp}-id`, type: "text", text: "!id" });
       check(replies.join() === "[test]-room", "พิมพ์ !id บอทตอบรหัสห้อง");
-      process.env.PAYABLE_LINE_GROUP_IDS = "[test]-room";
+      Object.assign(process.env, { PAYABLE_LINE_TEAM_ID: "[test]-accounting", PAYABLE_LINE_PURCHASING_ID: "[test]-room" });
       replies.length = 0;
       const first = await lineSend({ id: `[test]-${stamp}-1`, type: "image" });
       check(first.bills.length === 1 && first.bills[0].status === "PENDING" && replies.join() === "", "รับบิลจากกลุ่มแบบเงียบ ไม่ตอบในกลุ่ม");
       const again = await lineSend({ id: `[test]-${stamp}-2`, type: "image" });
       check(again.bills[0]?.status === "DUPLICATE" && replies.join().split("สงสัยว่าซ้ำ").length === 2, "บิลที่สงสัยว่าซ้ำ บอทถึงจะทักในกลุ่ม");
+
+      // แจ้งเตือนต้องถึงถูกกลุ่ม
+      const day = new Date("2091-03-05T00:00:00Z");
+      const round = await prisma.accPayoutRound.create({ data: { plannedDate: day, status: "SUBMITTED", createdBy: "[test]" } });
+      roundIds.push(round.id);
+      await rounds.notifyRound(round.id);
+      check(pushes.map((p) => p.to).join() === "[test]-accounting" && pushes[0].text.startsWith("ตั้งโอนแล้ว"), "แจ้งตั้งโอนเข้ากลุ่มบัญชีกลุ่มเดียว");
+      const file = await prisma.accPayoutStatement.create({ data: { fileName: "[test]", mimeType: "text/csv", data: Buffer.from("x"), fileHash: `[test]-${stamp}-line`, createdBy: "[test]" } });
+      statementIds.push(file.id);
+      const waiting = await prisma.accPayable.count({ where: { status: "UNMATCHED" } });
+      check(waiting === 0, "ฐานข้อมูลทดสอบไม่มียอดค้างอยู่ก่อน");
+      pushes.length = 0;
+      await statements.notifyStatement(file.id, 1, []);
+      check(pushes.map((p) => p.to).join() === "[test]-accounting", "โอนครบ แจ้งแค่กลุ่มบัญชี");
+      await prisma.accPayable.update({ where: { id: first.bills[0].id }, data: { status: "UNMATCHED" } });
+      pushes.length = 0;
+      await statements.notifyStatement(file.id, 0, []);
+      check(pushes.map((p) => p.to).sort().join() === "[test]-accounting,[test]-room" && pushes.every((p) => p.text.includes(`[test] ร้านไลน์ ${stamp}`)), "โอนไม่ครบ แจ้งทั้งกลุ่มบัญชีและกลุ่มจัดซื้อ พร้อมชื่อรายการ");
+      pushes.length = 0;
+      brokenRoom = "[test]-accounting";
+      const failed = await statements.notifyStatement(file.id, 0, []);
+      check(pushes.map((p) => p.to).join() === "[test]-room" && failed?.startsWith("กลุ่มบัญชี:") && !failed.includes("กลุ่มจัดซื้อ"), "กลุ่มหนึ่งส่งไม่ได้ อีกกลุ่มยังได้รับ และบอกว่ากลุ่มไหนพลาด");
+      await prisma.accPayable.update({ where: { id: first.bills[0].id }, data: { status: "PENDING" } });
     } finally {
       globalThis.fetch = before.fetch;
       for (const [name, value] of before.env) {

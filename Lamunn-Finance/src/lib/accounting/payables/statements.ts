@@ -3,7 +3,7 @@ import { prisma } from "@lamunn/db-finance";
 import { toBaht, toSatang } from "../money";
 import type { PayableActor } from "./access";
 import { extractStatement, sniffMime, type ExtractedStatement } from "./claude";
-import { pushToOwner } from "./line";
+import { pushToAccounting, pushToAllRooms } from "./line";
 import { matchTransfers, normalizePayee, statementNotice } from "./logic";
 import { PayableError, type Tx } from "./service";
 
@@ -134,13 +134,15 @@ export async function processStatement(
   return { paid: result.paidIds.length, unmatched: result.unmatchedIds.length, lineError };
 }
 
-/** ถามเจ้าของถึงทุกยอดที่ค้างอยู่ตอนนี้ (รวมที่ค้างจากไฟล์ก่อน) เพราะคำถามคือ "มียอดไหนยังไม่โอน" */
+/** ถามถึงทุกยอดที่ค้างอยู่ตอนนี้ (รวมที่ค้างจากไฟล์ก่อน) เพราะคำถามคือ "มียอดไหนยังไม่โอน"
+ * โอนไม่ครบ จัดซื้อต้องรู้ด้วยเพราะเป็นคนคุยกับคู่ค้า ส่วนโอนครบแจ้งแค่บัญชี */
 export async function notifyStatement(id: string, paid: number, warnings: string[]): Promise<string | null> {
   const [statement, unmatched] = await Promise.all([
     prisma.accPayoutStatement.findUniqueOrThrow({ where: { id }, select: { fileName: true } }),
     prisma.accPayable.findMany({ where: { status: "UNMATCHED" }, orderBy: { payeeName: "asc" } }),
   ]);
-  const error = await pushToOwner(
+  const notify = unmatched.length ? pushToAllRooms : pushToAccounting;
+  const error = await notify(
     statementNotice({
       fileName: statement.fileName,
       paid,

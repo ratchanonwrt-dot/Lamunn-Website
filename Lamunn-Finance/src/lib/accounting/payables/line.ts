@@ -35,16 +35,23 @@ export async function replyLine(replyToken: string, text: string): Promise<void>
   }).catch(() => undefined);
 }
 
-/** ส่งหาเจ้าของ */
-export async function pushToOwner(text: string): Promise<string | null> {
-  const to = process.env.PAYABLE_LINE_OWNER_ID?.trim();
-  return to ? push(to, text) : "ยังไม่ได้ตั้งค่า LINE ของเจ้าของ";
+const accountingRoom = () => process.env.PAYABLE_LINE_TEAM_ID?.trim() ?? "";
+const purchasingRoom = () => process.env.PAYABLE_LINE_PURCHASING_ID?.trim() ?? "";
+
+/** รับบิลเฉพาะสองกลุ่มนี้ ไม่งั้นใครก็แอดบอทแล้วส่งบิลปลอมเข้าคิวได้ */
+export const isBillRoom = (room: string) => Boolean(room) && [accountingRoom(), purchasingRoom()].includes(room);
+
+/** ส่งเข้ากลุ่มบัญชี */
+export async function pushToAccounting(text: string): Promise<string | null> {
+  const to = accountingRoom();
+  return to ? push(to, text) : "ยังไม่ได้ตั้งค่ากลุ่มบัญชี";
 }
 
-/** ส่งหาทีมบัญชี (กลุ่มที่มี Milk กับ Reiko) */
-export async function pushToTeam(text: string): Promise<string | null> {
-  const to = process.env.PAYABLE_LINE_TEAM_ID?.trim();
-  return to ? push(to, text) : "ยังไม่ได้ตั้งค่า LINE ของทีมบัญชี";
+/** ส่งเข้าทั้งกลุ่มบัญชีและกลุ่มจัดซื้อ กลุ่มหนึ่งล้มเหลวอีกกลุ่มต้องยังได้รับ */
+export async function pushToAllRooms(text: string): Promise<string | null> {
+  const to = purchasingRoom();
+  const [accounting, purchasing] = await Promise.all([pushToAccounting(text), to ? push(to, text) : "ยังไม่ได้ตั้งค่ากลุ่มจัดซื้อ"]);
+  return [accounting && `กลุ่มบัญชี: ${accounting}`, purchasing && `กลุ่มจัดซื้อ: ${purchasing}`].filter(Boolean).join(" / ") || null;
 }
 
 /** คืนข้อความผิดพลาดแทนการ throw เพราะงานหลัก (ปิดรอบ/กระทบยอด) สำเร็จไปแล้ว ให้กดส่งซ้ำได้ */

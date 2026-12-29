@@ -11,7 +11,7 @@ import { processStatement, storeStatement } from "../src/lib/accounting/payables
 if (!/^postgres(ql)?:\/\/[^@]*@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? "")) {
   throw new Error("สคริปต์นี้รันได้เฉพาะฐานข้อมูล localhost");
 }
-// กันไม่ให้ข้อมูลตัวอย่างส่ง LINE หาเจ้าของจริง
+// กันไม่ให้ข้อมูลตัวอย่างส่ง LINE เข้ากลุ่มจริง
 delete process.env.PAYABLE_LINE_ACCESS_TOKEN;
 
 const DEMO_PASSWORD = "demo-payables";

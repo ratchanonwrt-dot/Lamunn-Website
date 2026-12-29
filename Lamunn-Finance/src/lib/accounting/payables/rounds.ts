@@ -1,7 +1,7 @@
 import { prisma } from "@lamunn/db-finance";
 import { toSatang } from "../money";
 import type { PayableActor } from "./access";
-import { pushToOwner } from "./line";
+import { pushToAccounting } from "./line";
 import { roundNotice } from "./logic";
 import { PayableError, type Tx } from "./service";
 
@@ -97,7 +97,7 @@ export async function notifyRound(roundId: string): Promise<string | null> {
       details: p.items.map((i) => ({ text: i.description, satang: toSatang(i.amount) })),
     }))
   );
-  const error = await pushToOwner(text);
+  const error = await pushToAccounting(text);
   await prisma.accPayoutRound.update({ where: { id: roundId }, data: { lineStatus: error ? "FAILED" : "SENT", lineError: error } });
   return error;
 }
