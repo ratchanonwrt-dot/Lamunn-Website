@@ -11,6 +11,8 @@ import { computeRent } from "@/lib/rentCalc";
 import { queryGpRateHistories, applyGpRateHistories } from "@/lib/gpRateHistory";
 import { computeYearOverview } from "@/lib/yearOverview";
 import YearOverview from "./YearOverview";
+import ChannelYearBreakdown from "./ChannelYearBreakdown";
+import { loadBranchProfitYear } from "@/lib/branchProfitData";
 import { Banknote, CalendarRange, Clock, Landmark, PartyPopper, ShoppingBag, Store, Truck, Wallet } from "lucide-react";
 import { HeroStat, PageHeader, Pill, ShareBar, StatTile, tableWrap, tbodyRow, tfootRow, theadRow } from "@/components/ui/FinanceUI";
 
@@ -65,6 +67,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
         <YearSection year={year} month={month} />
       </Suspense>
 
+      <Suspense fallback={<div className="mb-8 h-48 animate-pulse rounded-2xl border border-gray-100 bg-white shadow-sm" />}>
+        <ChannelSection year={year} />
+      </Suspense>
+
       <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-gray-900">
         <CalendarRange className="h-5 w-5 text-brand-500" />
         รายละเอียดรายเดือน
@@ -81,6 +87,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
 async function YearSection({ year, month }: { year: number; month: number }) {
   const data = await computeYearOverview(year);
   return <YearOverview d={data} month={month} />;
+}
+
+/** ยอดขาย + ค่า GP ทั้งปีแยกช่องทาง — แยก Suspense เพราะต้องคำนวณค่าเช่ารายสาขารายเดือนทั้งปี (หนักกว่าส่วนอื่น) */
+async function ChannelSection({ year }: { year: number }) {
+  const now = new Date(Date.now() + 7 * 3600 * 1000);
+  const lastMonth = year < now.getUTCFullYear() ? 12 : year === now.getUTCFullYear() ? now.getUTCMonth() + 1 : 0;
+  if (lastMonth === 0) return null;
+  const [profit, d] = await Promise.all([loadBranchProfitYear(year, lastMonth), computeYearOverview(year)]);
+  return <ChannelYearBreakdown profit={profit} d={d} />;
 }
 
 async function ActiveBranchCount() {
