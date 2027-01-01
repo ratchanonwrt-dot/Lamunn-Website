@@ -69,9 +69,23 @@ export interface BranchProfitInput {
 
 export interface BranchProfitResult {
   totalSales: number;
+  /** ยอดขายแยกช่องทาง (รวมกัน = totalSales) — ให้หน้าอื่นรวมยอด/GP รายช่องทางจากชุดเดียวกันได้ */
+  salesStorefront: number;
+  salesGrab: number;
+  salesLineman: number;
+  salesShopee: number;
   rent: number;
   rentMinimumApplied: boolean;
+  /** ค่าเช่าแยกตามช่องทาง (รวมกัน = rent): GP ห้างฝั่ง Delivery คิดจากยอด Grab/Lineman × GP Delivery ของห้าง
+   * ส่วนที่เหลือ (GP หน้าร้าน + ส่วนเติมให้ถึง Minimum + ค่าเช่าคงที่) นับเป็นของหน้าร้าน */
+  rentStorefront: number;
+  rentGrab: number;
+  rentLineman: number;
   deliveryGp: number;
+  /** GP แพลตฟอร์มแยกช่องทาง (รวมกัน = deliveryGp) */
+  grabGpAmount: number;
+  linemanGpAmount: number;
+  shopeeGpAmount: number;
   sets: number;
   materialCost: number;
   staffCost: number;
@@ -109,7 +123,15 @@ export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAss
   const rentResult = proratedConfig ? computeRent(proratedConfig, sales.storefront, sales.grab + sales.lineman) : null;
   const rent = rentResult?.rentAmount ?? 0;
 
-  const deliveryGp = sales.grab * a.grabGp + sales.lineman * a.linemanGp + sales.shopee * a.shopeeGp;
+  const rentDelivery = Math.min(rentResult?.deliveryGpAmount ?? 0, rent);
+  const mallDeliverySales = sales.grab + sales.lineman;
+  const rentGrab = mallDeliverySales > 0 ? (rentDelivery * sales.grab) / mallDeliverySales : 0;
+  const rentLineman = rentDelivery - rentGrab;
+
+  const grabGpAmount = sales.grab * a.grabGp;
+  const linemanGpAmount = sales.lineman * a.linemanGp;
+  const shopeeGpAmount = sales.shopee * a.shopeeGp;
+  const deliveryGp = grabGpAmount + linemanGpAmount + shopeeGpAmount;
   const sets = a.setPrice > 0 ? totalSales / a.setPrice : 0;
   const materialCost = sets * a.setCost;
 
@@ -125,9 +147,19 @@ export function computeBranchProfit(input: BranchProfitInput, a: BranchProfitAss
 
   return {
     totalSales,
+    salesStorefront: sales.storefront,
+    salesGrab: sales.grab,
+    salesLineman: sales.lineman,
+    salesShopee: sales.shopee,
     rent,
     rentMinimumApplied: rentResult?.minimumApplied ?? false,
+    rentStorefront: rent - rentDelivery,
+    rentGrab,
+    rentLineman,
     deliveryGp,
+    grabGpAmount,
+    linemanGpAmount,
+    shopeeGpAmount,
     sets,
     materialCost,
     staffCost,

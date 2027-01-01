@@ -41,6 +41,8 @@ export interface YearOverview {
   /** ค่าเฉลี่ยเคลื่อนที่ 3 เดือน (เฉพาะเดือนที่มียอด) — null สำหรับเดือนอนาคต */
   ma3: (number | null)[];
   channelTotals: { storefront: number; delivery: number; ecommerce: number; event: number };
+  /** E-Commerce แยกย่อยทั้งปี (ถึงวันนี้) */
+  ecomBreakdown: { tiktok: number; fbLine: number; pickup: number; catering: number };
   /** ปีก่อนมีข้อมูลในระบบครบทั้งปีไหม — ระบบเริ่มเก็บข้อมูลกลางปี ตัวเลขเทียบปีก่อนอาจไม่ครบ */
   lastYearFirstDataDate: string | null;
   /** ยอดขายสะสมทุกช่องทางตั้งแต่มีข้อมูลในระบบถึงวันนี้ (ไม่ขึ้นกับปีที่เลือก) + วันแรกที่มียอด */
@@ -111,8 +113,15 @@ export async function computeYearOverview(year: number): Promise<YearOverview> {
       addPrev(r.date, storefront + delivery);
     }
   }
+  const ecomBreakdown = { tiktok: 0, fbLine: 0, pickup: 0, catering: 0 };
   for (const c of companyRows) {
     const ecom = c.tiktok + c.fbLine + c.pickup + c.catering;
+    if (c.date >= yearStart && c.date <= cutoff) {
+      ecomBreakdown.tiktok += c.tiktok;
+      ecomBreakdown.fbLine += c.fbLine;
+      ecomBreakdown.pickup += c.pickup;
+      ecomBreakdown.catering += c.catering;
+    }
     addAllTime(c.date, ecom);
     if (c.date >= yearStart && c.date <= cutoff) cur[c.date.getUTCMonth()].ecommerce += ecom;
     else if (c.date >= lastStart && c.date <= lastEnd) addPrev(c.date, ecom);
@@ -196,6 +205,7 @@ export async function computeYearOverview(year: number): Promise<YearOverview> {
     monthlyTrendPct,
     ma3,
     channelTotals,
+    ecomBreakdown,
     lastYearFirstDataDate: firstPrev ? firstPrev.toISOString().slice(0, 10) : null,
     allTime: { total: allTimeTotal, firstDate: firstAll ? firstAll.toISOString().slice(0, 10) : null },
   };
